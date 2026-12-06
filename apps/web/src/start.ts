@@ -46,14 +46,20 @@ const healthMiddleware = createMiddleware({ type: "request" }).server(
   },
 );
 
+function hasClerkSecretKey(): boolean {
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  return Boolean(env?.["CLERK_SECRET_KEY"]?.trim());
+}
+
 /**
  * TanStack Start request middleware.
  * Order: security headers -> /api/health short-circuit -> Clerk session middleware.
+ * Guard clerkMiddleware() on CLERK_SECRET_KEY so deployments where only
+ * VITE_CLERK_PUBLISHABLE_KEY is configured in Vercel env still SSR 200 OK
+ * instead of throwing "Clerk: no secret key provided" on every route.
  */
 export const startInstance = createStart(() => ({
-  requestMiddleware: [
-    securityHeadersMiddleware,
-    healthMiddleware,
-    clerkMiddleware(),
-  ],
+  requestMiddleware: hasClerkSecretKey()
+    ? [securityHeadersMiddleware, healthMiddleware, clerkMiddleware()]
+    : [securityHeadersMiddleware, healthMiddleware],
 }));
