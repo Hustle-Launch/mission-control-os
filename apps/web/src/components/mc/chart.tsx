@@ -56,9 +56,20 @@ export function MetricsChart({
     });
   }, [data, kind, color]);
 
+  const summary = useMemo(() => {
+    if (data.length === 0) return "";
+    const ys = data.map((d) => d.y);
+    const min = Math.min(...ys);
+    const max = Math.max(...ys);
+    const latest = ys[ys.length - 1] ?? 0;
+    return `${ariaLabel}: ${data.length} data point${data.length === 1 ? "" : "s"}, latest ${latest}, range ${min} to ${max}.`;
+  }, [data, ariaLabel]);
+
   if (data.length === 0) {
     return (
       <div
+        role="img"
+        aria-label={`${ariaLabel}: no data`}
         className={cn(
           "flex items-center justify-center rounded-md border border-[var(--color-mocha-surface1)] text-xs text-[var(--color-mocha-subtext0)]",
           className,
@@ -71,8 +82,8 @@ export function MetricsChart({
   }
 
   return (
-    <div className={cn("w-full overflow-hidden rounded-md", className)} style={{ height }}>
-      <Chart definition={definition} height={height} ariaLabel={ariaLabel} />
+    <div className={cn("w-full overflow-visible rounded-md p-0.5", className)} style={{ height }}>
+      <Chart definition={definition} height={height} ariaLabel={summary} />
     </div>
   );
 }
@@ -86,6 +97,7 @@ export function Sparkline({
   height = 40,
   stroke = "var(--color-brand-sky)",
   className,
+  ariaLabel = "Sparkline",
 }: {
   values: number[];
   width?: number;
@@ -93,6 +105,7 @@ export function Sparkline({
   stroke?: string;
   fill?: string;
   className?: string;
+  ariaLabel?: string;
 }) {
   const data = useMemo(
     () => values.map((y, i) => ({ x: i, y })),
@@ -106,7 +119,7 @@ export function Sparkline({
         kind="line"
         height={height}
         color={stroke}
-        ariaLabel="Sparkline"
+        ariaLabel={ariaLabel}
       />
     </div>
   );

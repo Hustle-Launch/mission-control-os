@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
 
@@ -9,7 +9,7 @@ import type { Id } from "./_generated/dataModel";
  */
 
 async function resolveWorkspace(
-  ctx: { db: any },
+  ctx: QueryCtx | MutationCtx,
   agencyId: Id<"agencies">,
   workspaceId?: Id<"crmWorkspaces">,
 ) {
@@ -20,9 +20,9 @@ async function resolveWorkspace(
   }
   const all = await ctx.db
     .query("crmWorkspaces")
-    .withIndex("by_agency", (q: any) => q.eq("agencyId", agencyId))
+    .withIndex("by_agency", (q) => q.eq("agencyId", agencyId))
     .collect();
-  const agencyWs = all.find((w: any) => w.kind === "agency");
+  const agencyWs = all.find((w) => w.kind === "agency");
   if (!agencyWs) throw new Error("Agency CRM workspace missing");
   return agencyWs;
 }
@@ -157,9 +157,10 @@ export const runInline = mutation({
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
     const auto = await ctx.db.get(args.automationId);
-    if (!auto || !auto.enabled) throw new Error("automation not available");
+    if (!auto) throw new Error("not found");
     const ws = await ctx.db.get(auto.workspaceId);
     if (!ws || ws.agencyId !== agency._id) throw new Error("not found");
+    if (!auto.enabled) throw new Error("automation not available");
 
     const steps = (auto.definition as { steps?: { type: string; config?: any }[] })
       ?.steps ?? [];

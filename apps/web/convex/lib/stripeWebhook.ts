@@ -1,24 +1,82 @@
 /**
- * Stripe webhook signature verify + event normalize (ADR-0001/0031).
- * Pure Web Crypto — runs in Convex httpAction (no Node stripe SDK).
+ * Stripe webhook signature verify, event normalize, & subscription state machine
+ * (ADR-0001 / ADR-0031).
+ * Pure Web Crypto + TypeScript — runs in Convex httpAction, mutations, and unit tests.
  */
+
+import { timingSafeEqual } from "./security";
+
+export type BillingPlanId = "starter" | "pro" | "enterprise";
+export type BillingStatus = "active" | "past_due" | "canceled" | "trialing";
+export type StripeKeyMode = "unconfigured" | "test" | "live" | "invalid";
+
+export type StripePriceMap = Partial<Record<BillingPlanId, string>>;
 
 export type NormalizedStripeBilling = {
   type: string;
+  eventCreated?: number;
   agencyId?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  plan?: "starter" | "pro" | "enterprise";
-  status?: "active" | "past_due" | "canceled" | "trialing";
+  plan?: BillingPlanId;
+  status?: BillingStatus;
   currentPeriodEnd?: number;
+  cancelAtPeriodEnd?: boolean;
+  provisional?: boolean;
+  ignored?: boolean;
 };
 
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let out = 0;
-  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return out === 0;
-}
+export type ExistingSubscriptionLike = {
+  agencyId: string;
+  stripeCustomerId: string;
+  stripeSubscriptionId: string;
+  plan: BillingPlanId;
+  status: BillingStatus;
+  currentPeriodEnd: number;
+  lastStripeEventCreated?: number;
+  cancelAtPeriodEnd?: boolean;
+};
+
+export type SubscriptionTransitionResult =
+  | {
+      action: "patch";
+      patch: {
+        stripeCustomerId?: string;
+        stripeSubscriptionId?: string;
+        plan?: BillingPlanId;
+        status?: BillingStatus;
+        currentPeriodEnd?: number;
+        lastStripeEventCreated?: number;
+        cancelAtPeriodEnd?: boolean;
+      };
+      effectivePlan: BillingPlanId;
+      effectiveStatus: BillingStatus;
+    }
+  | {
+      action: "insert";
+      doc: {
+        stripeCustomerId: string;
+        stripeSubscriptionId: string;
+        plan: BillingPlanId;
+        status: BillingStatus;
+        currentPeriodEnd: number;
+        lastStripeEventCreated?: number;
+        cancelAtPeriodEnd?: boolean;
+      };
+      effectivePlan: BillingPlanId;
+      effectiveStatus: BillingStatus;
+    }
+  | {
+      action: "noop";
+      reason:
+        | "already_synced"
+        | "terminal_canceled"
+        | "stale"
+        | "stale_subscription"
+        | "incomplete_payload"
+        | "ignored";
+      recordIdempotency: boolean;
+    };
 
 async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
   const enc = new TextEncoder();
@@ -35,81 +93,185 @@ async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
 
 /**
  * Verify `Stripe-Signature` header (t=…,v1=…).
- * Rejects if timestamp skew > 5 minutes.
+ * Supports multiple `v1` signatures (key rotation), rejects skew > 5 minutes,
+ * rejects empty secret and non-integer timestamps, and caps parsed signatures.
  */
 export async function verifyStripeSignature(
   rawBody: string,
   signatureHeader: string | null,
   webhookSecret: string,
   toleranceSec = 300,
+  nowSec?: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const secret = webhookSecret.trim();
+  if (!secret) return { ok: false, error: "empty webhook secret" };
   if (!signatureHeader) return { ok: false, error: "missing Stripe-Signature" };
+
   let t: string | undefined;
   const v1List: string[] = [];
   for (const part of signatureHeader.split(",")) {
-    const [k, ...rest] = part.trim().split("=");
-    const val = rest.join("=");
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const k = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim();
     if (k === "t") t = val;
-    if (k === "v1" && val) v1List.push(val);
+    if (k === "v1" && val && v1List.length < 10) v1List.push(val);
   }
   if (!t || v1List.length === 0) return { ok: false, error: "malformed Stripe-Signature" };
+  if (!/^\d+$/.test(t)) return { ok: false, error: "bad timestamp" };
 
   const ts = Number(t);
-  if (!Number.isFinite(ts)) return { ok: false, error: "bad timestamp" };
-  const skew = Math.abs(Math.floor(Date.now() / 1000) - ts);
+  if (!Number.isSafeInteger(ts)) return { ok: false, error: "bad timestamp" };
+  const refSec = nowSec ?? Math.floor(Date.now() / 1000);
+  const skew = Math.abs(refSec - ts);
   if (skew > toleranceSec) return { ok: false, error: "timestamp outside tolerance" };
 
-  const expected = await hmacSha256Hex(webhookSecret, `${t}.${rawBody}`);
+  const expected = await hmacSha256Hex(secret, `${t}.${rawBody}`);
   if (!v1List.some((v1) => timingSafeEqual(expected, v1))) {
     return { ok: false, error: "signature mismatch" };
   }
   return { ok: true };
 }
 
-function mapStripeStatus(
-  s: string | undefined,
-): "active" | "past_due" | "canceled" | "trialing" | undefined {
+export function readStripePriceMapFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): StripePriceMap {
+  const starter = env.STRIPE_PRICE_STARTER?.trim() || undefined;
+  const pro = env.STRIPE_PRICE_PRO?.trim() || undefined;
+  const enterprise = env.STRIPE_PRICE_ENTERPRISE?.trim() || undefined;
+  return { starter, pro, enterprise };
+}
+
+export function resolvePlanFromPriceId(
+  priceId: string | undefined,
+  priceMap: StripePriceMap,
+): BillingPlanId | undefined {
+  const id = priceId?.trim();
+  if (!id) return undefined;
+  if (priceMap.starter && priceMap.starter.trim() === id) return "starter";
+  if (priceMap.pro && priceMap.pro.trim() === id) return "pro";
+  if (priceMap.enterprise && priceMap.enterprise.trim() === id) return "enterprise";
+  return undefined;
+}
+
+export function classifyStripeMode(secret: string | null | undefined): StripeKeyMode {
+  const s = secret?.trim();
+  if (!s) return "unconfigured";
+  if (s.startsWith("sk_test_") || s.startsWith("rk_test_")) return "test";
+  if (s.startsWith("sk_live_") || s.startsWith("rk_live_")) return "live";
+  return "invalid";
+}
+
+/**
+ * In Stripe live mode, refuse non-HTTPS or localhost/127.0.0.1 redirect bases.
+ */
+export function isLiveAppUrlSafe(
+  stripeMode: StripeKeyMode,
+  appUrl: string | undefined,
+): { ok: true } | { ok: false; error: string } {
+  if (stripeMode !== "live") return { ok: true };
+  const raw = appUrl?.trim();
+  if (!raw) {
+    return { ok: false, error: "MC_APP_URL must be configured for live Stripe billing" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { ok: false, error: "MC_APP_URL is invalid for live Stripe billing" };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    parsed.protocol !== "https:" ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "0.0.0.0" ||
+    host === "::1"
+  ) {
+    return {
+      ok: false,
+      error: "MC_APP_URL must be a public https:// origin when using live Stripe keys",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * True when an agency already has a real (non-mock) Stripe subscription that should be
+ * managed via Stripe Billing Portal rather than starting a second Checkout session.
+ */
+export function hasActiveRealStripeSubscription(
+  sub: { stripeSubscriptionId?: string | null; status?: string | null } | null | undefined,
+): boolean {
+  if (!sub?.stripeSubscriptionId) return false;
+  if (sub.stripeSubscriptionId.startsWith("sub_mock_")) return false;
+  return sub.status === "active" || sub.status === "trialing" || sub.status === "past_due";
+}
+
+function mapStripeStatus(s: string | undefined): BillingStatus | undefined {
   if (s === "active" || s === "past_due" || s === "canceled" || s === "trialing") {
     return s;
   }
-  if (s === "unpaid" || s === "incomplete") return "past_due";
+  if (s === "unpaid" || s === "incomplete" || s === "paused") return "past_due";
   if (s === "incomplete_expired") return "canceled";
   return undefined;
 }
 
-function planFromMeta(
-  meta: Record<string, string> | undefined,
-): "starter" | "pro" | "enterprise" | undefined {
+function planFromMeta(meta: Record<string, string> | undefined): BillingPlanId | undefined {
   const p = meta?.plan;
   if (p === "starter" || p === "pro" || p === "enterprise") return p;
   return undefined;
 }
 
+function stringOrId(val: unknown): string | undefined {
+  if (typeof val === "string" && val.trim()) return val.trim();
+  if (val && typeof val === "object" && "id" in val && typeof (val as { id?: unknown }).id === "string") {
+    const id = (val as { id: string }).id.trim();
+    return id || undefined;
+  }
+  return undefined;
+}
+
 /**
- * Extract billing fields from common Stripe event types.
+ * Extract billing fields from Stripe webhook events (both legacy and 2025-03-31.basil+ shapes).
  */
-export function normalizeStripeEvent(event: {
-  type: string;
-  data?: { object?: Record<string, unknown> };
-}): NormalizedStripeBilling {
+export function normalizeStripeEvent(
+  event: {
+    type: string;
+    created?: number;
+    data?: { object?: Record<string, unknown> };
+  },
+  priceMap: StripePriceMap = readStripePriceMapFromEnv(),
+  nowMs: number = Date.now(),
+): NormalizedStripeBilling {
   const type = event.type;
+  const eventCreated = typeof event.created === "number" ? event.created : undefined;
   const obj = (event.data?.object ?? {}) as Record<string, unknown>;
   const meta = (obj.metadata ?? {}) as Record<string, string>;
 
   if (type === "checkout.session.completed") {
+    const mode = obj.mode as string | undefined;
+    const paymentStatus = obj.payment_status as string | undefined;
+    if ((mode && mode !== "subscription") || paymentStatus === "unpaid") {
+      return { type, eventCreated, ignored: true };
+    }
     const agencyId =
-      (obj.client_reference_id as string | undefined) ?? meta.agencyId;
-    const subId = obj.subscription as string | undefined;
-    const customerId = obj.customer as string | undefined;
+      (typeof obj.client_reference_id === "string" ? obj.client_reference_id : undefined) ??
+      meta.agencyId;
+    const subId = stringOrId(obj.subscription);
+    const customerId = stringOrId(obj.customer);
     return {
       type,
+      eventCreated,
       agencyId,
-      stripeCustomerId: typeof customerId === "string" ? customerId : undefined,
-      stripeSubscriptionId: typeof subId === "string" ? subId : undefined,
+      stripeCustomerId: customerId,
+      stripeSubscriptionId: subId,
       plan: planFromMeta(meta),
       status: "active",
-      // period end filled when subscription events arrive; provisional 30d
-      currentPeriodEnd: Date.now() + 30 * 864e5,
+      currentPeriodEnd: nowMs + 30 * 864e5,
+      provisional: true,
     };
   }
 
@@ -119,56 +281,278 @@ export function normalizeStripeEvent(event: {
     type === "customer.subscription.deleted"
   ) {
     const subMeta = (obj.metadata ?? {}) as Record<string, string>;
-    const items = obj.items as { data?: { price?: { id?: string } }[] } | undefined;
-    const priceId = items?.data?.[0]?.price?.id;
-    let plan = planFromMeta(subMeta);
-    if (!plan && priceId) {
-      // env map is only available at process level
-      const map: Record<string, "starter" | "pro" | "enterprise"> = {};
-      const s = process.env.STRIPE_PRICE_STARTER;
-      const p = process.env.STRIPE_PRICE_PRO;
-      const e = process.env.STRIPE_PRICE_ENTERPRISE;
-      if (s) map[s] = "starter";
-      if (p) map[p] = "pro";
-      if (e) map[e] = "enterprise";
-      plan = map[priceId];
-    }
-    const periodEnd = obj.current_period_end;
+    const items = obj.items as
+      | { data?: { price?: { id?: string }; current_period_end?: number }[] }
+      | undefined;
+    const firstItem = items?.data?.[0];
+    const priceId = firstItem?.price?.id;
+    // Price ID takes precedence over metadata.plan so Billing Portal plan changes always sync.
+    const plan = resolvePlanFromPriceId(priceId, priceMap) ?? planFromMeta(subMeta);
+
+    // Stripe 2025-03-31.basil+ moved current_period_end to subscription items.
+    const rawPeriodEnd =
+      typeof obj.current_period_end === "number"
+        ? obj.current_period_end
+        : typeof firstItem?.current_period_end === "number"
+          ? firstItem.current_period_end
+          : undefined;
     const status =
       type === "customer.subscription.deleted"
         ? ("canceled" as const)
         : mapStripeStatus(obj.status as string | undefined);
 
+    const cancelAtPeriodEnd =
+      type === "customer.subscription.deleted"
+        ? false
+        : typeof obj.cancel_at_period_end === "boolean" || typeof obj.cancel_at === "number"
+          ? Boolean(obj.cancel_at_period_end || (typeof obj.cancel_at === "number" && obj.cancel_at > 0))
+          : undefined;
+
     return {
       type,
+      eventCreated,
       agencyId: subMeta.agencyId,
-      stripeCustomerId:
-        typeof obj.customer === "string" ? obj.customer : undefined,
-      stripeSubscriptionId: typeof obj.id === "string" ? obj.id : undefined,
+      stripeCustomerId: stringOrId(obj.customer),
+      stripeSubscriptionId: stringOrId(obj.id),
       plan,
       status,
-      currentPeriodEnd:
-        typeof periodEnd === "number" ? periodEnd * 1000 : Date.now() + 30 * 864e5,
+      currentPeriodEnd: rawPeriodEnd !== undefined ? rawPeriodEnd * 1000 : undefined,
+      cancelAtPeriodEnd,
     };
   }
 
-  if (type === "invoice.payment_failed") {
-    const lines = obj.lines as
-      | { data?: { metadata?: Record<string, string> }[] }
+  if (type === "invoice.payment_failed" || type === "invoice.paid") {
+    const parent = obj.parent as
+      | { subscription_details?: { subscription?: unknown; metadata?: Record<string, string> } }
       | undefined;
-    const lineMeta = lines?.data?.[0]?.metadata;
+    const subDetails = obj.subscription_details as
+      | { metadata?: Record<string, string> }
+      | undefined;
+    type InvoiceLine = {
+      amount?: number;
+      proration?: boolean;
+      metadata?: Record<string, string>;
+      price?: { id?: string };
+      plan?: { id?: string };
+      pricing?: { price_details?: { price?: string } };
+      parent?: { subscription_item_details?: { proration?: boolean } };
+      period?: { end?: number };
+    };
+    const lines = obj.lines as { data?: InvoiceLine[] } | undefined;
+    const allLines = lines?.data ?? [];
+    const nonProrationLines = allLines.filter(
+      (line) =>
+        line.proration !== true &&
+        line.parent?.subscription_item_details?.proration !== true &&
+        (typeof line.amount !== "number" || line.amount >= 0),
+    );
+    const candidateLines = nonProrationLines.length > 0 ? nonProrationLines : allLines;
+    // Prefer recurring line with the latest period.end (avoids negative unused-time proration line)
+    const primaryLine =
+      candidateLines
+        .slice()
+        .sort((a, b) => (b.period?.end ?? 0) - (a.period?.end ?? 0))[0] ?? allLines[0];
+
+    const mergedMeta: Record<string, string> = {
+      ...meta,
+      ...(primaryLine?.metadata ?? {}),
+      ...(subDetails?.metadata ?? {}),
+      ...(parent?.subscription_details?.metadata ?? {}),
+    };
+
+    const subId =
+      stringOrId(parent?.subscription_details?.subscription) ?? stringOrId(obj.subscription);
+    const priceId =
+      primaryLine?.pricing?.price_details?.price ??
+      primaryLine?.price?.id ??
+      primaryLine?.plan?.id;
+    // Resolve invoice plan strictly from authoritative Stripe Price ID (never stale Checkout metadata)
+    const plan = resolvePlanFromPriceId(priceId, priceMap);
+
+    if (type === "invoice.payment_failed") {
+      // Never fabricate currentPeriodEnd = Date.now(); preserve existing renewal period.
+      return {
+        type,
+        eventCreated,
+        agencyId: mergedMeta.agencyId,
+        stripeCustomerId: stringOrId(obj.customer),
+        stripeSubscriptionId: subId,
+        plan,
+        status: "past_due",
+        currentPeriodEnd: undefined,
+      };
+    }
+
+    // invoice.paid: $0 invoices (initial trial OR trial/credit subscription_update)
+    // must NOT overwrite `trialing` or `past_due` with `active`.
+    const amountPaid = typeof obj.amount_paid === "number" ? obj.amount_paid : undefined;
+    const total = typeof obj.total === "number" ? obj.total : undefined;
+    const isZeroInvoice = amountPaid === 0 && total === 0;
+    const linePeriodEnd =
+      typeof primaryLine?.period?.end === "number" ? primaryLine.period.end * 1000 : undefined;
+
     return {
       type,
-      agencyId: lineMeta?.agencyId ?? meta.agencyId,
-      stripeCustomerId:
-        typeof obj.customer === "string" ? obj.customer : undefined,
-      stripeSubscriptionId:
-        typeof obj.subscription === "string" ? obj.subscription : undefined,
-      plan: planFromMeta(lineMeta ?? meta),
-      status: "past_due",
-      currentPeriodEnd: Date.now(),
+      eventCreated,
+      agencyId: mergedMeta.agencyId,
+      stripeCustomerId: stringOrId(obj.customer),
+      stripeSubscriptionId: subId,
+      plan,
+      status: isZeroInvoice ? undefined : "active",
+      currentPeriodEnd: linePeriodEnd,
     };
   }
 
-  return { type };
+  return { type, eventCreated };
+}
+
+/**
+ * Determine whether a normalized event carries enough billing data to dispatch to `applyStripeEvent`.
+ */
+export function shouldDispatchStripeEvent(n: NormalizedStripeBilling): boolean {
+  if (n.ignored) return false;
+  if (!n.stripeSubscriptionId) return false;
+  if (n.status) return true;
+  if (n.type === "invoice.paid" && n.currentPeriodEnd != null) return true;
+  return false;
+}
+
+/**
+ * Pure state-transition decision for applying a normalized Stripe event against an existing
+ * subscription row (matched by `by_stripeSub` or `by_agency`).
+ */
+export function computeSubscriptionTransition(
+  existing: ExistingSubscriptionLike | null,
+  incoming: NormalizedStripeBilling,
+  nowMs: number = Date.now(),
+): SubscriptionTransitionResult {
+  if (incoming.ignored) {
+    return { action: "noop", reason: "ignored", recordIdempotency: true };
+  }
+  if (!incoming.stripeSubscriptionId) {
+    return { action: "noop", reason: "incomplete_payload", recordIdempotency: false };
+  }
+
+  if (existing) {
+    const sameSub = existing.stripeSubscriptionId === incoming.stripeSubscriptionId;
+    const existingIsMock = existing.stripeSubscriptionId.startsWith("sub_mock_");
+
+    const isSameSubTerminalDelete =
+      sameSub && incoming.type === "customer.subscription.deleted";
+
+    // 1. Out-of-order guard runs BEFORE any patch or replacement (except terminal delete for sameSub).
+    if (
+      !isSameSubTerminalDelete &&
+      existing.lastStripeEventCreated != null &&
+      incoming.eventCreated != null &&
+      incoming.eventCreated < existing.lastStripeEventCreated
+    ) {
+      return { action: "noop", reason: "stale", recordIdempotency: true };
+    }
+
+    if (sameSub) {
+      // 2. checkout.session.completed arriving after customer.subscription.* is a no-op.
+      if (incoming.provisional || incoming.type === "checkout.session.completed") {
+        return { action: "noop", reason: "already_synced", recordIdempotency: true };
+      }
+      // 3. `canceled` is terminal for a given Stripe subscription ID (handles same-second races).
+      if (existing.status === "canceled") {
+        return { action: "noop", reason: "terminal_canceled", recordIdempotency: true };
+      }
+
+      const patch: {
+        stripeCustomerId?: string;
+        plan?: BillingPlanId;
+        status?: BillingStatus;
+        currentPeriodEnd?: number;
+        lastStripeEventCreated?: number;
+        cancelAtPeriodEnd?: boolean;
+      } = {};
+      if (incoming.stripeCustomerId) patch.stripeCustomerId = incoming.stripeCustomerId;
+      if (incoming.plan) patch.plan = incoming.plan;
+      if (incoming.status) patch.status = incoming.status;
+      if (incoming.currentPeriodEnd != null) patch.currentPeriodEnd = incoming.currentPeriodEnd;
+      if (incoming.cancelAtPeriodEnd !== undefined) {
+        patch.cancelAtPeriodEnd = incoming.cancelAtPeriodEnd;
+      }
+      if (incoming.eventCreated != null) {
+        patch.lastStripeEventCreated = Math.max(
+          existing.lastStripeEventCreated ?? 0,
+          incoming.eventCreated,
+        );
+      }
+
+      return {
+        action: "patch",
+        patch,
+        effectivePlan: incoming.plan ?? existing.plan,
+        effectiveStatus: incoming.status ?? existing.status,
+      };
+    }
+
+    // Existing row belongs to the same agency but a DIFFERENT subscription ID.
+    const isNewSubscriptionEvent =
+      incoming.type === "checkout.session.completed" ||
+      incoming.type === "customer.subscription.created";
+
+    // Only allow replacing a real subscription when it is already canceled AND this is a new sub event.
+    if (!existingIsMock && (!isNewSubscriptionEvent || existing.status !== "canceled")) {
+      return { action: "noop", reason: "stale_subscription", recordIdempotency: true };
+    }
+
+    if (!incoming.stripeCustomerId || !incoming.plan || !incoming.status) {
+      return { action: "noop", reason: "incomplete_payload", recordIdempotency: false };
+    }
+
+    const isProvisional = Boolean(
+      incoming.provisional || incoming.type === "checkout.session.completed",
+    );
+    const periodEnd = incoming.currentPeriodEnd ?? nowMs + 30 * 864e5;
+    return {
+      action: "patch",
+      patch: {
+        stripeCustomerId: incoming.stripeCustomerId,
+        stripeSubscriptionId: incoming.stripeSubscriptionId,
+        plan: incoming.plan,
+        status: incoming.status,
+        currentPeriodEnd: periodEnd,
+        cancelAtPeriodEnd: incoming.cancelAtPeriodEnd ?? false,
+        // Keep existing high-water timestamp on provisional checkout so delayed sub_old events stay blocked.
+        lastStripeEventCreated: isProvisional
+          ? existing.lastStripeEventCreated
+          : incoming.eventCreated,
+      },
+      effectivePlan: incoming.plan,
+      effectiveStatus: incoming.status,
+    };
+  }
+
+  // No existing row found: full insert requires complete metadata.
+  if (
+    !incoming.agencyId ||
+    !incoming.stripeCustomerId ||
+    !incoming.plan ||
+    !incoming.status
+  ) {
+    return { action: "noop", reason: "incomplete_payload", recordIdempotency: false };
+  }
+
+  const isProvisional = Boolean(
+    incoming.provisional || incoming.type === "checkout.session.completed",
+  );
+  const periodEnd = incoming.currentPeriodEnd ?? nowMs + 30 * 864e5;
+  return {
+    action: "insert",
+    doc: {
+      stripeCustomerId: incoming.stripeCustomerId,
+      stripeSubscriptionId: incoming.stripeSubscriptionId,
+      plan: incoming.plan,
+      status: incoming.status,
+      currentPeriodEnd: periodEnd,
+      cancelAtPeriodEnd: incoming.cancelAtPeriodEnd ?? false,
+      lastStripeEventCreated: isProvisional ? undefined : incoming.eventCreated,
+    },
+    effectivePlan: incoming.plan,
+    effectiveStatus: incoming.status,
+  };
 }

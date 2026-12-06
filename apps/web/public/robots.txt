@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /sign-in
+Disallow: /sign-up
+Disallow: /select-agency
+Disallow: /onboarding
+Disallow: /portal
+Disallow: /api/
+
+Sitemap: https://mc.hustlelaunch.com/sitemap.xml

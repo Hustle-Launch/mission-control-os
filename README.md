@@ -4,7 +4,7 @@ Local SEO / digital marketing **agency operating system**.
 
 **Product name:** Mission Control  
 **Repo:** `mission-control-os`  
-**GitHub:** https://github.com/michaelmonetized/mission-control-os
+**GitHub:** https://github.com/Hustle-Launch/mission-control-os
 
 ## Quick start
 
@@ -61,7 +61,7 @@ Architecture + DSD grill complete. **Live Clerk (Agency = Org), Convex (dev + pr
 
 | | |
 |--|--|
-| Production web | https://mission-control-os-zeta.vercel.app |
+| Production web | https://mc.hustlelaunch.com (alias: https://mission-control-os-zeta.vercel.app) |
 | Convex dashboard | https://dashboard.convex.dev/t/hustle-testing/mission-control-os |
 | Clerk app | Mission Control OS (orgs enabled, JWT template `convex`) |
 

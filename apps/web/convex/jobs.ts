@@ -1,5 +1,12 @@
 import { v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import {
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
 
@@ -8,60 +15,86 @@ import type { Id } from "./_generated/dataModel";
  * Daemon claims queued crawlRuns and reports completion.
  */
 
+async function agencyIdForSite(
+  ctx: QueryCtx | MutationCtx,
+  siteId: Id<"sites">,
+): Promise<Id<"agencies"> | null> {
+  const site = await ctx.db.get(siteId);
+  if (!site) return null;
+  const loc = await ctx.db.get(site.locationId);
+  if (!loc) return null;
+  const client = await ctx.db.get(loc.clientId);
+  if (!client) return null;
+  return client.agencyId;
+}
+
+async function collectQueuedCrawlsForAgency(
+  ctx: QueryCtx,
+  agencyId: Id<"agencies">,
+  limit: number,
+) {
+  const clients = await ctx.db
+    .query("clients")
+    .withIndex("by_agency", (q) => q.eq("agencyId", agencyId))
+    .collect();
+
+  const locationGroups = await Promise.all(
+    clients.map((c) =>
+      ctx.db
+        .query("locations")
+        .withIndex("by_client", (q) => q.eq("clientId", c._id))
+        .collect(),
+    ),
+  );
+  const locations = locationGroups.flat();
+
+  const siteGroups = await Promise.all(
+    locations.map((loc) =>
+      ctx.db
+        .query("sites")
+        .withIndex("by_location", (q) => q.eq("locationId", loc._id))
+        .collect(),
+    ),
+  );
+  const sites = siteGroups.flat();
+
+  const runGroups = await Promise.all(
+    sites.map(async (site) => {
+      const runs = await ctx.db
+        .query("crawlRuns")
+        .withIndex("by_site_status", (q) =>
+          q.eq("siteId", site._id).eq("status", "queued"),
+        )
+        .collect();
+      return runs
+        .filter((run) => run.mode !== "sample")
+        .map((run) => ({
+          crawlRunId: run._id,
+          siteId: site._id,
+          agencyId,
+          origin: site.origin,
+          mode: run.mode,
+          ignoreRobots: run.ignoreRobots,
+          startedAt: run.startedAt,
+        }));
+    }),
+  );
+
+  return runGroups
+    .flat()
+    .sort((a, b) => a.startedAt - b.startedAt)
+    .slice(0, limit);
+}
+
 export const listQueuedCrawls = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-
-    // Collect sites for agency clients, then queued runs
-    const clients = await ctx.db
-      .query("clients")
-      .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-      .collect();
-    const out: {
-      crawlRunId: string;
-      siteId: string;
-      origin: string;
-      mode: string;
-      ignoreRobots: boolean;
-      startedAt: number;
-    }[] = [];
-
-    for (const client of clients) {
-      const locations = await ctx.db
-        .query("locations")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
-      for (const loc of locations) {
-        const sites = await ctx.db
-          .query("sites")
-          .withIndex("by_location", (q) => q.eq("locationId", loc._id))
-          .collect();
-        for (const site of sites) {
-          const runs = await ctx.db
-            .query("crawlRuns")
-            .withIndex("by_site", (q) => q.eq("siteId", site._id))
-            .collect();
-          for (const run of runs) {
-            if (run.status === "queued") {
-              out.push({
-                crawlRunId: run._id,
-                siteId: site._id,
-                origin: site.origin,
-                mode: run.mode,
-                ignoreRobots: run.ignoreRobots,
-                startedAt: run.startedAt,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    out.sort((a, b) => a.startedAt - b.startedAt);
-    return out.slice(0, args.limit ?? 10);
+    const limit = Math.max(1, Math.min(args.limit ?? 10, 50));
+    const items = await collectQueuedCrawlsForAgency(ctx, agency._id, limit);
+    return items.map(({ agencyId: _agencyId, ...rest }) => rest);
   },
 });
 
@@ -72,13 +105,13 @@ export const claimCrawl = mutation({
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
     const run = await ctx.db.get(args.crawlRunId);
-    if (!run || run.status !== "queued") throw new Error("not claimable");
+    if (!run || run.status !== "queued" || run.mode === "sample") {
+      throw new Error("not claimable");
+    }
     const site = await ctx.db.get(run.siteId);
     if (!site) throw new Error("site missing");
-    const loc = await ctx.db.get(site.locationId);
-    if (!loc) throw new Error("location missing");
-    const client = await ctx.db.get(loc.clientId);
-    if (!client || client.agencyId !== agency._id) throw new Error("not in agency");
+    const owner = await agencyIdForSite(ctx, site._id);
+    if (owner !== agency._id) throw new Error("not in agency");
     await ctx.db.patch(args.crawlRunId, { status: "running" });
     return {
       crawlRunId: args.crawlRunId,
@@ -89,55 +122,24 @@ export const claimCrawl = mutation({
   },
 });
 
-/** Internal: all queued crawls across agencies (agent HTTP with shared secret). */
-async function agencyIdForSite(
-  ctx: { db: any },
-  siteId: Id<"sites">,
-): Promise<Id<"agencies"> | null> {
-  const site = await ctx.db.get(siteId);
-  if (!site) return null;
-  const loc = await ctx.db.get(site.locationId);
-  if (!loc) return null;
-  const client = await ctx.db.get(loc.clientId);
-  if (!client) return null;
-  return client.agencyId as Id<"agencies">;
-}
-
+/**
+ * Internal: list queued crawls strictly scoped to one agency.
+ * Uses an O(1) idle fast-path on `by_status_startedAt`, then indexed `by_site_status`.
+ */
 export const listQueuedInternal = internalQuery({
   args: {
     limit: v.optional(v.number()),
-    /** When set, only return jobs for this agency (tenant-bound agent). */
-    agencyId: v.optional(v.id("agencies")),
+    agencyId: v.id("agencies"),
   },
   handler: async (ctx, args) => {
-    const runs = await ctx.db.query("crawlRuns").collect();
-    const queued = runs.filter((r) => r.status === "queued");
-    const out: {
-      crawlRunId: Id<"crawlRuns">;
-      siteId: Id<"sites">;
-      agencyId: Id<"agencies"> | null;
-      origin: string;
-      mode: string;
-      ignoreRobots: boolean;
-      startedAt: number;
-    }[] = [];
-    for (const run of queued) {
-      const site = await ctx.db.get(run.siteId);
-      if (!site) continue;
-      const agencyId = await agencyIdForSite(ctx, site._id);
-      if (args.agencyId && agencyId !== args.agencyId) continue;
-      out.push({
-        crawlRunId: run._id,
-        siteId: site._id,
-        agencyId,
-        origin: site.origin,
-        mode: run.mode,
-        ignoreRobots: run.ignoreRobots,
-        startedAt: run.startedAt,
-      });
-    }
-    out.sort((a, b) => a.startedAt - b.startedAt);
-    return out.slice(0, args.limit ?? 10);
+    const anyQueued = await ctx.db
+      .query("crawlRuns")
+      .withIndex("by_status_startedAt", (q) => q.eq("status", "queued"))
+      .first();
+    if (!anyQueued) return [];
+
+    const limit = Math.max(1, Math.min(args.limit ?? 10, 50));
+    return collectQueuedCrawlsForAgency(ctx, args.agencyId, limit);
   },
 });
 
@@ -148,7 +150,9 @@ export const claimInternal = internalMutation({
   },
   handler: async (ctx, args) => {
     const run = await ctx.db.get(args.crawlRunId);
-    if (!run || run.status !== "queued") throw new Error("not claimable");
+    if (!run || run.status !== "queued" || run.mode === "sample") {
+      throw new Error("not claimable");
+    }
     const site = await ctx.db.get(run.siteId);
     if (!site) throw new Error("site missing");
     const owner = await agencyIdForSite(ctx, site._id);
@@ -166,6 +170,43 @@ export const claimInternal = internalMutation({
   },
 });
 
+async function insertFindingAndOpenIssue(
+  ctx: MutationCtx,
+  siteId: Id<"sites">,
+  crawlRunId: Id<"crawlRuns">,
+  item: { type: string; severity: string; url: string; message?: string },
+) {
+  const findingId = await ctx.db.insert("auditFindings", {
+    crawlRunId,
+    type: item.type,
+    severity: item.severity,
+    url: item.url,
+    status: "open",
+    shared: false,
+    message: item.message,
+  });
+  const fingerprint = `${item.type}|${item.url}|${item.message ?? ""}`.slice(0, 400);
+  const existing = await ctx.db
+    .query("openIssues")
+    .withIndex("by_site_fingerprint", (q) =>
+      q.eq("siteId", siteId).eq("fingerprint", fingerprint),
+    )
+    .first();
+  if (!existing) {
+    await ctx.db.insert("openIssues", {
+      siteId,
+      fingerprint,
+      type: item.type,
+      url: item.url,
+      status: "open",
+      shared: false,
+    });
+  } else if (existing.status === "done" || existing.status === "wont_fix") {
+    await ctx.db.patch(existing._id, { status: "open" });
+  }
+  return findingId;
+}
+
 export const streamFindingInternal = internalMutation({
   args: {
     crawlRunId: v.id("crawlRuns"),
@@ -182,35 +223,101 @@ export const streamFindingInternal = internalMutation({
       const owner = await agencyIdForSite(ctx, run.siteId);
       if (owner !== args.agencyId) throw new Error("crawl run not in agency");
     }
-    const findingId = await ctx.db.insert("auditFindings", {
-      crawlRunId: args.crawlRunId,
+    const findingId = await insertFindingAndOpenIssue(ctx, run.siteId, args.crawlRunId, {
       type: args.type,
       severity: args.severity,
       url: args.url,
-      status: "open",
-      shared: false,
       message: args.message,
     });
-    const fingerprint = `${args.type}|${args.url}|${args.message ?? ""}`.slice(0, 400);
-    const existing = await ctx.db
-      .query("openIssues")
-      .withIndex("by_site_fingerprint", (q) =>
-        q.eq("siteId", run.siteId).eq("fingerprint", fingerprint),
-      )
-      .unique();
-    if (!existing) {
-      await ctx.db.insert("openIssues", {
-        siteId: run.siteId,
-        fingerprint,
-        type: args.type,
-        url: args.url,
-        status: "open",
-        shared: false,
-      });
-    } else if (existing.status === "done" || existing.status === "wont_fix") {
-      await ctx.db.patch(existing._id, { status: "open" });
-    }
     return { findingId };
+  },
+});
+
+export const streamFindingsBatchInternal = internalMutation({
+  args: {
+    crawlRunId: v.id("crawlRuns"),
+    agencyId: v.id("agencies"),
+    findings: v.array(
+      v.object({
+        type: v.string(),
+        severity: v.string(),
+        url: v.string(),
+        message: v.optional(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    if (args.findings.length > 50) {
+      throw new Error("findings chunk exceeds 50");
+    }
+    const run = await ctx.db.get(args.crawlRunId);
+    if (!run) throw new Error("crawl run not found");
+    const owner = await agencyIdForSite(ctx, run.siteId);
+    if (owner !== args.agencyId) throw new Error("crawl run not in agency");
+
+    const itemsWithFp = args.findings.map((item) => ({
+      item,
+      fingerprint: `${item.type}|${item.url}|${item.message ?? ""}`.slice(0, 400),
+    }));
+
+    const uniqueByFp = new Map<
+      string,
+      { type: string; severity: string; url: string; message?: string }
+    >();
+    for (const { item, fingerprint } of itemsWithFp) {
+      if (!uniqueByFp.has(fingerprint)) {
+        uniqueByFp.set(fingerprint, item);
+      }
+    }
+
+    const uniqueEntries = Array.from(uniqueByFp.entries());
+    const [ids, existingIssues] = await Promise.all([
+      Promise.all(
+        itemsWithFp.map(({ item }) =>
+          ctx.db.insert("auditFindings", {
+            crawlRunId: args.crawlRunId,
+            type: item.type,
+            severity: item.severity,
+            url: item.url,
+            status: "open",
+            shared: false,
+            message: item.message,
+          }),
+        ),
+      ),
+      Promise.all(
+        uniqueEntries.map(([fingerprint]) =>
+          ctx.db
+            .query("openIssues")
+            .withIndex("by_site_fingerprint", (q) =>
+              q.eq("siteId", run.siteId).eq("fingerprint", fingerprint),
+            )
+            .first(),
+        ),
+      ),
+    ]);
+
+    const issueWrites: Promise<unknown>[] = [];
+    for (let i = 0; i < uniqueEntries.length; i++) {
+      const [fingerprint, item] = uniqueEntries[i]!;
+      const existing = existingIssues[i];
+      if (!existing) {
+        issueWrites.push(
+          ctx.db.insert("openIssues", {
+            siteId: run.siteId,
+            fingerprint,
+            type: item.type,
+            url: item.url,
+            status: "open",
+            shared: false,
+          }),
+        );
+      } else if (existing.status === "done" || existing.status === "wont_fix") {
+        issueWrites.push(ctx.db.patch(existing._id, { status: "open" }));
+      }
+    }
+    await Promise.all(issueWrites);
+    return { count: ids.length, ids };
   },
 });
 

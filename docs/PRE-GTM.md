@@ -1,6 +1,8 @@
 # Pre-GTM readiness — Mission Control OS
 
-> **Stack tip companion.** This is the single source of truth for what must be true before we invite real agencies. It merges prior CodeRabbit/Codex findings with **synthetic CodeRabbit-style reviews** of rate-limited PRs (#39–#41, #44–#46).
+> **Historical reference.** For the current, code-verified launch readiness assessment, top 5 blockers, pricing reconciliation, and owner checklist, see **[docs/launch-blockers.md](./launch-blockers.md)**.
+>
+> **Stack tip companion.** This document originally merged prior CodeRabbit/Codex findings with **synthetic CodeRabbit-style reviews** of rate-limited PRs (#39–#41, #44–#46).
 
 ---
 
@@ -207,7 +209,7 @@ Distinguish `undefined` query from empty array (same pattern as portal CRM conta
 | **B3** | Reject out-of-order Stripe events | webhook + `event.id` store |
 | **B4** | Accept all `v1` signatures in header | `stripeWebhook.ts` |
 | **B5** | Cancel via Stripe API before local cancel | `cancelMine` |
-| **P1** | No Vite dual-write CRM stubs in production serverless | `api/[...path].ts` |
+| **P1** | No Vite dual-write CRM stubs in production serverless | `src/routes/api/$.ts` + `src/server/api.ts` |
 | **P2** | Serialize + pin production deploy workflow | `.github/workflows` |
 
 ### 🟠 Auth consistency
@@ -275,16 +277,16 @@ Work top-down. Verify still valid on tip before coding.
 
 - [x] **R01–R02** Agency-scope crawl mutations — already on tip via `assertRunInAgency`
 - [x] **R03** UTF-8 head slice panic — fixed
-- [x] **R04–R05** Workspace-scope task update/promote — already on tip
+- [x] **R04–R05** Workspace-scope task update/promote — hardened further with target `clientId`/`projectId` ownership & indexed `collectAgencyTasks` (see `docs/launch-blockers.md`)
 - [x] **R44a** DEBUG-only mock mobile auth — iOS `#if DEBUG` · Android BuildConfig.DEBUG
-- [x] **R46a** Tenant-bind agent HTTP via `agencyId` / `X-MC-Agency-Id` on claim/stream/complete
+- [x] **R46a** Tenant-bind agent HTTP — per-agency `mc_agent_*` SHA-256 auth + fail-closed `MC_AGENT_SECRET` & required `agencyId` (see `docs/launch-blockers.md`)
 
 ### P1 / Major (selected)
 
-- [x] **R10** `requireAgency` helper + `orgClaims` single path  
-- [x] **R11** Clerk issuer from `CLERK_JWT_ISSUER_DOMAIN`  
-- [ ] **R12** Portal grants index / no full scan — still open (schema index add next)  
-- [x] **B1–B5** mockActivate blocked; portal admin; multi-v1 sig; event idempotency; cancelViaStripe  
+- [x] **R10** `requireAgency` / `requireAgencyAdmin` / `requireActionAgencyAdmin` + `orgClaims` single path  
+- [x] **R11** Clerk issuer from `CLERK_JWT_ISSUER_DOMAIN` (owner must confirm prod Convex env — see `docs/launch-blockers.md`)  
+- [x] **R12** Portal grants indexes (`by_clerkUser`, `by_email`, `by_client`) + shared `getActivePortalGrants` ACL  
+- [x] **B1–B5** mockActivate blocked; portal admin; multi-v1 sig; event idempotency + `lastStripeEventCreated` out-of-order guard; Stripe 2025+ fields + `invoice.paid`; cancelViaStripe (see `docs/launch-blockers.md`)  
 - [x] **P1–P2** Prod dual-write 501; deploy concurrency + pinned bun/vercel  
 - [x] **TW1** Trigger poll timeout / no overlap / interval validation  
 - [x] **DE1** Desktop Effect fetch timeouts + honest stopOk + catchAll  

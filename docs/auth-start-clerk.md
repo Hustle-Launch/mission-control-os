@@ -20,11 +20,16 @@ Wired today:
 
 | Surface | Helper / option |
 | --- | --- |
+| `/` (Landing) | `useMcAuth()` + `useSession()` (mounted-gated; pending task CTA → `/select-agency`) |
 | `AgencyGate` | `useMcAuth()` |
-| `/select-agency` | `useMcAuth()` |
+| `AgencyBootstrap` | `useMcAuth()` + `useConvexAuth()` |
+| `/select-agency` | `useMcAuth()` (new agency → `/onboarding`; existing membership → `/app`) |
+| `/sign-in*` & `/sign-up*` (`AuthScreen`) | `useMcAuth()` + `useSession()` (base-path only; never unmounts `/sso-callback`) |
 | `PortalGate` | `useMcAuth()` (+ explicit setup CTA if task pending) |
-| Cockpit chrome | `useMcAuth()` |
+| Cockpit chrome (`CockpitShell`, `SetupChecklist`, `AgentStatusBadge`, `CommandPaletteHost`, `/app/settings`) | `useMcAuth()` |
 | `ConvexProviderWithClerk` | `useAuthForConvex` |
+
+`scripts/check-auth-pending-pattern.mjs` statically enforces that **no file** under `apps/web/src/` (outside `lib/clerk-auth.ts`) imports `useAuth`, `Show`, `SignedIn`, or `SignedOut` directly from `@clerk/*`.
 
 Do **not** pass `publishableKey=""` into `ClerkProvider` — an empty string overrides SSR/middleware init and leaves Clerk dead (`isSignedIn` stuck false). Only pass the key when `VITE_CLERK_PUBLISHABLE_KEY` is set (see `__root.tsx`).
 
@@ -38,10 +43,11 @@ taskUrls: { "choose-organization": "/select-agency" }
 
 `/select-agency` uses a **custom** create/select form (`createOrganization` + `setActive`), **not** `TaskChooseOrganization`. Under TanStack Start, Clerk’s hosted task UI + SPA `routerPush` can hang forever on Continue.
 
-After activation we **hard-navigate** to `/app`:
+After activation we **hard-navigate** — newly created agencies go to `/onboarding`, while selecting an existing membership or landing with an active org goes to `/app`:
 
 ```ts
-window.location.assign("/app")
+window.location.assign("/onboarding") // new agency
+window.location.assign("/app")        // existing or active agency
 ```
 
 passed as `setActive({ organization, navigate })`, with a fallback `assign` and a **25s timeout** so “Working…” cannot spin forever — failures surface as inline errors.

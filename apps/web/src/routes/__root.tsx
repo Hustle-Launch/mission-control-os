@@ -13,6 +13,7 @@ import { CommandPaletteHost } from "@/components/layout/command-palette";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
 import { NotFound } from "@/components/NotFound";
 import { convex } from "@/lib/convex";
+import { SITE_NAME } from "@/lib/seo";
 import appCss from "@/styles/app.css?url";
 
 export const Route = createRootRoute({
@@ -23,14 +24,38 @@ export const Route = createRootRoute({
         name: "viewport",
         content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
-      { title: "Mission Control" },
+      { title: SITE_NAME },
       {
         name: "description",
-        content: "Agency operating system — audit, CRM, portal, multi-surface ops.",
+        content:
+          "Agency operating system for local SEO and digital agencies — technical audits, dual CRM, social approvals, and a branded client portal.",
       },
+      { name: "theme-color", content: "#1e1e2e" },
+      { property: "og:site_name", content: SITE_NAME },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      {
+        rel: "preload",
+        href: "/max/max75.ttf",
+        as: "font",
+        type: "font/ttf",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        href: "/max/max45.ttf",
+        as: "font",
+        type: "font/ttf",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        href: "/max/max65.ttf",
+        as: "font",
+        type: "font/ttf",
+        crossOrigin: "anonymous",
+      },
       {
         rel: "icon",
         href: "/brand/launch-keyhole-sky.svg",

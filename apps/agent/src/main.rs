@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+const MAX_FINDINGS_BATCH: usize = 200;
+
 #[derive(Parser)]
 #[command(name = "mc-agent", about = "Mission Control Local Agent")]
 struct Cli {
@@ -27,11 +29,20 @@ enum Commands {
         convex_site: Option<String>,
         #[arg(long, env = "MC_AGENT_SECRET", default_value = "")]
         agent_secret: String,
+        #[arg(long, env = "MC_AGENCY_ID")]
+        agency_id: Option<String>,
     },
-    /// Heartbeat against Control Plane
+    /// Heartbeat against Convex agent endpoint or Control Plane
     Heartbeat {
         #[arg(long, default_value = "http://127.0.0.1:5173")]
         control_plane: String,
+        /// Convex site URL for agent HTTP routes (…convex.site)
+        #[arg(long, env = "MC_CONVEX_SITE")]
+        convex_site: Option<String>,
+        #[arg(long, env = "MC_AGENT_SECRET", default_value = "")]
+        agent_secret: String,
+        #[arg(long, env = "MC_AGENCY_ID")]
+        agency_id: Option<String>,
     },
     /// Print agent data dir
     Paths,
@@ -56,6 +67,8 @@ enum Commands {
         convex_site: String,
         #[arg(long, env = "MC_AGENT_SECRET", default_value = "")]
         agent_secret: String,
+        #[arg(long, env = "MC_AGENCY_ID")]
+        agency_id: Option<String>,
         #[arg(long, default_value_t = 25)]
         max_pages: usize,
     },
@@ -77,14 +90,45 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".mc-agent"))
 }
 
-fn auth_header(secret: &str) -> reqwest::header::HeaderMap {
+fn load_config(d: &PathBuf) -> AgentConfig {
+    let config_path = d.join("config.json");
+    if config_path.exists() {
+        fs::read_to_string(&config_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    } else {
+        AgentConfig::default()
+    }
+}
+
+fn agent_headers(token: &str, agency_id: Option<&str>) -> reqwest::header::HeaderMap {
     let mut h = reqwest::header::HeaderMap::new();
-    if !secret.is_empty() {
-        if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}")) {
+    if !token.is_empty() {
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) {
             h.insert(reqwest::header::AUTHORIZATION, v);
         }
     }
+    if let Some(aid) = agency_id {
+        if !aid.is_empty() {
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(aid) {
+                h.insert("X-MC-Agency-Id", v);
+            }
+        }
+    }
     h
+}
+
+async fn ensure_ok(
+    res: reqwest::Response,
+    label: &str,
+) -> Result<reqwest::Response, Box<dyn std::error::Error>> {
+    if !res.status().is_success() {
+        let status = res.status();
+        let text = res.text().await.unwrap_or_default();
+        return Err(format!("{label} failed with HTTP {status}: {text}").into());
+    }
+    Ok(res)
 }
 
 #[tokio::main]
@@ -99,10 +143,57 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             fs::create_dir_all(&artifacts)?;
             println!("artifacts: {}", artifacts.display());
         }
-        Commands::Heartbeat { control_plane } => {
-            let url = format!("{}/api/agent/heartbeat", control_plane.trim_end_matches('/'));
+        Commands::Heartbeat {
+            control_plane,
+            convex_site,
+            agent_secret,
+            agency_id,
+        } => {
+            let d = data_dir();
+            let config = load_config(&d);
+            let resolved_agency_id = agency_id
+                .filter(|s| !s.trim().is_empty())
+                .or(config.agency_id.filter(|s| !s.trim().is_empty()));
+            let site = convex_site
+                .filter(|s| !s.trim().is_empty())
+                .or(config.convex_site.filter(|s| !s.trim().is_empty()))
+                .or_else(|| std::env::var("MC_CONVEX_SITE").ok().filter(|s| !s.trim().is_empty()))
+                .unwrap_or_default();
+            let token = if !agent_secret.trim().is_empty() {
+                agent_secret
+            } else if let Ok(env_secret) = std::env::var("MC_AGENT_SECRET") {
+                if !env_secret.trim().is_empty() {
+                    env_secret
+                } else {
+                    config.refresh_token.unwrap_or_default()
+                }
+            } else {
+                config.refresh_token.unwrap_or_default()
+            };
             let client = reqwest::Client::new();
-            let res = client.post(&url).json(&serde_json::json!({})).send().await?;
+            let (url, mut body) = if !site.is_empty() {
+                (
+                    format!("{}/agent/heartbeat", site.trim_end_matches('/')),
+                    serde_json::json!({ "source": "cli" }),
+                )
+            } else {
+                (
+                    format!("{}/api/agent/heartbeat", control_plane.trim_end_matches('/')),
+                    serde_json::json!({}),
+                )
+            };
+            if let Some(ref aid) = resolved_agency_id {
+                body.as_object_mut()
+                    .unwrap()
+                    .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+            }
+            let res = client
+                .post(&url)
+                .headers(agent_headers(&token, resolved_agency_id.as_deref()))
+                .json(&body)
+                .send()
+                .await?;
+            let res = ensure_ok(res, "heartbeat").await?;
             println!("{}", res.text().await?);
         }
         Commands::Crawl {
@@ -127,16 +218,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Poll {
             convex_site,
             agent_secret,
+            agency_id,
             max_pages,
         } => {
+            let d = data_dir();
+            let config = load_config(&d);
+            let resolved_agency_id = agency_id
+                .filter(|s| !s.trim().is_empty())
+                .or(config.agency_id.filter(|s| !s.trim().is_empty()));
+            let token = if !agent_secret.trim().is_empty() {
+                agent_secret
+            } else if let Ok(env_secret) = std::env::var("MC_AGENT_SECRET") {
+                if !env_secret.trim().is_empty() {
+                    env_secret
+                } else {
+                    config.refresh_token.unwrap_or_default()
+                }
+            } else {
+                config.refresh_token.unwrap_or_default()
+            };
+            if token.trim().is_empty() {
+                return Err("Missing agent token (pass --agent-secret, MC_AGENT_SECRET, or pair config.json)".into());
+            }
+
             let site = convex_site.trim_end_matches('/').to_string();
             let client = reqwest::Client::new();
             let jobs_url = format!("{site}/agent/jobs");
             let res = client
                 .get(&jobs_url)
-                .headers(auth_header(&agent_secret))
+                .headers(agent_headers(&token, resolved_agency_id.as_deref()))
                 .send()
                 .await?;
+            let res = ensure_ok(res, "GET /agent/jobs").await?;
             let body: serde_json::Value = res.json().await?;
             let items = body
                 .pointer("/data/items")
@@ -168,15 +281,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
-            // claim
-            let _ = client
+            // Claim job
+            let mut claim_body = serde_json::json!({ "crawlRunId": crawl_run_id });
+            if let Some(ref aid) = resolved_agency_id {
+                claim_body
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+            }
+            let claim_res = client
                 .post(format!("{site}/agent/jobs/claim"))
-                .headers(auth_header(&agent_secret))
-                .json(&serde_json::json!({ "crawlRunId": crawl_run_id }))
+                .headers(agent_headers(&token, resolved_agency_id.as_deref()))
+                .json(&claim_body)
                 .send()
                 .await?;
+            ensure_ok(claim_res, "POST /agent/jobs/claim").await?;
 
-            let d = data_dir();
             let cwv = mode == "cwv";
             let opts = crawl::CrawlOptions {
                 origin,
@@ -188,48 +308,69 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let result =
                 tokio::task::spawn_blocking(move || crawl::run_crawl(&d, &opts)).await??;
 
-            // Bulk stream findings (faster than one HTTP call per finding)
+            // Bulk stream findings in chunks of MAX_FINDINGS_BATCH (200)
             let findings_json: Vec<serde_json::Value> = result
                 .findings
                 .iter()
                 .map(|f| {
-                    serde_json::json!({
-                        "type": f.r#type,
-                        "severity": f.severity,
-                        "url": f.url,
-                        "message": f.message,
-                    })
+                    let mut obj = serde_json::Map::new();
+                    obj.insert("type".into(), serde_json::Value::String(f.r#type.clone()));
+                    obj.insert(
+                        "severity".into(),
+                        serde_json::Value::String(f.severity.clone()),
+                    );
+                    obj.insert("url".into(), serde_json::Value::String(f.url.clone()));
+                    if let Some(ref msg) = f.message {
+                        obj.insert("message".into(), serde_json::Value::String(msg.clone()));
+                    }
+                    serde_json::Value::Object(obj)
                 })
                 .collect();
-            let _ = client
-                .post(format!("{site}/agent/findings"))
-                .headers(auth_header(&agent_secret))
-                .json(&serde_json::json!({
+            for chunk in findings_json.chunks(MAX_FINDINGS_BATCH) {
+                let mut findings_body = serde_json::json!({
                     "crawlRunId": crawl_run_id,
-                    "findings": findings_json,
-                }))
-                .send()
-                .await?;
+                    "findings": chunk,
+                });
+                if let Some(ref aid) = resolved_agency_id {
+                    findings_body
+                        .as_object_mut()
+                        .unwrap()
+                        .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+                }
+                let f_res = client
+                    .post(format!("{site}/agent/findings"))
+                    .headers(agent_headers(&token, resolved_agency_id.as_deref()))
+                    .json(&findings_body)
+                    .send()
+                    .await?;
+                ensure_ok(f_res, "POST /agent/findings").await?;
+            }
 
             let pages = result.pages_retrieved;
             let broken = result.broken_links;
             let missing_alt = result.missing_alt;
             let dup = result.duplicate_titles;
-            // Map Rust structure (snake) → Convex (camel) for site graph (ADR-0008)
+            // Map Rust structure (snake) -> Convex (camel) for site graph (ADR-0008)
             let structure_json = result.structure.as_ref().map(|s| {
                 serde_json::json!({
                     "origin": s.origin,
                     "maxDepth": s.max_depth,
                     "nodeCount": s.node_count,
                     "edgeCount": s.edge_count,
-                    "nodes": s.nodes.iter().map(|n| serde_json::json!({
-                        "id": n.id,
-                        "url": n.url,
-                        "path": n.path,
-                        "depth": n.depth,
-                        "title": n.title,
-                        "outDegree": n.out_degree,
-                    })).collect::<Vec<_>>(),
+                    "nodes": s.nodes.iter().map(|n| {
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("id".into(), serde_json::Value::String(n.id.clone()));
+                        obj.insert("url".into(), serde_json::Value::String(n.url.clone()));
+                        obj.insert("path".into(), serde_json::Value::String(n.path.clone()));
+                        obj.insert("depth".into(), serde_json::json!(n.depth));
+                        if let Some(ref title) = n.title {
+                            obj.insert("title".into(), serde_json::Value::String(title.clone()));
+                        }
+                        if let Some(out_degree) = n.out_degree {
+                            obj.insert("outDegree".into(), serde_json::json!(out_degree));
+                        }
+                        serde_json::Value::Object(obj)
+                    }).collect::<Vec<_>>(),
                     "edges": s.edges.iter().map(|e| serde_json::json!({
                         "from": e.from,
                         "to": e.to,
@@ -245,18 +386,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "pagesRetrieved": pages,
                 }
             });
+            if let Some(ref aid) = resolved_agency_id {
+                complete_body
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+            }
             if let Some(st) = structure_json {
                 complete_body
                     .as_object_mut()
                     .unwrap()
                     .insert("structure".into(), st);
             }
-            let _ = client
+            let complete_res = client
                 .post(format!("{site}/agent/complete"))
-                .headers(auth_header(&agent_secret))
+                .headers(agent_headers(&token, resolved_agency_id.as_deref()))
                 .json(&complete_body)
                 .send()
                 .await?;
+            ensure_ok(complete_res, "POST /agent/complete").await?;
 
             println!(
                 "{}",
@@ -273,6 +421,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             control_plane,
             convex_site,
             agent_secret,
+            agency_id,
         } => {
             tracing::info!(%control_plane, "mc-agent daemon starting (user-level service)");
             let d = data_dir();
@@ -284,49 +433,74 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tracing::warn!("no config.json — pair via Desktop Agent Token first");
                 AgentConfig::default()
             };
-            if config.refresh_token.is_none() {
-                tracing::warn!("missing refresh_token in config — crawls will not authenticate");
+            let resolved_agency_id = agency_id
+                .filter(|s| !s.trim().is_empty())
+                .or(config.agency_id.clone().filter(|s| !s.trim().is_empty()));
+            let site = convex_site
+                .filter(|s| !s.trim().is_empty())
+                .or(config.convex_site.filter(|s| !s.trim().is_empty()))
+                .or_else(|| std::env::var("MC_CONVEX_SITE").ok().filter(|s| !s.trim().is_empty()))
+                .unwrap_or_default();
+            let token = if !agent_secret.trim().is_empty() {
+                agent_secret
+            } else if let Ok(env_secret) = std::env::var("MC_AGENT_SECRET") {
+                if !env_secret.trim().is_empty() {
+                    env_secret
+                } else {
+                    config.refresh_token.clone().unwrap_or_default()
+                }
             } else {
-                tracing::info!(agency = ?config.agency_id, "agent credentials loaded");
+                config.refresh_token.clone().unwrap_or_default()
+            };
+            if token.trim().is_empty() {
+                tracing::warn!("missing agent token (MC_AGENT_SECRET or refresh_token) — crawls will not authenticate");
+            } else {
+                tracing::info!(agency = ?resolved_agency_id, "agent credentials loaded");
             }
             let cp = control_plane.clone();
-            let site = convex_site
-                .or(config.convex_site)
-                .or_else(|| std::env::var("MC_CONVEX_SITE").ok())
-                .unwrap_or_default();
-            let secret = if agent_secret.is_empty() {
-                std::env::var("MC_AGENT_SECRET").unwrap_or_default()
-            } else {
-                agent_secret
-            };
-            loop {
-                let url = format!("{}/api/agent/heartbeat", cp.trim_end_matches('/'));
-                let mut req = reqwest::Client::new().post(&url).json(&serde_json::json!({
-                    "status": "idle",
-                    "agencyId": config.agency_id,
-                }));
-                if let Some(ref token) = config.refresh_token {
-                    req = req.bearer_auth(token);
-                }
-                match req.send().await {
-                    Ok(r) => tracing::debug!(status = r.status().as_u16(), "heartbeat"),
-                    Err(e) => tracing::warn!(error = %e, "heartbeat failed"),
-                }
+            let http_client = reqwest::Client::new();
 
-                // Poll Convex agent HTTP for work
+            loop {
                 if !site.is_empty() {
-                    let poll = std::process::Command::new(std::env::current_exe()?)
-                        .args([
-                            "poll",
-                            "--convex-site",
-                            &site,
-                            "--agent-secret",
-                            &secret,
-                            "--max-pages",
-                            "25",
-                        ])
-                        .output();
-                    match poll {
+                    // Send heartbeat directly to Convex /agent/heartbeat
+                    let hb_url = format!("{}/agent/heartbeat", site.trim_end_matches('/'));
+                    let mut hb_body = serde_json::json!({
+                        "source": "daemon",
+                    });
+                    if let Some(ref aid) = resolved_agency_id {
+                        hb_body
+                            .as_object_mut()
+                            .unwrap()
+                            .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+                    }
+                    match http_client
+                        .post(&hb_url)
+                        .headers(agent_headers(&token, resolved_agency_id.as_deref()))
+                        .json(&hb_body)
+                        .send()
+                        .await
+                    {
+                        Ok(r) if r.status().is_success() => {
+                            tracing::debug!(status = r.status().as_u16(), "convex heartbeat ok")
+                        }
+                        Ok(r) => tracing::warn!(status = r.status().as_u16(), "convex heartbeat rejected"),
+                        Err(e) => tracing::warn!(error = %e, "convex heartbeat failed"),
+                    }
+
+                    // Poll Convex agent HTTP for work (pass secret via env, never argv)
+                    let mut cmd = std::process::Command::new(std::env::current_exe()?);
+                    cmd.args([
+                        "poll",
+                        "--convex-site",
+                        &site,
+                        "--max-pages",
+                        "25",
+                    ]);
+                    cmd.env("MC_AGENT_SECRET", &token);
+                    if let Some(ref aid) = resolved_agency_id {
+                        cmd.args(["--agency-id", aid]);
+                    }
+                    match cmd.output() {
                         Ok(o) if o.status.success() => {
                             let text = String::from_utf8_lossy(&o.stdout);
                             if text.contains("\"jobs\":0") {
@@ -342,6 +516,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             );
                         }
                         Err(e) => tracing::warn!(error = %e, "poll spawn failed"),
+                    }
+                } else {
+                    let url = format!("{}/api/agent/heartbeat", cp.trim_end_matches('/'));
+                    let mut hb_body = serde_json::json!({ "status": "idle" });
+                    if let Some(ref aid) = resolved_agency_id {
+                        hb_body
+                            .as_object_mut()
+                            .unwrap()
+                            .insert("agencyId".into(), serde_json::Value::String(aid.clone()));
+                    }
+                    let req = http_client
+                        .post(&url)
+                        .headers(agent_headers(&token, resolved_agency_id.as_deref()))
+                        .json(&hb_body);
+                    match req.send().await {
+                        Ok(r) if r.status().is_success() => {
+                            tracing::debug!(status = r.status().as_u16(), "heartbeat ok")
+                        }
+                        Ok(r) => tracing::warn!(status = r.status().as_u16(), "heartbeat rejected"),
+                        Err(e) => tracing::warn!(error = %e, "heartbeat failed"),
                     }
                 }
 

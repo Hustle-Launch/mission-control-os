@@ -102,6 +102,7 @@ export function DataTable<TData extends RowData>({
     <div className={cn("space-y-3", className)}>
       {filterColumn ? (
         <Input
+          aria-label={filterPlaceholder}
           placeholder={filterPlaceholder}
           value={filterValue ?? ""}
           onChange={(e) =>
@@ -150,11 +151,12 @@ export function DataTable<TData extends RowData>({
         </Table>
       </div>
       <div className="flex items-center justify-end gap-2">
-        <span className="text-xs text-[var(--color-mocha-subtext0)]">
+        <span aria-live="polite" className="text-xs text-[var(--color-mocha-subtext0)]">
           Page {(table.state.pagination?.pageIndex ?? 0) + 1} of{" "}
           {Math.max(table.getPageCount(), 1)}
         </span>
         <Button
+          type="button"
           variant="secondary"
           size="sm"
           onClick={() => table.previousPage()}
@@ -163,6 +165,7 @@ export function DataTable<TData extends RowData>({
           Previous
         </Button>
         <Button
+          type="button"
           variant="secondary"
           size="sm"
           onClick={() => table.nextPage()}

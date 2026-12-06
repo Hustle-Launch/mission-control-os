@@ -63,7 +63,20 @@ export default defineConfig({
       srcDirectory: "src",
     }),
     react(),
-    nitro(),
+    nitro({
+      routeRules: {
+        "/max/**": {
+          headers: {
+            "cache-control": "public, max-age=604800, stale-while-revalidate=86400",
+          },
+        },
+        "/brand/**": {
+          headers: {
+            "cache-control": "public, max-age=604800, stale-while-revalidate=86400",
+          },
+        },
+      },
+    }),
     mcApiPlugin(),
   ],
 });

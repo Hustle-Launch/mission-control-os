@@ -1,198 +1,581 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import type { FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useOrganization } from "@clerk/tanstack-react-start";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { AgencyGate } from "@/lib/auth-guards";
+import { AgencyGate, useIsAgencyAdmin } from "@/lib/auth-guards";
+import { AgencyBootstrap } from "@/components/layout/agency-bootstrap";
 import { CockpitShell } from "@/components/layout/cockpit-shell";
 import { Button } from "@/components/mc/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/mc/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { Input } from "@/components/mc/input";
+import { useMcAuth } from "@/lib/clerk-auth";
+import { privatePageHead } from "@/lib/seo";
+import {
+  clampOnboardingStep,
+  ONBOARDING_DONE_STEP,
+  planOnboardingTransition,
+  resolveAgencyNameDraft,
+  validateSiteOriginUrl,
+} from "@/lib/onboarding-logic";
 
 export const Route = createFileRoute("/onboarding")({
+  head: () => privatePageHead("Agency Onboarding"),
   component: () => (
     <AgencyGate>
-      <Onboarding />
+      <AgencyBootstrap>
+        <Onboarding />
+      </AgencyBootstrap>
     </AgencyGate>
   ),
 });
 
-const steps = [
+const STEPS = [
   "Agency profile",
-  "Self Client (you are first)",
+  "Self Client",
   "Invite team",
-  "Email Domain (Resend DNS)",
-  "Location / Site",
+  "Sending domain",
+  "Primary site",
   "Connect channels",
-  "First Project",
-  "Optional Crawl",
+  "First project",
+  "Run first audit",
 ] as const;
 
+export function onboardingDoneStorageKey(orgId: string) {
+  return `mc.onboarding.done.${orgId}`;
+}
+
 function Onboarding() {
+  const navigate = useNavigate();
+  const { orgId } = useMcAuth();
+  const isAdmin = useIsAgencyAdmin();
+  const { isAuthenticated } = useConvexAuth();
   const { organization } = useOrganization();
+
+  const canQuery = isAuthenticated && Boolean(orgId);
+  const agency = useQuery(api.agencies.getMine, canQuery ? {} : "skip");
+  const clients = useQuery(api.clients.list, canQuery ? {} : "skip");
+  const selfClient = clients?.find((c) => c.isSelf);
+  const selfLocations = useQuery(
+    api.hierarchy.listLocations,
+    canQuery && selfClient ? { clientId: selfClient.id as Id<"clients"> } : "skip",
+  );
+  const selfSites = useQuery(
+    api.hierarchy.listSitesForClient,
+    canQuery && selfClient ? { clientId: selfClient.id as Id<"clients"> } : "skip",
+  );
+  const selfProjects = useQuery(
+    api.tasks.listProjects,
+    canQuery && selfClient ? { clientId: selfClient.id as Id<"clients"> } : "skip",
+  );
+  const presence = useQuery(api.schedules.agentOnline, canQuery ? {} : "skip");
+
   const ensure = useMutation(api.agencies.ensureMine);
   const setStepRemote = useMutation(api.agencies.setOnboardingStep);
-  const clients = useQuery(api.clients.list, {});
+  const provisionDomain = useAction(api.email.provisionDomain);
   const addLocation = useMutation(api.hierarchy.addLocation);
   const addSite = useMutation(api.hierarchy.addSite);
   const addProject = useMutation(api.tasks.addProject);
-  const [step, setStep] = useState(0);
-  const [agencyName, setAgencyName] = useState(organization?.name ?? "Studio Example");
-  const [domain, setDomain] = useState("mail.example.com");
-  const [siteOrigin, setSiteOrigin] = useState("https://example.com");
-  const [saving, setSaving] = useState(false);
 
-  async function persistAndAdvance(next: number) {
+  const hydratedAgencyRef = useRef<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [agencyName, setAgencyName] = useState(organization?.name ?? "My Agency");
+  const [nameDirty, setNameDirty] = useState(false);
+  const [domain, setDomain] = useState("");
+  const [siteOrigin, setSiteOrigin] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  // Reset form drafts and hydration cursor if active organization switches
+  useEffect(() => {
+    setNameDirty(false);
+    setDomain("");
+    setSiteOrigin("");
+    setProjectName("");
+    setError(null);
+    setStatusNote(null);
+    hydratedAgencyRef.current = null;
+  }, [orgId]);
+
+  // Hydrate onboarding step once per agency
+  useEffect(() => {
+    if (!agency) return;
+    const id = String(agency._id);
+    if (hydratedAgencyRef.current !== id) {
+      hydratedAgencyRef.current = id;
+      setStep(clampOnboardingStep(agency.onboardingStep));
+    }
+  }, [agency]);
+
+  // Sync default agency name until user starts editing
+  useEffect(() => {
+    setAgencyName((prev) =>
+      resolveAgencyNameDraft({
+        dirty: nameDirty,
+        current: prev,
+        agencyName: agency?.name,
+        orgName: organization?.name,
+      }),
+    );
+  }, [nameDirty, agency?.name, organization?.name]);
+
+  async function persistStepRemote(targetStep: number) {
+    if (!isAdmin) return;
+    if (!agency) {
+      await ensure({ name: agencyName.trim() || undefined });
+    }
+    try {
+      await setStepRemote({ step: targetStep });
+    } catch (e) {
+      // Production Convex redacts plain Error messages to "Server Error", so never
+      // rely on regex matching error text. If finishing with step=8 fails (e.g.
+      // deployment skew while prod Convex still caps at 7), fall back to step=7.
+      if (targetStep === ONBOARDING_DONE_STEP) {
+        await setStepRemote({ step: 7 });
+        return;
+      }
+      throw e;
+    }
+  }
+
+  async function runStep(kind: "save" | "skip") {
+    if (saving) return;
+    setError(null);
+    setStatusNote(null);
+
+    const plan = planOnboardingTransition({
+      step,
+      kind,
+      isAdmin,
+      agencyName,
+      domain,
+      siteOrigin,
+      projectName,
+    });
+
+    if (plan.validationError) {
+      setError(plan.validationError);
+      return;
+    }
+
     setSaving(true);
     try {
-      if (step === 0) {
-        await ensure({ name: agencyName.trim() || undefined });
+      if (plan.shouldPersistAgencyName) {
+        await ensure({ name: agencyName.trim() });
       }
-      // Step 4 in UI (index 4) = Location / Site under Self Client
-      if (step === 4) {
-        const self = clients?.find((c) => c.isSelf);
-        if (self) {
-          const loc = await addLocation({
-            clientId: self.id as Id<"clients">,
-            name: "Primary",
-          });
+
+      if (plan.shouldProvisionDomain) {
+        try {
+          const res = await provisionDomain({ domain: domain.trim() });
+          setStatusNote(
+            res.mock
+              ? `Saved sending domain ${res.domain} in preview mode. Configure DNS records in Email & Domains when ready.`
+              : `Registered sending domain ${res.domain}. Verify your DNS records in Email & Domains.`,
+          );
+        } catch (e) {
+          setError(
+            e instanceof Error
+              ? `Sending domain could not be registered: ${e.message}. You can fix it or click Skip.`
+              : "Sending domain could not be registered. You can fix it or click Skip.",
+          );
+          setSaving(false);
+          return;
+        }
+      }
+
+      if (plan.shouldCreateSite) {
+        if (!selfClient || selfSites === undefined || selfLocations === undefined) {
+          setError("Your Self Client workspace is still loading. Wait a moment and try again.");
+          setSaving(false);
+          return;
+        }
+        const validated = validateSiteOriginUrl(siteOrigin);
+        if (!validated.ok) {
+          setError(validated.error);
+          setSaving(false);
+          return;
+        }
+        const alreadyHasSite = selfSites.some(
+          (s) => s.origin.replace(/\/$/, "").toLowerCase() === validated.origin.toLowerCase(),
+        );
+        if (!alreadyHasSite) {
+          const existingPrimary = selfLocations.find(
+            (l) => l.name.toLowerCase() === "primary",
+          );
+          const locationId = existingPrimary
+            ? (existingPrimary.id as Id<"locations">)
+            : (
+                await addLocation({
+                  clientId: selfClient.id as Id<"clients">,
+                  name: "Primary",
+                })
+              ).id;
           await addSite({
-            locationId: loc.id as Id<"locations">,
-            origin: siteOrigin.trim() || "https://example.com",
+            locationId: locationId as Id<"locations">,
+            origin: validated.origin,
           });
-        }
-      }
-      // Step 6 = First Project
-      if (step === 6) {
-        const self = clients?.find((c) => c.isSelf);
-        if (self) {
-          await addProject({
-            clientId: self.id as Id<"clients">,
-            name: "First Project",
-          });
-        }
-      }
-      try {
-        await setStepRemote({ step: next });
-      } catch (e) {
-        // First open can race before ensureMine lands — retry once after ensure
-        const msg = e instanceof Error ? e.message : String(e);
-        if (/Agency not found/i.test(msg)) {
-          await ensure({ name: agencyName.trim() || undefined });
-          await setStepRemote({ step: next });
+          setStatusNote(`Added ${validated.origin} under your Self Client.`);
         } else {
-          throw e;
+          setStatusNote(`${validated.origin} is already added to your workspace.`);
         }
       }
-      setStep(next);
+
+      if (plan.shouldCreateProject) {
+        if (!selfClient || selfProjects === undefined) {
+          setError("Your Self Client workspace is still loading. Wait a moment and try again.");
+          setSaving(false);
+          return;
+        }
+        const trimmedProject = projectName.trim();
+        const duplicate = selfProjects.some(
+          (p) => p.name.toLowerCase() === trimmedProject.toLowerCase(),
+        );
+        if (!duplicate) {
+          await addProject({
+            clientId: selfClient.id as Id<"clients">,
+            name: trimmedProject,
+          });
+          setStatusNote(`Created project "${trimmedProject}".`);
+        } else {
+          setStatusNote(`Project "${trimmedProject}" already exists.`);
+        }
+      }
+
+      if (plan.remoteStep !== null) {
+        await persistStepRemote(plan.remoteStep);
+      }
+      setStep(plan.nextStep);
     } catch (e) {
-      console.error(e);
-      alert(e instanceof Error ? e.message : "Onboarding save failed");
+      console.error("onboarding step", e);
+      setError(e instanceof Error ? e.message : "Could not save onboarding progress.");
     } finally {
       setSaving(false);
     }
   }
 
+  async function finishOnboarding(destination: "/app" | "/app/settings") {
+    if (saving) return;
+    setError(null);
+    setSaving(true);
+    try {
+      if (isAdmin) {
+        await persistStepRemote(ONBOARDING_DONE_STEP);
+      }
+      if (orgId && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(onboardingDoneStorageKey(orgId), "1");
+        } catch {
+          /* ignore storage quota errors */
+        }
+      }
+      await navigate({ to: destination });
+    } catch (e) {
+      console.error("finish onboarding", e);
+      setError(e instanceof Error ? e.message : "Could not complete onboarding.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleFormSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (step < STEPS.length - 1) {
+      void runStep("save");
+    } else {
+      void finishOnboarding("/app");
+    }
+  }
+
   return (
     <CockpitShell title="Agency Onboarding">
-      <p className="text-[var(--color-mocha-subtext0)] mb-6 max-w-[42rem]">
-        Guided full-OS spine (ADR-0040).{" "}
-        <strong className="text-[var(--color-brand-sky)]">You are your first Client</strong> — Self
-        Client is created automatically when the Agency is ensured in Convex.
+      <p className="mb-6 max-w-[44rem] text-sm text-[var(--color-mocha-subtext0)]">
+        Set up your workspace in a few quick steps.{" "}
+        <strong className="text-[var(--color-brand-sky)]">Your agency is your first Client</strong>{" "}
+        so you can test technical SEO audits, CRM pipelines, and delivery projects on your own site
+        right away.
       </p>
-      <ol className="flex flex-wrap gap-2 mb-8">
-        {steps.map((s, i) => (
-          <li
-            key={s}
-            className={`text-xs px-3 py-1.5 rounded-full border ${
-              i === step
-                ? "mc-neon-border text-[var(--color-brand-sky)]"
-                : i < step
-                  ? "border-[var(--color-mocha-green)] text-[var(--color-mocha-green)]"
-                  : "border-[var(--color-mocha-surface1)] text-[var(--color-mocha-subtext0)]"
-            }`}
-          >
-            {i + 1}. {s}
-          </li>
-        ))}
+
+      {!isAdmin ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-6 max-w-[36rem] rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-4 py-3 text-xs text-[var(--color-mocha-subtext1)]"
+        >
+          You are signed in as an Agency Member. Agency profile, sending domains, and shared
+          onboarding progress are managed by Admins — you can still walk through every step and
+          enter the cockpit anytime.
+        </div>
+      ) : null}
+
+      <ol aria-label="Onboarding steps" className="mb-8 flex flex-wrap gap-2">
+        {STEPS.map((label, i) => {
+          const state = i === step ? "current" : i < step ? "completed" : "upcoming";
+          return (
+            <li
+              key={label}
+              aria-current={state === "current" ? "step" : undefined}
+              className={`rounded-full border px-3 py-1.5 text-xs ${
+                state === "current"
+                  ? "mc-neon-border text-[var(--color-brand-sky)]"
+                  : state === "completed"
+                    ? "border-[var(--color-mocha-green)] text-[var(--color-mocha-green)]"
+                    : "border-[var(--color-mocha-surface1)] text-[var(--color-mocha-subtext0)]"
+              }`}
+            >
+              <span className="sr-only">
+                {state === "current"
+                  ? "Current step: "
+                  : state === "completed"
+                    ? "Completed step: "
+                    : "Upcoming step: "}
+              </span>
+              {i + 1}. {label}
+            </li>
+          );
+        })}
       </ol>
-      <Card className="max-w-[32rem]">
+
+      <Card className="max-w-[36rem]">
         <CardHeader>
-          <CardTitle>
-            Step {step + 1}: {steps[step]}
-          </CardTitle>
+          <h2 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+            Step {step + 1} of {STEPS.length}: {STEPS[step]}
+          </h2>
           <CardDescription>
-            {step === 0 && "Clerk Organization maps to Agency (ADR-0015)."}
-            {step === 1 && "Self Client dogfoods Client CRM, PM, social, audit."}
-            {step === 2 && "Invite Agency staff via Clerk Organization (Admin/Member)."}
-            {step === 3 && "Resend-backed ESP — DNS records for Email Domain (ADR-0036)."}
-            {step === 7 && "Requires Local Agent user-level daemon (ADR-0012/0013)."}
+            {step === 0 && "Confirm the name displayed across your agency cockpit and client invites."}
+            {step === 1 && "Your agency automatically receives a Self Client record for internal audits and projects."}
+            {step === 2 && "Invite teammates as Admins or Members from the organization menu in the top bar."}
+            {step === 3 && "Optional: register a custom sending domain for branded agency and client emails."}
+            {step === 4 && "Optional: add your agency's main website so you can run your first technical audit."}
+            {step === 5 && "Connect social and messaging channels whenever you're ready."}
+            {step === 6 && "Optional: create your first delivery project under your Self Client."}
+            {step === 7 && "You're ready to enter the cockpit, queue a site audit, or choose a billing plan."}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {step === 0 && (
-            <label className="block space-y-2 text-sm">
-              Agency name
-              <Input value={agencyName} onChange={(e) => setAgencyName(e.target.value)} />
-            </label>
-          )}
-          {step === 1 && (
-            <p className="text-sm text-[var(--color-mocha-subtext1)]">
-              Self Client: <strong>{agencyName}</strong> (isSelf=true) — created by{" "}
-              <code className="text-xs">agencies.ensureMine</code>
-            </p>
-          )}
-          {step === 2 && (
-            <p className="text-sm text-[var(--color-mocha-subtext1)]">
-              Use the Organization switcher → Manage → Members to invite staff. Roles are{" "}
-              <strong>org:admin</strong> and <strong>org:member</strong> (ADR-0045). Client portal
-              users are invited separately and stay outside the org (ADR-0026).
-            </p>
-          )}
-          {step === 3 && (
-            <label className="block space-y-2 text-sm">
-              Sending domain
-              <Input value={domain} onChange={(e) => setDomain(e.target.value)} />
-              <span className="text-xs text-[var(--color-mocha-subtext0)]">
-                Provision under Email ESP after onboarding — DNS records via Resend.
-              </span>
-            </label>
-          )}
-          {step === 4 && (
-            <label className="block space-y-2 text-sm">
-              Primary site origin
-              <Input value={siteOrigin} onChange={(e) => setSiteOrigin(e.target.value)} />
-              <span className="text-xs text-[var(--color-mocha-subtext0)]">
-                Creates Location + Site under Self Client.
-              </span>
-            </label>
-          )}
-          <div className="flex gap-2 pt-2">
-            <Button
-              variant="secondary"
-              disabled={step === 0 || saving}
-              onClick={() => setStep((s) => s - 1)}
-            >
-              Back
-            </Button>
-            {step < steps.length - 1 ? (
-              <Button disabled={saving} onClick={() => void persistAndAdvance(step + 1)}>
-                Continue
-              </Button>
-            ) : (
-              <Link to="/app">
-                <Button>Enter Cockpit</Button>
-              </Link>
+
+        <CardContent>
+          <form onSubmit={handleFormSubmit} className="space-y-4" aria-busy={saving}>
+            {step === 0 && (
+              <div className="space-y-2 text-sm">
+                <label
+                  htmlFor="onboarding-agency-name"
+                  className="block text-[var(--color-mocha-subtext1)]"
+                >
+                  Agency name
+                </label>
+                <Input
+                  id="onboarding-agency-name"
+                  value={agencyName}
+                  disabled={saving || !isAdmin}
+                  onChange={(e) => {
+                    setAgencyName(e.target.value);
+                    setNameDirty(true);
+                  }}
+                />
+                {!isAdmin ? (
+                  <p className="text-xs text-[var(--color-mocha-subtext0)]">
+                    Only Agency Admins can rename the agency workspace.
+                  </p>
+                ) : null}
+              </div>
             )}
-            <Button
-              variant="ghost"
-              disabled={saving}
-              onClick={() => void persistAndAdvance(Math.min(step + 1, steps.length - 1))}
-            >
-              Skip
-            </Button>
-          </div>
+
+            {step === 1 && (
+              <p className="text-sm leading-relaxed text-[var(--color-mocha-subtext1)]">
+                Self Client: <strong>{selfClient?.name ?? agencyName}</strong> is ready with its own
+                CRM workspace, site hierarchy, and project list. You can add external clients
+                anytime under{" "}
+                <Link to="/app/clients" className="underline">
+                  Clients
+                </Link>
+                .
+              </p>
+            )}
+
+            {step === 2 && (
+              <p className="text-sm leading-relaxed text-[var(--color-mocha-subtext1)]">
+                Open the organization switcher in the header → <strong>Manage</strong> →{" "}
+                <strong>Members</strong> to invite teammates. External client contacts are invited
+                separately from{" "}
+                <Link to="/app/portal" className="underline">
+                  Portal
+                </Link>{" "}
+                and stay outside your staff organization.
+              </p>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-2 text-sm">
+                <label
+                  htmlFor="onboarding-domain"
+                  className="block text-[var(--color-mocha-subtext1)]"
+                >
+                  Sending domain (optional)
+                </label>
+                <Input
+                  id="onboarding-domain"
+                  value={domain}
+                  disabled={saving || !isAdmin}
+                  onChange={(e) => setDomain(e.target.value)}
+                  placeholder="mail.youragency.com"
+                />
+                <p className="text-xs text-[var(--color-mocha-subtext0)]">
+                  {isAdmin
+                    ? "Leave blank to skip for now, or enter your subdomain to generate SPF/DKIM DNS records."
+                    : "Admin role required to provision sending domains. Click Continue or Skip to proceed."}
+                </p>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="space-y-2 text-sm">
+                <label
+                  htmlFor="onboarding-site-origin"
+                  className="block text-[var(--color-mocha-subtext1)]"
+                >
+                  Primary website URL (optional)
+                </label>
+                <Input
+                  id="onboarding-site-origin"
+                  value={siteOrigin}
+                  disabled={saving}
+                  onChange={(e) => setSiteOrigin(e.target.value)}
+                  placeholder="https://youragency.com"
+                />
+                <p className="text-xs text-[var(--color-mocha-subtext0)]">
+                  Creates a Primary location and site under your Self Client so you can queue a
+                  technical SEO crawl immediately.
+                </p>
+              </div>
+            )}
+
+            {step === 5 && (
+              <div className="space-y-3 text-sm text-[var(--color-mocha-subtext1)]">
+                <p className="leading-relaxed">
+                  Connect Google Business Profile, social accounts, or webhooks to automate client
+                  reporting and social publishing. You can configure these at any time.
+                </p>
+                <Button asChild variant="secondary" size="sm">
+                  <Link to="/app/connections">Open Connections</Link>
+                </Button>
+              </div>
+            )}
+
+            {step === 6 && (
+              <div className="space-y-2 text-sm">
+                <label
+                  htmlFor="onboarding-project-name"
+                  className="block text-[var(--color-mocha-subtext1)]"
+                >
+                  First project name (optional)
+                </label>
+                <Input
+                  id="onboarding-project-name"
+                  value={projectName}
+                  disabled={saving}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  placeholder="Q1 Technical SEO Overhaul"
+                />
+                <p className="text-xs text-[var(--color-mocha-subtext0)]">
+                  Adds a delivery project under your Self Client so tasks promoted from audits have
+                  a home.
+                </p>
+              </div>
+            )}
+
+            {step === 7 && (
+              <div className="space-y-3 text-sm text-[var(--color-mocha-subtext1)]">
+                <p className="leading-relaxed">
+                  Local Crawler Agent status:{" "}
+                  <strong
+                    className={
+                      presence?.online
+                        ? "text-[var(--color-mocha-green)]"
+                        : "text-[var(--color-mocha-peach)]"
+                    }
+                  >
+                    {presence?.online ? "Online" : "Not paired yet"}
+                  </strong>
+                  . You can queue a crawl or run a sample audit from the Audit workspace, or pick
+                  your agency plan in Billing &amp; Settings.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="secondary" size="sm">
+                    <Link to="/app/audit">Open Audit workspace</Link>
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {statusNote ? (
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-xs text-[var(--color-mocha-green)]"
+              >
+                {statusNote}
+              </p>
+            ) : null}
+
+            {error ? (
+              <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={step === 0 || saving}
+                onClick={() => {
+                  setError(null);
+                  setStatusNote(null);
+                  setStep((s) => Math.max(0, s - 1));
+                }}
+              >
+                Back
+              </Button>
+
+              {step < STEPS.length - 1 ? (
+                <>
+                  <Button type="submit" disabled={saving} aria-busy={saving}>
+                    {saving ? "Saving…" : "Save & Continue"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => void runStep("skip")}
+                  >
+                    Skip
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    aria-busy={saving}
+                    onClick={() => void finishOnboarding("/app")}
+                  >
+                    {saving ? "Finishing…" : "Enter Cockpit"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={saving}
+                    onClick={() => void finishOnboarding("/app/settings")}
+                  >
+                    Choose a plan
+                  </Button>
+                </>
+              )}
+            </div>
+          </form>
         </CardContent>
       </Card>
     </CockpitShell>

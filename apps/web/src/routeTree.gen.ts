@@ -13,9 +13,12 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RefundsRouteImport } from './routes/refunds'
 import { Route as SelectAgencyRouteImport } from './routes/select-agency'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as AppIndexRouteImport } from './routes/app/index'
 import { Route as AppActivityRouteImport } from './routes/app/activity'
@@ -32,7 +35,7 @@ import { Route as AppReportsRouteImport } from './routes/app/reports'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
 import { Route as AppSocialRouteImport } from './routes/app/social'
 import { Route as AppTasksRouteImport } from './routes/app/tasks'
-import { Route as PortalOnboardingRouteImport } from './routes/portal/onboarding'
+import { Route as PortalOnboardingRouteImport } from './routes/portal_.onboarding'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 
@@ -56,6 +59,16 @@ const PortalRoute = PortalRouteImport.update({
   path: '/portal',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundsRoute = RefundsRouteImport.update({
+  id: '/refunds',
+  path: '/refunds',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SelectAgencyRoute = SelectAgencyRouteImport.update({
   id: '/select-agency',
   path: '/select-agency',
@@ -69,6 +82,11 @@ const SignInRoute = SignInRouteImport.update({
 const SignUpRoute = SignUpRouteImport.update({
   id: '/sign-up',
   path: '/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
@@ -152,9 +170,9 @@ const AppTasksRoute = AppTasksRouteImport.update({
   getParentRoute: () => AppRoute,
 } as any)
 const PortalOnboardingRoute = PortalOnboardingRouteImport.update({
-  id: '/onboarding',
-  path: '/onboarding',
-  getParentRoute: () => PortalRoute,
+  id: '/portal_/onboarding',
+  path: '/portal/onboarding',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const SignInSplatRoute = SignInSplatRouteImport.update({
   id: '/$',
@@ -171,10 +189,13 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/onboarding': typeof OnboardingRoute
-  '/portal': typeof PortalRouteWithChildren
+  '/portal': typeof PortalRoute
+  '/privacy': typeof PrivacyRoute
+  '/refunds': typeof RefundsRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
+  '/terms': typeof TermsRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -198,10 +219,13 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/onboarding': typeof OnboardingRoute
-  '/portal': typeof PortalRouteWithChildren
+  '/portal': typeof PortalRoute
+  '/privacy': typeof PrivacyRoute
+  '/refunds': typeof RefundsRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
+  '/terms': typeof TermsRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -227,10 +251,13 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/onboarding': typeof OnboardingRoute
-  '/portal': typeof PortalRouteWithChildren
+  '/portal': typeof PortalRoute
+  '/privacy': typeof PrivacyRoute
+  '/refunds': typeof RefundsRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
+  '/terms': typeof TermsRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -246,7 +273,7 @@ export interface FileRoutesById {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
-  '/portal/onboarding': typeof PortalOnboardingRoute
+  '/portal_/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
   '/app/': typeof AppIndexRoute
@@ -258,9 +285,12 @@ export interface FileRouteTypes {
     | '/app'
     | '/onboarding'
     | '/portal'
+    | '/privacy'
+    | '/refunds'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
+    | '/terms'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -285,9 +315,12 @@ export interface FileRouteTypes {
     | '/'
     | '/onboarding'
     | '/portal'
+    | '/privacy'
+    | '/refunds'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
+    | '/terms'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -313,9 +346,12 @@ export interface FileRouteTypes {
     | '/app'
     | '/onboarding'
     | '/portal'
+    | '/privacy'
+    | '/refunds'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
+    | '/terms'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -331,7 +367,7 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
-    | '/portal/onboarding'
+    | '/portal_/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
     | '/app/'
@@ -341,11 +377,15 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   OnboardingRoute: typeof OnboardingRoute
-  PortalRoute: typeof PortalRouteWithChildren
+  PortalRoute: typeof PortalRoute
+  PrivacyRoute: typeof PrivacyRoute
+  RefundsRoute: typeof RefundsRoute
   SelectAgencyRoute: typeof SelectAgencyRoute
   SignInRoute: typeof SignInRouteWithChildren
   SignUpRoute: typeof SignUpRouteWithChildren
+  TermsRoute: typeof TermsRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  PortalOnboardingRoute: typeof PortalOnboardingRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -378,6 +418,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refunds': {
+      id: '/refunds'
+      path: '/refunds'
+      fullPath: '/refunds'
+      preLoaderRoute: typeof RefundsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/select-agency': {
       id: '/select-agency'
       path: '/select-agency'
@@ -397,6 +451,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-up'
       fullPath: '/sign-up'
       preLoaderRoute: typeof SignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/$': {
@@ -511,12 +572,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksRouteImport
       parentRoute: typeof AppRoute
     }
-    '/portal/onboarding': {
-      id: '/portal/onboarding'
-      path: '/onboarding'
+    '/portal_/onboarding': {
+      id: '/portal_/onboarding'
+      path: '/portal/onboarding'
       fullPath: '/portal/onboarding'
       preLoaderRoute: typeof PortalOnboardingRouteImport
-      parentRoute: typeof PortalRoute
+      parentRoute: typeof rootRouteImport
     }
     '/sign-in/$': {
       id: '/sign-in/$'
@@ -573,17 +634,6 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
-interface PortalRouteChildren {
-  PortalOnboardingRoute: typeof PortalOnboardingRoute
-}
-
-const PortalRouteChildren: PortalRouteChildren = {
-  PortalOnboardingRoute: PortalOnboardingRoute,
-}
-
-const PortalRouteWithChildren =
-  PortalRoute._addFileChildren(PortalRouteChildren)
-
 interface SignInRouteChildren {
   SignInSplatRoute: typeof SignInSplatRoute
 }
@@ -610,21 +660,26 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   OnboardingRoute: OnboardingRoute,
-  PortalRoute: PortalRouteWithChildren,
+  PortalRoute: PortalRoute,
+  PrivacyRoute: PrivacyRoute,
+  RefundsRoute: RefundsRoute,
   SelectAgencyRoute: SelectAgencyRoute,
   SignInRoute: SignInRouteWithChildren,
   SignUpRoute: SignUpRouteWithChildren,
+  TermsRoute: TermsRoute,
   ApiSplatRoute: ApiSplatRoute,
+  PortalOnboardingRoute: PortalOnboardingRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

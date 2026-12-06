@@ -1,6 +1,10 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
+import {
+  getAgencyByClerkOrg,
+  hasPortalGrantForClient,
+  requireAgencyOrg,
+} from "./lib/auth";
 
 async function assertSiteInAgency(
   ctx: Parameters<typeof requireAgencyOrg>[0],
@@ -27,6 +31,7 @@ export const listRuns = query({
     return ctx.db
       .query("crawlRuns")
       .withIndex("by_site", (q) => q.eq("siteId", args.siteId))
+      .order("desc")
       .collect();
   },
 });
@@ -120,7 +125,7 @@ export const streamFinding = mutation({
       .withIndex("by_site_fingerprint", (q) =>
         q.eq("siteId", scoped.run.siteId).eq("fingerprint", fingerprint),
       )
-      .unique();
+      .first();
     if (existing) {
       if (existing.status === "done" || existing.status === "wont_fix") {
         // re-open if seen again
@@ -423,19 +428,11 @@ export const metricsForPortalSite = query({
     if (!site) return [];
     const location = await ctx.db.get(site.locationId);
     if (!location) return [];
-    const rec = identity as Record<string, unknown>;
-    const email = (rec.email as string | undefined)?.toLowerCase();
-    const byUser = await ctx.db
-      .query("portalGrants")
-      .withIndex("by_clerkUser", (q) => q.eq("clerkUserId", identity.subject))
-      .collect();
-    const byEmail = email
-      ? await ctx.db
-          .query("portalGrants")
-          .withIndex("by_email", (q) => q.eq("email", email))
-          .collect()
-      : [];
-    const ok = [...byUser, ...byEmail].some((g) => g.clientId === location.clientId);
+    const ok = await hasPortalGrantForClient(
+      ctx,
+      identity as { subject: string } & Record<string, unknown>,
+      location.clientId,
+    );
     if (!ok) return [];
     return ctx.db
       .query("metricsSnapshots")

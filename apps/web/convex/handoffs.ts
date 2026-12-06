@@ -17,18 +17,21 @@ export const enqueue = mutation({
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
 
-    const existing = await ctx.db
-      .query("automationHandoffs")
-      .withIndex("by_idempotency", (q) => q.eq("idempotencyKey", args.idempotencyKey))
-      .unique();
-    if (existing) {
-      return { id: existing._id, existing: true, status: existing.status };
-    }
-
+    // Verify automation belongs to this agency BEFORE checking idempotency (prevents oracle)
     const auto = await ctx.db.get(args.automationId);
     if (!auto) throw new Error("automation not found");
     const ws = await ctx.db.get(auto.workspaceId);
     if (!ws || ws.agencyId !== agency._id) throw new Error("automation not in agency");
+
+    const existing = await ctx.db
+      .query("automationHandoffs")
+      .withIndex("by_agency_idempotency", (q) =>
+        q.eq("agencyId", agency._id).eq("idempotencyKey", args.idempotencyKey),
+      )
+      .unique();
+    if (existing) {
+      return { id: existing._id, existing: true, status: existing.status };
+    }
 
     const id = await ctx.db.insert("automationHandoffs", {
       automationId: args.automationId,
@@ -50,12 +53,22 @@ export const listQueued = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const rows = await ctx.db
-      .query("automationHandoffs")
-      .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-      .collect();
-    return rows
-      .filter((r) => r.status === "queued" || r.status === "processing")
+    const [queued, processing] = await Promise.all([
+      ctx.db
+        .query("automationHandoffs")
+        .withIndex("by_agency_status", (q) =>
+          q.eq("agencyId", agency._id).eq("status", "queued"),
+        )
+        .collect(),
+      ctx.db
+        .query("automationHandoffs")
+        .withIndex("by_agency_status", (q) =>
+          q.eq("agencyId", agency._id).eq("status", "processing"),
+        )
+        .collect(),
+    ]);
+    return [...queued, ...processing]
+      .sort((a, b) => a.createdAt - b.createdAt)
       .map((r) => ({
         id: r._id,
         automationId: r.automationId,
@@ -75,22 +88,21 @@ export const listRecent = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
+    const limit = Math.max(1, Math.min(args.limit ?? 40, 200));
     const rows = await ctx.db
       .query("automationHandoffs")
       .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-      .collect();
-    return rows
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, args.limit ?? 40)
-      .map((r) => ({
-        id: r._id,
-        automationId: r.automationId,
-        fromStep: r.fromStep,
-        reason: r.reason,
-        status: r.status,
-        idempotencyKey: r.idempotencyKey,
-        createdAt: r.createdAt,
-      }));
+      .order("desc")
+      .take(limit);
+    return rows.map((r) => ({
+      id: r._id,
+      automationId: r.automationId,
+      fromStep: r.fromStep,
+      reason: r.reason,
+      status: r.status,
+      idempotencyKey: r.idempotencyKey,
+      createdAt: r.createdAt,
+    }));
   },
 });
 
@@ -115,29 +127,30 @@ export const mark = mutation({
   },
 });
 
-/** Trigger worker: list queued handoffs (shared secret HTTP). */
+/** Trigger worker: list queued handoffs (indexed, zero full-table scan). */
 export const listQueuedInternal = internalQuery({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const rows = await ctx.db.query("automationHandoffs").collect();
-    return rows
-      .filter((r) => r.status === "queued")
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(0, args.limit ?? 20)
-      .map((r) => ({
-        id: r._id,
-        automationId: r.automationId,
-        agencyId: r.agencyId,
-        fromStep: r.fromStep,
-        reason: r.reason,
-        idempotencyKey: r.idempotencyKey,
-        payload: r.payload,
-        createdAt: r.createdAt,
-      }));
+    const limit = Math.max(1, Math.min(args.limit ?? 20, 100));
+    const rows = await ctx.db
+      .query("automationHandoffs")
+      .withIndex("by_status_createdAt", (q) => q.eq("status", "queued"))
+      .order("asc")
+      .take(limit);
+    return rows.map((r) => ({
+      id: r._id,
+      automationId: r.automationId,
+      agencyId: r.agencyId,
+      fromStep: r.fromStep,
+      reason: r.reason,
+      idempotencyKey: r.idempotencyKey,
+      payload: r.payload,
+      createdAt: r.createdAt,
+    }));
   },
 });
 
-/** Trigger worker: claim one handoff → processing. */
+/** Trigger worker: claim one handoff -> processing. */
 export const claimInternal = internalMutation({
   args: { handoffId: v.id("automationHandoffs") },
   handler: async (ctx, args) => {

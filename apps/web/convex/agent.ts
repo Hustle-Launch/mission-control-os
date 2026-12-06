@@ -1,28 +1,22 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, requireAgencyOrg, requireUser } from "./lib/auth";
+import { internalQuery, mutation, query } from "./_generated/server";
+import {
+  getAgencyByClerkOrg,
+  requireAgencyAdmin,
+  requireAgencyOrg,
+} from "./lib/auth";
+import { generateAgentRefreshToken, sha256Hex } from "./lib/security";
 
-function hashToken(token: string): string {
-  // Lightweight non-crypto fingerprint for storage (daemon holds raw refresh)
-  let h = 0;
-  for (let i = 0; i < token.length; i++) {
-    h = (Math.imul(31, h) + token.charCodeAt(i)) | 0;
-  }
-  return `h${(h >>> 0).toString(16)}`;
-}
-
-/** Issue long-lived Agent refresh token for Desktop to store (ADR-0016). */
+/** Issue cryptographically strong per-agency Agent refresh token (Admin-only, ADR-0016). */
 export const issueToken = mutation({
   args: {
     deviceLabel: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { clerkOrgId, identity } = await requireAgencyOrg(ctx);
-    const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
-    if (!agency) throw new Error("Agency not found");
+    const { agency, identity } = await requireAgencyAdmin(ctx);
 
-    const refreshToken = `mc_agent_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
-    const refreshHash = hashToken(refreshToken);
+    const refreshToken = generateAgentRefreshToken();
+    const refreshHash = await sha256Hex(refreshToken);
 
     // Revoke previous tokens for this user+agency (single active device simplify)
     const existing = await ctx.db
@@ -39,7 +33,7 @@ export const issueToken = mutation({
       clerkUserId: identity.subject,
       agencyId: agency._id,
       refreshHash,
-      deviceLabel: args.deviceLabel ?? "desktop",
+      deviceLabel: args.deviceLabel?.trim() || "desktop",
     });
 
     return {
@@ -51,40 +45,72 @@ export const issueToken = mutation({
   },
 });
 
+/** List active agent tokens for the current user in the active agency (never exposes refreshHash). */
 export const listMine = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
+    const { clerkOrgId, identity } = await requireAgencyOrg(ctx);
+    const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
+    if (!agency) return [];
+
     const rows = await ctx.db
       .query("agentTokens")
       .withIndex("by_user", (q) => q.eq("clerkUserId", identity.subject))
       .collect();
-    return rows.map((t) => ({
-      id: t._id,
-      agencyId: t.agencyId,
-      deviceLabel: t.deviceLabel,
-      refreshHash: t.refreshHash,
-    }));
+    return rows
+      .filter((t) => t.agencyId === agency._id)
+      .map((t) => ({
+        id: t._id,
+        agencyId: t.agencyId,
+        deviceLabel: t.deviceLabel,
+      }));
   },
 });
 
 export const revoke = mutation({
   args: { tokenId: v.optional(v.id("agentTokens")) },
   handler: async (ctx, args) => {
-    const identity = await requireUser(ctx);
+    const { clerkOrgId, identity } = await requireAgencyOrg(ctx);
+    const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
+    if (!agency) return { ok: true, revoked: 0 };
+
     if (args.tokenId) {
       const row = await ctx.db.get(args.tokenId);
-      if (row && row.clerkUserId === identity.subject) {
+      if (
+        row &&
+        row.clerkUserId === identity.subject &&
+        row.agencyId === agency._id
+      ) {
         await ctx.db.delete(args.tokenId);
+        return { ok: true, revoked: 1 };
       }
-      return { ok: true };
+      return { ok: true, revoked: 0 };
     }
+
     const rows = await ctx.db
       .query("agentTokens")
       .withIndex("by_user", (q) => q.eq("clerkUserId", identity.subject))
       .collect();
-    for (const t of rows) await ctx.db.delete(t._id);
-    return { ok: true, revoked: rows.length };
+    const scoped = rows.filter((t) => t.agencyId === agency._id);
+    for (const t of scoped) await ctx.db.delete(t._id);
+    return { ok: true, revoked: scoped.length };
+  },
+});
+
+/** Internal: look up a per-agency agent token by SHA-256 hash for HTTP auth. */
+export const verifyTokenInternal = internalQuery({
+  args: { refreshHash: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("agentTokens")
+      .withIndex("by_refreshHash", (q) => q.eq("refreshHash", args.refreshHash))
+      .unique();
+    if (!row) return null;
+    return {
+      id: row._id,
+      agencyId: row.agencyId,
+      clerkUserId: row.clerkUserId,
+      deviceLabel: row.deviceLabel,
+    };
   },
 });

@@ -2,10 +2,10 @@ import { useOrganization, useSession } from "@clerk/tanstack-react-start";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { Button } from "@/components/mc/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/mc/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { useMcAuth } from "@/lib/clerk-auth";
 
-/** Agency cockpit: must be signed in + active Clerk Organization (ADR-0015). */
+/** Agency cockpit: must be signed in + active Agency organization. */
 export function AgencyGate({ children }: { children: React.ReactNode }) {
   const { isLoaded, isSignedIn, orgId, orgRole } = useMcAuth();
   const { session, isLoaded: sessionLoaded } = useSession();
@@ -14,7 +14,7 @@ export function AgencyGate({ children }: { children: React.ReactNode }) {
 
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
 
-  // Org selection (task or missing org) → single surface /select-agency.
+  // Org selection (task or missing org) -> single surface /select-agency.
   useEffect(() => {
     if (!isLoaded || !sessionLoaded) return;
     if (pendingOrgTask || (isSignedIn && !orgId)) {
@@ -24,113 +24,122 @@ export function AgencyGate({ children }: { children: React.ReactNode }) {
 
   if (!isLoaded || !sessionLoaded) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
-        Loading auth…
-      </div>
+      <main className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
+        <p role="status" aria-live="polite">
+          Loading account…
+        </p>
+      </main>
     );
   }
 
   if (pendingOrgTask || (isSignedIn && !orgId)) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
-        Selecting Agency…
-      </div>
+      <main className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
+        <p role="status" aria-live="polite">
+          Selecting Agency…
+        </p>
+      </main>
     );
   }
 
   if (!isSignedIn) {
     return (
-      <div className="min-h-dvh flex items-center justify-center px-4">
+      <main className="min-h-dvh flex items-center justify-center px-4">
         <Card className="max-w-[28rem] w-full">
           <CardHeader>
-            <CardTitle>Sign in to Mission Control</CardTitle>
+            <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+              Sign in to Mission Control
+            </h1>
             <CardDescription>
-              Agency staff use Clerk Organizations. Client portal users sign in without joining the
-              Agency org (ADR-0026).
+              Agency staff sign in to access their agency workspace. Invited clients can use the
+              separate Client Portal without joining your staff workspace.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <Link to="/sign-in" className="w-full">
-              <Button className="w-full">Sign in</Button>
-            </Link>
+            <Button asChild className="w-full">
+              <Link to="/sign-in">Sign in</Link>
+            </Button>
             <Link to="/sign-up" className="text-sm text-center text-[var(--color-brand-sky)]">
-              Create account
+              Create agency account
             </Link>
             <Link to="/" className="text-xs text-center text-[var(--color-mocha-subtext0)]">
-              ← Landing
+              ← Back to home
             </Link>
           </CardContent>
         </Card>
-      </div>
+      </main>
     );
   }
 
-  // orgRole is org:admin | org:member (ADR-0045)
   void organization;
   void orgRole;
 
   return <>{children}</>;
 }
 
-/** Client portal: signed in, but must NOT require Agency org membership. */
+/** Client portal: signed in, without requiring Agency workspace membership. */
 export function PortalGate({ children }: { children: React.ReactNode }) {
-  // Pending choose-organization must not look signed-out (#51). Portal ACL is
-  // Convex grants (ADR-0026); do not force org activation here.
   const { isLoaded, isSignedIn } = useMcAuth();
   const { session, isLoaded: sessionLoaded } = useSession();
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
 
   if (!isLoaded || !sessionLoaded) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
-        Loading…
-      </div>
+      <main className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
+        <p role="status" aria-live="polite">
+          Loading client portal…
+        </p>
+      </main>
     );
   }
 
-  // If Clerk still emits choose-organization (dashboard "org required"), finish
-  // that session task on the agency surface — then return to portal.
   if (pendingOrgTask) {
     return (
-      <div className="min-h-dvh flex items-center justify-center px-4">
+      <main className="min-h-dvh flex items-center justify-center px-4">
         <Card className="max-w-[28rem] w-full">
           <CardHeader>
-            <CardTitle>Finish account setup</CardTitle>
+            <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+              Finish account setup
+            </h1>
             <CardDescription>
-              Your sign-in still needs a workspace step before the client portal can load. This is a
-              Clerk session task — not a sign-out.
+              Your sign-in needs one quick workspace step before the client portal can load.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <Link to="/select-agency" className="w-full">
-              <Button className="w-full">Continue setup</Button>
-            </Link>
+            <Button asChild className="w-full">
+              <Link to="/select-agency">Continue setup</Link>
+            </Button>
             <p className="text-xs text-center text-[var(--color-mocha-subtext0)]">
-              Portal access uses email grants, not Agency org seats.
+              Client Portal access uses email invites and never consumes agency seats.
             </p>
           </CardContent>
         </Card>
-      </div>
+      </main>
     );
   }
 
   if (!isSignedIn) {
     return (
-      <div className="min-h-dvh flex items-center justify-center px-4">
+      <main className="min-h-dvh flex items-center justify-center px-4">
         <Card className="max-w-[28rem] w-full">
           <CardHeader>
-            <CardTitle>Client Portal</CardTitle>
+            <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+              Client Portal
+            </h1>
             <CardDescription>
-              Sign in with the email your agency invited. You will not join their Clerk Organization.
+              Sign in with the email address your agency invited to view shared reports and metrics.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <Link to="/sign-in" className="w-full">
-              <Button className="w-full">Sign in</Button>
+          <CardContent className="flex flex-col gap-3">
+            <Button asChild className="w-full">
+              <Link to="/sign-in">Sign in</Link>
+            </Button>
+            <Link to="/" className="text-xs text-center text-[var(--color-mocha-subtext0)]">
+              ← Back to home
             </Link>
           </CardContent>
         </Card>
-      </div>
+      </main>
     );
   }
 

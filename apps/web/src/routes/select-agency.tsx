@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   useClerk,
@@ -11,8 +11,10 @@ import { useMcAuth } from "@/lib/clerk-auth";
 import { LogoLockup } from "@/components/mc/logo";
 import { Button } from "@/components/mc/button";
 import { Input } from "@/components/mc/input";
+import { privatePageHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/select-agency")({
+  head: () => privatePageHead("Select Agency"),
   component: SelectAgencyPage,
 });
 
@@ -24,10 +26,12 @@ function AgencyShell({
   subtitle?: string;
 }) {
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10 sm:py-14">
+    <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-10 sm:py-14">
       <div className="flex w-full max-w-[26rem] flex-col items-center gap-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <LogoLockup sky className="origin-center scale-[0.95]" />
+          <Link to="/" aria-label="Mission Control home">
+            <LogoLockup sky className="origin-center scale-[0.95]" />
+          </Link>
           {subtitle ? (
             <p className="max-w-[22rem] text-sm leading-relaxed text-[var(--color-mocha-subtext0)]">
               {subtitle}
@@ -36,7 +40,7 @@ function AgencyShell({
         </div>
         <div className="w-full">{children}</div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -44,8 +48,12 @@ function AgencyShell({
  * Prefer hard navigation after org activation — Clerk TaskChooseOrganization
  * hangs forever on Continue when SPA routerPush/setActive never settles under Start.
  */
-function goToApp() {
-  window.location.assign("/app");
+function goToApp(dest: "/app" | "/onboarding" = "/app") {
+  if (dest === "/onboarding") {
+    window.location.assign("/onboarding");
+  } else {
+    window.location.assign("/app");
+  }
 }
 
 const ORG_ACTION_TIMEOUT_MS = 25_000;
@@ -90,86 +98,131 @@ function SelectAgencyPage() {
         : "My Agency";
 
   const [name, setName] = useState(defaultName);
+  const [nameDirty, setNameDirty] = useState(false);
+  const [createdOrg, setCreatedOrg] = useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const pendingDestRef = useRef<"/app" | "/onboarding" | null>(null);
+  const navigatedRef = useRef(false);
+
+  function navigateOnce(dest: "/app" | "/onboarding" = "/app") {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
+    goToApp(dest);
+  }
 
   useEffect(() => {
-    setName(defaultName);
-  }, [defaultName]);
+    if (!nameDirty) {
+      setName(defaultName);
+    }
+  }, [defaultName, nameDirty]);
 
-  // Org already active → leave this page (hard nav clears stuck task UI).
+  // Org already active -> leave this page (hard nav clears stuck task UI).
+  // Skip while an in-flight create/activate is controlling its destination.
   useEffect(() => {
     if (!isLoaded || !sessionLoaded) return;
+    if (busyRef.current) return;
     if (orgId && !pendingOrgTask) {
-      goToApp();
+      navigateOnce(pendingDestRef.current ?? "/app");
     }
   }, [isLoaded, sessionLoaded, orgId, pendingOrgTask]);
 
-  async function activateOrg(organizationId: string) {
-    setBusy(true);
-    setError(null);
+  async function activateOrg(
+    organizationId: string,
+    dest: "/app" | "/onboarding" = "/app",
+    alreadyLocked = false,
+  ) {
+    if (!alreadyLocked) {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      setError(null);
+    }
+    pendingDestRef.current = dest;
     try {
-      // Hard navigate inside setActive's navigate hook — TaskChooseOrganization
-      // + SPA routerPush never settles under TanStack Start (Continue spins forever).
       const params = {
         organization: organizationId,
         navigate: async () => {
-          goToApp();
+          navigateOnce(dest);
         },
       };
       const run = setActive ? setActive(params) : clerk.setActive(params);
       await withTimeout(Promise.resolve(run), ORG_ACTION_TIMEOUT_MS, "Activating agency");
-      // Fallback if navigate hook is skipped by Clerk version
-      goToApp();
+      navigateOnce(dest);
     } catch (e) {
       console.error("setActive org", e);
       setError(e instanceof Error ? e.message : "Could not activate agency");
+      pendingDestRef.current = null;
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function createAndContinue() {
+    if (busyRef.current) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Agency name is required");
       return;
     }
+    busyRef.current = true;
+    pendingDestRef.current = "/onboarding";
     setBusy(true);
     setError(null);
     try {
-      const org = await withTimeout(
-        clerk.createOrganization({ name: trimmed }),
-        ORG_ACTION_TIMEOUT_MS,
-        "Creating agency",
-      );
-      await activateOrg(org.id);
+      // Reuse already-created org if setActive timed out on a prior attempt for the same name
+      let targetOrgId =
+        createdOrg && createdOrg.name === trimmed ? createdOrg.id : null;
+      if (!targetOrgId) {
+        const org = await withTimeout(
+          clerk.createOrganization({ name: trimmed }),
+          ORG_ACTION_TIMEOUT_MS,
+          "Creating agency",
+        );
+        targetOrgId = org.id;
+        setCreatedOrg({ id: org.id, name: trimmed });
+      }
+      await activateOrg(targetOrgId, "/onboarding", true);
     } catch (e) {
       console.error("createOrganization", e);
       setError(e instanceof Error ? e.message : "Could not create agency");
+      pendingDestRef.current = null;
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void createAndContinue();
+  }
+
   if (!isLoaded || !sessionLoaded) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
-        Loading auth…
-      </div>
+      <main className="min-h-dvh flex items-center justify-center text-[var(--color-mocha-subtext0)]">
+        <p role="status" aria-live="polite">
+          Loading account…
+        </p>
+      </main>
     );
   }
 
   if (!isSignedIn && !pendingOrgTask) {
     return (
       <AgencyShell subtitle="Sign in to select or create your agency. Client portal users skip this step.">
-        <div className="flex w-full flex-col items-stretch gap-3">
-          <Link to="/sign-in" className="w-full">
-            <Button className="w-full">Sign in</Button>
-          </Link>
+        <div className="mc-glass flex w-full flex-col items-stretch gap-3 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6">
+          <h1 className="text-center text-lg font-semibold text-[var(--color-mocha-text)]">
+            Sign in to continue
+          </h1>
+          <Button asChild className="w-full">
+            <Link to="/sign-in">Sign in</Link>
+          </Button>
           <Link
             to="/"
             className="text-center text-xs text-[var(--color-mocha-subtext0)]"
           >
-            ← Landing
+            ← Back to home
           </Link>
         </div>
       </AgencyShell>
@@ -179,9 +232,18 @@ function SelectAgencyPage() {
   if (orgId && !pendingOrgTask) {
     return (
       <AgencyShell subtitle="Opening cockpit…">
-        <Button className="w-full" onClick={() => goToApp()} disabled={busy}>
-          Open Cockpit
-        </Button>
+        <div className="mc-glass space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6 text-center">
+          <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+            Agency ready
+          </h1>
+          <Button
+            className="w-full"
+            onClick={() => navigateOnce(pendingDestRef.current ?? "/app")}
+            disabled={busy}
+          >
+            Open Cockpit
+          </Button>
+        </div>
       </AgencyShell>
     );
   }
@@ -189,9 +251,14 @@ function SelectAgencyPage() {
   if (!needsAgency) {
     return (
       <AgencyShell>
-        <Button className="w-full" onClick={() => void navigate({ to: "/app" })}>
-          Continue
-        </Button>
+        <div className="mc-glass space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6 text-center">
+          <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+            Continue to Mission Control
+          </h1>
+          <Button className="w-full" onClick={() => void navigate({ to: "/app" })}>
+            Continue
+          </Button>
+        </div>
       </AgencyShell>
     );
   }
@@ -203,7 +270,7 @@ function SelectAgencyPage() {
       <div className="mc-glass w-full space-y-5 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6">
         <div className="text-center">
           <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
-            Setup your agency
+            Set up your agency
           </h1>
           <p className="mt-1 text-sm text-[var(--color-mocha-subtext0)]">
             Enter a name for your workspace
@@ -221,7 +288,7 @@ function SelectAgencyPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void activateOrg(m.organization.id)}
+                    onClick={() => void activateOrg(m.organization.id, "/app")}
                     className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2.5 text-left text-sm hover:border-[var(--color-brand-sky)] disabled:opacity-50"
                   >
                     {m.organization.name}
@@ -235,32 +302,50 @@ function SelectAgencyPage() {
           </div>
         ) : null}
 
-        <label className="block space-y-2 text-sm">
-          <span className="text-[var(--color-mocha-subtext0)]">Name</span>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={busy}
-            autoComplete="organization"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void createAndContinue();
-            }}
-          />
-        </label>
+        <form onSubmit={handleSubmit} className="space-y-4" aria-busy={busy}>
+          <div className="space-y-2 text-sm">
+            <label
+              htmlFor="agency-name"
+              className="block text-[var(--color-mocha-subtext0)]"
+            >
+              Agency name
+            </label>
+            <Input
+              id="agency-name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameDirty(true);
+                if (createdOrg && createdOrg.name !== e.target.value.trim()) {
+                  setCreatedOrg(null);
+                }
+              }}
+              disabled={busy}
+              autoComplete="organization"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? "select-agency-error" : undefined}
+            />
+          </div>
 
-        {error ? (
-          <p className="text-sm text-[var(--color-mocha-red)]" role="alert">
-            {error}
-          </p>
-        ) : null}
+          {error ? (
+            <p
+              id="select-agency-error"
+              className="text-sm text-[var(--color-mocha-red)]"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
 
-        <Button
-          className="w-full"
-          disabled={busy || !name.trim()}
-          onClick={() => void createAndContinue()}
-        >
-          {busy ? "Working…" : "Continue"}
-        </Button>
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={busy || !name.trim()}
+            aria-busy={busy}
+          >
+            {busy ? "Setting up…" : "Continue"}
+          </Button>
+        </form>
 
         {user ? (
           <p className="text-center text-xs text-[var(--color-mocha-subtext0)]">

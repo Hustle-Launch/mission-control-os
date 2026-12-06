@@ -1,10 +1,21 @@
 import { cn } from "cnfast";
 
-export function LaunchKeyhole({ className, sky }: { className?: string; sky?: boolean }) {
+export function LaunchKeyhole({
+  className,
+  sky,
+  decorative,
+}: {
+  className?: string;
+  sky?: boolean;
+  decorative?: boolean;
+}) {
   return (
     <img
       src={sky ? "/brand/launch-keyhole-sky.svg" : "/brand/launch-keyhole.svg"}
-      alt="Mission Control"
+      alt={decorative ? "" : "Mission Control"}
+      aria-hidden={decorative ? "true" : undefined}
+      width={44}
+      height={44}
       className={cn("size-10", className)}
     />
   );
@@ -24,7 +35,7 @@ export function Wordmark({ className }: { className?: string }) {
 export function LogoLockup({ className, sky }: { className?: string; sky?: boolean }) {
   return (
     <div className={cn("flex items-center gap-3", className)}>
-      <LaunchKeyhole sky={sky} className="size-11" />
+      <LaunchKeyhole sky={sky} decorative className="size-11" />
       <Wordmark className="text-xl" />
     </div>
   );

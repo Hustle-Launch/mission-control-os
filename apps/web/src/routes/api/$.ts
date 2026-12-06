@@ -1,9 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { handleApi } from "@/server/api";
 
+const FALLBACK_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+};
+
 /**
- * Catch-all dual-write / public CRM HTTP surface (ADR-0034 / ADR-0042).
- * Replaces SPA-era apps/web/api/[...path].ts under TanStack Start + Nitro.
+ * Catch-all HTTP surface (health + dev dual-write stubs under TanStack Start + Nitro).
  */
 async function apiHandler({ request }: { request: Request }) {
   const url = new URL(request.url);
@@ -14,7 +19,7 @@ async function apiHandler({ request }: { request: Request }) {
       ok: false,
       error: { code: "not_found", message: `No handler for ${url.pathname}` },
     },
-    { status: 404 },
+    { status: 404, headers: FALLBACK_HEADERS },
   );
 }
 
@@ -22,6 +27,7 @@ export const Route = createFileRoute("/api/$")({
   server: {
     handlers: {
       GET: apiHandler,
+      HEAD: apiHandler,
       POST: apiHandler,
       PUT: apiHandler,
       PATCH: apiHandler,

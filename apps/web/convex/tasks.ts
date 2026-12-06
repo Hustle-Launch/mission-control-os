@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
+import { collectAgencyTasks } from "./lib/tenant";
 import type { Id } from "./_generated/dataModel";
 
 const taskFlag = v.union(v.literal("crm_nurture"), v.literal("delivery"));
@@ -46,30 +47,7 @@ export const list = query({
         .withIndex("by_client", (q) => q.eq("clientId", args.clientId))
         .collect();
     } else {
-      // Agency-wide: collect tasks for all clients under agency
-      const clients = await ctx.db
-        .query("clients")
-        .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-        .collect();
-      const clientIds = new Set(clients.map((c) => c._id));
-      const all = await ctx.db.query("tasks").collect();
-      rows = all.filter(
-        (t) =>
-          (t.clientId && clientIds.has(t.clientId)) ||
-          // CRM nurture without client still agency-scoped via workspace
-          t.workspaceId !== undefined,
-      );
-      // Filter workspace-only tasks to this agency's CRM workspaces
-      const workspaces = await ctx.db
-        .query("crmWorkspaces")
-        .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-        .collect();
-      const wsIds = new Set(workspaces.map((w) => w._id));
-      rows = rows.filter(
-        (t) =>
-          (t.clientId && clientIds.has(t.clientId)) ||
-          (t.workspaceId && wsIds.has(t.workspaceId)),
-      );
+      rows = await collectAgencyTasks(ctx, agency._id);
     }
 
     const lens = args.lens ?? "all";
@@ -114,6 +92,10 @@ export const add = mutation({
     const title = args.title.trim();
     if (!title) throw new Error("title required");
 
+    const flags: ("crm_nurture" | "delivery")[] = args.flags.length
+      ? args.flags
+      : ["crm_nurture"];
+
     let clientId = args.clientId;
     let workspaceId: Id<"crmWorkspaces"> | undefined;
 
@@ -122,14 +104,22 @@ export const add = mutation({
       if (!project) throw new Error("project not found");
       const client = await assertClientInAgency(ctx, project.clientId, agency._id);
       if (!client) throw new Error("project not in agency");
+      if (clientId && clientId !== project.clientId) {
+        throw new Error("project does not belong to specified client");
+      }
       clientId = project.clientId;
     } else if (clientId) {
       const client = await assertClientInAgency(ctx, clientId, agency._id);
       if (!client) throw new Error("client not found");
     }
 
+    // Delivery tasks need a client
+    if (flags.includes("delivery") && !clientId) {
+      throw new Error("delivery tasks require clientId or projectId");
+    }
+
     // CRM nurture without client → Agency CRM workspace
-    if (args.flags.includes("crm_nurture") && !clientId) {
+    if (flags.includes("crm_nurture") && !clientId) {
       const workspaces = await ctx.db
         .query("crmWorkspaces")
         .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
@@ -138,12 +128,9 @@ export const add = mutation({
       workspaceId = agencyWs?._id;
     }
 
-    // Delivery tasks need a client
-    if (args.flags.includes("delivery") && !clientId) {
-      throw new Error("delivery tasks require clientId or projectId");
+    if (!clientId && !workspaceId) {
+      throw new Error("Task must belong to a client or agency CRM workspace");
     }
-
-    const flags = args.flags.length ? args.flags : (["crm_nurture"] as ("crm_nurture" | "delivery")[]);
 
     const id = await ctx.db.insert("tasks", {
       title,
@@ -200,15 +187,51 @@ export const update = mutation({
     }
 
     const patch: Record<string, unknown> = {};
-    if (args.patch.title !== undefined) patch.title = args.patch.title.trim();
+    if (args.patch.title !== undefined) {
+      const trimmed = args.patch.title.trim();
+      if (!trimmed) throw new Error("title required");
+      patch.title = trimmed;
+    }
     if (args.patch.status !== undefined) patch.status = args.patch.status;
     if (args.patch.flags !== undefined) patch.flags = args.patch.flags;
     if (args.patch.tags !== undefined) patch.tags = args.patch.tags;
-    if (args.patch.projectId !== undefined) {
-      patch.projectId = args.patch.projectId === null ? undefined : args.patch.projectId;
+
+    let nextClientId: Id<"clients"> | undefined =
+      args.patch.clientId === undefined
+        ? task.clientId
+        : args.patch.clientId === null
+          ? undefined
+          : args.patch.clientId;
+    const nextProjectId: Id<"projects"> | undefined =
+      args.patch.projectId === undefined
+        ? task.projectId
+        : args.patch.projectId === null
+          ? undefined
+          : args.patch.projectId;
+
+    if (nextProjectId !== undefined) {
+      const project = await ctx.db.get(nextProjectId);
+      if (!project) throw new Error("project not found");
+      const projectClient = await assertClientInAgency(ctx, project.clientId, agency._id);
+      if (!projectClient) throw new Error("project not in agency");
+      if (args.patch.clientId !== undefined && nextClientId !== project.clientId) {
+        throw new Error("project does not belong to specified client");
+      }
+      nextClientId = project.clientId;
+    } else if (nextClientId !== undefined) {
+      const targetClient = await assertClientInAgency(ctx, nextClientId, agency._id);
+      if (!targetClient) throw new Error("client not found");
     }
-    if (args.patch.clientId !== undefined) {
-      patch.clientId = args.patch.clientId === null ? undefined : args.patch.clientId;
+
+    if (!nextClientId && !task.workspaceId) {
+      throw new Error("Cannot orphan task without client or workspace");
+    }
+
+    if (args.patch.projectId !== undefined) {
+      patch.projectId = nextProjectId;
+    }
+    if (args.patch.clientId !== undefined || nextClientId !== task.clientId) {
+      patch.clientId = nextClientId;
     }
 
     await ctx.db.patch(args.taskId, patch);
@@ -288,17 +311,17 @@ export const listProjects = query({
       .query("clients")
       .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
       .collect();
-    const out: { id: Id<"projects">; name: string; clientId: Id<"clients"> }[] = [];
-    for (const c of clients) {
-      const rows = await ctx.db
-        .query("projects")
-        .withIndex("by_client", (q) => q.eq("clientId", c._id))
-        .collect();
-      for (const p of rows) {
-        out.push({ id: p._id, name: p.name, clientId: p.clientId });
-      }
-    }
-    return out;
+    const projectBuckets = await Promise.all(
+      clients.map((c) =>
+        ctx.db
+          .query("projects")
+          .withIndex("by_client", (q) => q.eq("clientId", c._id))
+          .collect(),
+      ),
+    );
+    return projectBuckets
+      .flat()
+      .map((p) => ({ id: p._id, name: p.name, clientId: p.clientId }));
   },
 });
 

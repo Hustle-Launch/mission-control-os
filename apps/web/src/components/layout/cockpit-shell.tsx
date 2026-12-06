@@ -21,7 +21,7 @@ const nav = [
   { to: "/app/automations", label: "Automations" },
   { to: "/app/activity", label: "Activity" },
   { to: "/app/portal", label: "Portal setup" },
-  { to: "/app/settings", label: "Settings" },
+  { to: "/app/settings", label: "Billing & Settings" },
 ] as const;
 
 export function CockpitShell({
@@ -36,14 +36,20 @@ export function CockpitShell({
 
   return (
     <div className="min-h-dvh flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[var(--radius-sm)] focus:bg-[var(--color-mocha-crust)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-brand-sky)] focus:border focus:border-[var(--color-brand-sky)]"
+      >
+        Skip to content
+      </a>
       <header
         className="mc-glass sticky top-0 z-40 mx-4 mt-4 px-5 py-3 flex items-center justify-between gap-6"
         style={{ borderRadius: "var(--radius-lg)" }}
       >
-        <Link to="/" className="shrink-0">
+        <Link to="/" className="shrink-0" aria-label="Mission Control home">
           <LogoLockup sky />
         </Link>
-        <nav className="flex flex-wrap gap-1 text-sm">
+        <nav aria-label="Primary navigation" className="flex flex-wrap gap-1 text-sm">
           {nav.map((item) => (
             <Link
               key={item.to}
@@ -88,12 +94,16 @@ export function CockpitShell({
               <kbd className="mc-neu px-2 py-1 rounded-[var(--radius-xs)] text-[var(--color-brand-sky)]">
                 ⌘K
               </kbd>{" "}
-              palette · vim j/k
+              palette
             </div>
           )}
         </div>
       </header>
-      <main className="flex-1 px-4 py-8 max-w-[72rem] w-full mx-auto">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 px-4 py-8 max-w-[72rem] w-full mx-auto focus:outline-none"
+      >
         {title ? (
           <h1 className="text-2xl font-semibold mb-6 text-[var(--color-mocha-text)] mc-sparse">
             {title}

@@ -1,39 +1,8 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
+import { ensureCrmWorkspace, findCrmWorkspace } from "./lib/tenant";
 import type { Id } from "./_generated/dataModel";
-
-async function resolveWorkspace(
-  ctx: { db: any },
-  agencyId: Id<"agencies">,
-  args: { workspaceId?: Id<"crmWorkspaces">; kind?: "agency" | "client"; clientId?: Id<"clients"> },
-) {
-  const workspaces = await ctx.db
-    .query("crmWorkspaces")
-    .withIndex("by_agency", (q: any) => q.eq("agencyId", agencyId))
-    .collect();
-  if (args.workspaceId) {
-    const ws = workspaces.find((w: any) => w._id === args.workspaceId);
-    if (!ws) throw new Error("workspace not found");
-    return ws;
-  }
-  if (args.kind === "client" || args.clientId) {
-    if (!args.clientId) throw new Error("clientId required");
-    let ws = workspaces.find((w: any) => w.kind === "client" && w.clientId === args.clientId);
-    if (!ws) {
-      const id = await ctx.db.insert("crmWorkspaces", {
-        kind: "client",
-        agencyId,
-        clientId: args.clientId,
-      });
-      return { _id: id, kind: "client", agencyId, clientId: args.clientId };
-    }
-    return ws;
-  }
-  const agencyWs = workspaces.find((w: any) => w.kind === "agency");
-  if (!agencyWs) throw new Error("Agency CRM workspace missing");
-  return agencyWs;
-}
 
 export const list = query({
   args: {
@@ -45,7 +14,8 @@ export const list = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await findCrmWorkspace(ctx, agency._id, args);
+    if (!ws) return [];
     const rows = await ctx.db
       .query("opportunities")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
@@ -70,7 +40,8 @@ export const listCompanies = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await findCrmWorkspace(ctx, agency._id, args);
+    if (!ws) return [];
     const rows = await ctx.db
       .query("companies")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
@@ -95,11 +66,13 @@ export const addCompany = mutation({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const name = args.name.trim();
+    if (!name) throw new Error("name required");
+    const ws = await ensureCrmWorkspace(ctx, agency._id, args);
     const id = await ctx.db.insert("companies", {
       workspaceId: ws._id,
-      name: args.name.trim(),
-      domain: args.domain?.trim(),
+      name,
+      domain: args.domain?.trim() || undefined,
     });
     return { id };
   },
@@ -117,10 +90,12 @@ export const add = mutation({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const name = args.name.trim();
+    if (!name) throw new Error("name required");
+    const ws = await ensureCrmWorkspace(ctx, agency._id, args);
     const id = await ctx.db.insert("opportunities", {
       workspaceId: ws._id,
-      name: args.name.trim(),
+      name,
       stage: args.stage ?? "qualified",
       value: args.value,
     });

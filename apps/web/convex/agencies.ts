@@ -1,6 +1,12 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, orgClaims, requireAgencyOrg } from "./lib/auth";
+import {
+  getAgencyByClerkOrg,
+  orgClaims,
+  requireAgencyAdmin,
+  requireAgencyOrg,
+} from "./lib/auth";
+import type { Id } from "./_generated/dataModel";
 
 /** Current Agency row for active Clerk org (creates nothing). */
 export const getMine = query({
@@ -16,25 +22,68 @@ export const getMine = query({
 
 /**
  * Ensure Agency exists for active Clerk Organization.
- * Also seeds Self Client + Agency CRM workspace (ADR-0040).
+ * Also seeds and self-heals Self Client + Agency/Self Client CRM workspaces (ADR-0040).
  */
 export const ensureMine = mutation({
   args: {
     name: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { clerkOrgId, identity, orgName } = await requireAgencyOrg(ctx);
+    const { clerkOrgId, orgName, isAdmin } = await requireAgencyOrg(ctx);
+    const trimmedName = args.name?.trim();
     const existing = await getAgencyByClerkOrg(ctx, clerkOrgId);
+
     if (existing) {
-      if (args.name && args.name !== existing.name) {
-        await ctx.db.patch(existing._id, { name: args.name });
-        return { agencyId: existing._id, created: false };
+      const prevName = existing.name;
+      let currentName = existing.name;
+      if (trimmedName && trimmedName !== existing.name && isAdmin) {
+        await ctx.db.patch(existing._id, { name: trimmedName });
+        currentName = trimmedName;
       }
-      return { agencyId: existing._id, created: false };
+
+      // Self-heal missing Self Client and required CRM workspaces
+      const existingSelf = await ctx.db
+        .query("clients")
+        .withIndex("by_agency_self", (q) =>
+          q.eq("agencyId", existing._id).eq("isSelf", true),
+        )
+        .first();
+      let selfClientId: Id<"clients">;
+      if (existingSelf) {
+        selfClientId = existingSelf._id;
+        if (currentName !== prevName && existingSelf.name === prevName) {
+          await ctx.db.patch(existingSelf._id, { name: currentName });
+        }
+      } else {
+        selfClientId = await ctx.db.insert("clients", {
+          agencyId: existing._id,
+          name: currentName,
+          isSelf: true,
+        });
+      }
+
+      const workspaces = await ctx.db
+        .query("crmWorkspaces")
+        .withIndex("by_agency", (q) => q.eq("agencyId", existing._id))
+        .collect();
+      if (!workspaces.some((w) => w.kind === "agency")) {
+        await ctx.db.insert("crmWorkspaces", {
+          kind: "agency",
+          agencyId: existing._id,
+        });
+      }
+      if (!workspaces.some((w) => w.kind === "client" && w.clientId === selfClientId)) {
+        await ctx.db.insert("crmWorkspaces", {
+          kind: "client",
+          agencyId: existing._id,
+          clientId: selfClientId,
+        });
+      }
+
+      return { agencyId: existing._id, created: false, selfClientId };
     }
 
-    const name = args.name?.trim() || orgName || "My Agency";
-    void identity;
+    const name = (isAdmin ? trimmedName : undefined) || orgName?.trim() || "My Agency";
 
     const agencyId = await ctx.db.insert("agencies", {
       clerkOrgId,
@@ -66,7 +115,7 @@ export const ensureMine = mutation({
   },
 });
 
-const ONBOARDING_MAX_STEP = 7; // 8 steps, indices 0–7
+const ONBOARDING_MAX_STEP = 8; // 0–7 active steps, 8 = completed
 
 export const setOnboardingStep = mutation({
   args: { step: v.number() },
@@ -74,11 +123,10 @@ export const setOnboardingStep = mutation({
     if (!Number.isInteger(args.step) || args.step < 0 || args.step > ONBOARDING_MAX_STEP) {
       throw new Error(`step must be an integer 0–${ONBOARDING_MAX_STEP}`);
     }
-    const { clerkOrgId } = await requireAgencyOrg(ctx);
-    const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
-    if (!agency) throw new Error("Agency not found — run ensureMine first");
-    await ctx.db.patch(agency._id, { onboardingStep: args.step });
-    return { ok: true };
+    const { agency } = await requireAgencyAdmin(ctx);
+    const nextStep = Math.max(agency.onboardingStep ?? 0, args.step);
+    await ctx.db.patch(agency._id, { onboardingStep: nextStep });
+    return { ok: true, step: nextStep };
   },
 });
 

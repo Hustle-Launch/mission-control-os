@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/mc/card";
 import { Badge } from "@/components/mc/badge";
@@ -11,31 +11,33 @@ export const Route = createFileRoute("/app/")({
 });
 
 const modules = [
-  { to: "/app/clients", title: "Clients", desc: "Agency → Client → Location → Site" },
-  { to: "/app/crm", title: "CRM", desc: "Dual workspace · conversations · automations" },
-  { to: "/app/pipeline", title: "Pipeline", desc: "Opportunity stages · won → Client" },
-  { to: "/app/tasks", title: "Tasks & Projects", desc: "CRM nurture vs Client PM" },
-  { to: "/app/audit", title: "Audit", desc: "Crawl Runs · findings · metrics graphs" },
-  { to: "/app/jobs", title: "Agent jobs", desc: "Queued crawls for Local Agent" },
-  { to: "/app/reports", title: "Reports", desc: "Saved audit snapshots · CSV export" },
-  { to: "/app/social", title: "Social", desc: "Default-approved look-ahead calendar" },
-  { to: "/app/email", title: "Email ESP", desc: "Resend domains · Agency + Client" },
-  { to: "/app/connections", title: "Connected Accounts", desc: "Agency or Client ownership" },
-  { to: "/app/portal", title: "Client Portal", desc: "Graphs + shared findings + Client CRM" },
-  { to: "/app/automations", title: "Automations", desc: "Trigger → action · templates" },
-  { to: "/app/activity", title: "Activity", desc: "Agency-wide event trail" },
+  { to: "/app/clients", title: "Clients", desc: "Manage clients, locations, and website origins" },
+  { to: "/app/crm", title: "CRM", desc: "Separate agency and client contacts and conversations" },
+  { to: "/app/pipeline", title: "Pipeline", desc: "Track deals by stage and convert won deals into clients" },
+  { to: "/app/tasks", title: "Tasks & Projects", desc: "Organize CRM follow-ups and client delivery tasks" },
+  { to: "/app/audit", title: "Audit", desc: "Queue site crawls, prioritize findings, and track health" },
+  { to: "/app/jobs", title: "Agent jobs", desc: "Monitor queued crawls waiting for your Local Agent" },
+  { to: "/app/reports", title: "Reports", desc: "Saved audit snapshots and CSV exports" },
+  { to: "/app/social", title: "Social", desc: "Schedule and approve posts in a look-ahead calendar" },
+  { to: "/app/email", title: "Email & Domains", desc: "Provision and verify agency and client sending domains" },
+  { to: "/app/connections", title: "Connected Accounts", desc: "Link agency or client channel accounts" },
+  { to: "/app/portal", title: "Client Portal", desc: "Invite clients to view shared findings and metrics" },
+  { to: "/app/automations", title: "Automations", desc: "Build trigger-to-action workflows and templates" },
+  { to: "/app/activity", title: "Activity", desc: "Agency-wide audit and operational trail" },
+  { to: "/app/settings", title: "Billing & Settings", desc: "Manage subscription plans, Stripe Portal, and workspace settings" },
 ] as const;
 
 function CockpitHome() {
-  const summary = useQuery(api.dashboard.summary, {});
-  const activity = useQuery(api.activity.list, { limit: 12 });
+  const { isAuthenticated } = useConvexAuth();
+  const summary = useQuery(api.dashboard.summary, isAuthenticated ? {} : "skip");
+  const activity = useQuery(api.activity.list, isAuthenticated ? { limit: 12 } : "skip");
 
   return (
     <div>
       <h1 className="text-2xl font-semibold mb-2">Cockpit</h1>
       <p className="text-[var(--color-mocha-subtext0)] mb-6 max-w-[42rem]">
-        Sparse Mission Control shell. ⌘K palette (vim j/k · Superhuman-ish binds). Self Client is live
-        after onboarding.
+        Your agency command center. Press ⌘K (or Ctrl+K) anytime to jump between workspaces,
+        clients, tasks, and billing.
       </p>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3 mb-8">
@@ -105,8 +107,8 @@ function CockpitHome() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Keymap</CardTitle>
-          <CardDescription>⌘K palette · vim motions (DSD-0011)</CardDescription>
+          <CardTitle className="text-base">Keyboard shortcuts</CardTitle>
+          <CardDescription>Quick navigation with ⌘K command palette</CardDescription>
         </CardHeader>
         <CardContent>
           <ul className="grid sm:grid-cols-2 gap-1 text-xs font-mono text-[var(--color-mocha-subtext0)]">

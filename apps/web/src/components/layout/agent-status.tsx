@@ -1,13 +1,15 @@
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
-import { useAuth } from "@clerk/tanstack-react-start";
+import { useMcAuth } from "@/lib/clerk-auth";
 
-/** Shows queued crawl jobs awaiting Local Agent (ADR-0004). */
+/** Shows queued crawl jobs awaiting Local Agent. */
 export function AgentStatusBadge() {
-  const { orgId, isLoaded } = useAuth();
-  const jobs = useQuery(api.jobs.listQueuedCrawls, isLoaded && orgId ? { limit: 5 } : "skip");
+  const { orgId, isLoaded } = useMcAuth();
+  const { isAuthenticated } = useConvexAuth();
+  const canQuery = isLoaded && isAuthenticated && Boolean(orgId);
+  const jobs = useQuery(api.jobs.listQueuedCrawls, canQuery ? { limit: 5 } : "skip");
 
-  if (!isLoaded || !orgId || jobs === undefined) return null;
+  if (!canQuery || jobs === undefined) return null;
   const n = jobs.length;
   return (
     <span

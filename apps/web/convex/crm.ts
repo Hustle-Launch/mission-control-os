@@ -1,9 +1,7 @@
 import { v } from "convex/values";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
-import type { Id } from "./_generated/dataModel";
-
-type DbCtx = QueryCtx | MutationCtx;
+import { ensureCrmWorkspace, findCrmWorkspace } from "./lib/tenant";
 
 const channel = v.union(
   v.literal("email"),
@@ -13,55 +11,16 @@ const channel = v.union(
   v.literal("live_chat"),
 );
 
-async function agencyWorkspaces(ctx: DbCtx, agencyId: Id<"agencies">) {
-  return ctx.db
-    .query("crmWorkspaces")
-    .withIndex("by_agency", (q) => q.eq("agencyId", agencyId))
-    .collect();
-}
-
-async function resolveWorkspace(
-  ctx: DbCtx,
-  agencyId: Id<"agencies">,
-  args: { workspaceId?: Id<"crmWorkspaces">; kind?: "agency" | "client"; clientId?: Id<"clients"> },
-) {
-  const workspaces = await agencyWorkspaces(ctx, agencyId);
-  if (args.workspaceId) {
-    const ws = workspaces.find((w) => w._id === args.workspaceId);
-    if (!ws) throw new Error("workspace not found");
-    return ws;
-  }
-  if (args.kind === "client" || args.clientId) {
-    if (!args.clientId) throw new Error("clientId required for client CRM");
-    const client = await ctx.db.get(args.clientId);
-    if (!client || client.agencyId !== agencyId) throw new Error("client not found");
-    const existing = workspaces.find((w) => w.kind === "client" && w.clientId === args.clientId);
-    if (!existing) {
-      if (!("insert" in ctx.db) || typeof (ctx as MutationCtx).db.insert !== "function") {
-        throw new Error("Client CRM workspace missing");
-      }
-      const mctx = ctx as MutationCtx;
-      const id = await mctx.db.insert("crmWorkspaces", {
-        kind: "client",
-        agencyId,
-        clientId: args.clientId,
-      });
-      return { _id: id, kind: "client" as const, agencyId, clientId: args.clientId };
-    }
-    return existing;
-  }
-  const agencyWs = workspaces.find((w) => w.kind === "agency");
-  if (!agencyWs) throw new Error("Agency CRM workspace missing — complete onboarding");
-  return agencyWs;
-}
-
 export const listWorkspaces = query({
   args: {},
   handler: async (ctx) => {
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const rows = await agencyWorkspaces(ctx, agency._id);
+    const rows = await ctx.db
+      .query("crmWorkspaces")
+      .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
+      .collect();
     return rows.map((w) => ({
       id: w._id,
       kind: w.kind,
@@ -80,7 +39,8 @@ export const listContacts = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await findCrmWorkspace(ctx, agency._id, args);
+    if (!ws) return [];
     const rows = await ctx.db
       .query("contacts")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
@@ -109,14 +69,14 @@ export const addContact = mutation({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await ensureCrmWorkspace(ctx, agency._id, args);
     const name = args.name.trim();
     if (!name) throw new Error("name required");
     const id = await ctx.db.insert("contacts", {
       workspaceId: ws._id,
       name,
-      email: args.email?.trim(),
-      phone: args.phone?.trim(),
+      email: args.email?.trim() || undefined,
+      phone: args.phone?.trim() || undefined,
       status: "lead",
     });
     return { id, name, email: args.email, phone: args.phone, workspaceId: ws._id };
@@ -133,7 +93,8 @@ export const listConversations = query({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) return [];
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await findCrmWorkspace(ctx, agency._id, args);
+    if (!ws) return [];
     const rows = await ctx.db
       .query("conversations")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
@@ -177,7 +138,14 @@ export const openConversation = mutation({
     const { clerkOrgId } = await requireAgencyOrg(ctx);
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
-    const ws = await resolveWorkspace(ctx, agency._id, args);
+    const ws = await ensureCrmWorkspace(ctx, agency._id, args);
+
+    if (args.contactId) {
+      const contact = await ctx.db.get(args.contactId);
+      if (!contact || contact.workspaceId !== ws._id) {
+        throw new Error("contact not found in workspace");
+      }
+    }
 
     const conversationId = await ctx.db.insert("conversations", {
       workspaceId: ws._id,
@@ -218,9 +186,18 @@ export const ingestMessage = mutation({
     const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
     if (!agency) throw new Error("Agency not found");
 
+    const trimmedBody = args.body.trim();
+    if (!trimmedBody) throw new Error("message body required");
+
     let conversationId = args.conversationId;
     if (!conversationId) {
-      const ws = await resolveWorkspace(ctx, agency._id, args);
+      const ws = await ensureCrmWorkspace(ctx, agency._id, args);
+      if (args.contactId) {
+        const contact = await ctx.db.get(args.contactId);
+        if (!contact || contact.workspaceId !== ws._id) {
+          throw new Error("contact not found in workspace");
+        }
+      }
       conversationId = await ctx.db.insert("conversations", {
         workspaceId: ws._id,
         contactId: args.contactId,
@@ -239,7 +216,7 @@ export const ingestMessage = mutation({
       conversationId,
       channel: args.channel,
       direction: args.direction,
-      body: args.body.trim(),
+      body: trimmedBody,
       sentAt: Date.now(),
     });
 

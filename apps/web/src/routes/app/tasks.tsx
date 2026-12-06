@@ -22,6 +22,8 @@ function TasksPage() {
   const [projectClientId, setProjectClientId] = useState<string>("");
   const [promoteTaskId, setPromoteTaskId] = useState<string>("");
   const [promoteProjectId, setPromoteProjectId] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const clients = useQuery(api.clients.list, {});
   const projects = useQuery(api.tasks.listProjects, {});
@@ -38,6 +40,8 @@ function TasksPage() {
 
   async function createTask() {
     if (!title.trim()) return;
+    setError(null);
+    setStatusNote(null);
     try {
       await addTask({
         title: title.trim(),
@@ -45,44 +49,64 @@ function TasksPage() {
         clientId: clientId ? (clientId as Id<"clients">) : undefined,
       });
       setTitle("");
+      setStatusNote("Task created.");
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed");
+      setError(e instanceof Error ? e.message : "Could not create task.");
     }
   }
 
   async function createProject() {
     if (!projectName.trim() || !projectClientId) return;
+    setError(null);
+    setStatusNote(null);
     try {
       await addProject({
         clientId: projectClientId as Id<"clients">,
         name: projectName.trim(),
       });
       setProjectName("");
+      setStatusNote("Project created.");
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed");
+      setError(e instanceof Error ? e.message : "Could not create project.");
     }
   }
 
   async function doPromote() {
     if (!promoteTaskId || !promoteProjectId) return;
+    setError(null);
+    setStatusNote(null);
     try {
       await promote({
         taskId: promoteTaskId as Id<"tasks">,
         projectId: promoteProjectId as Id<"projects">,
       });
       setPromoteTaskId("");
+      setStatusNote("Task promoted into delivery project.");
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Failed");
+      setError(e instanceof Error ? e.message : "Could not promote task.");
     }
   }
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Tasks & Projects</h1>
-      <p className="text-[var(--color-mocha-subtext0)]">
-        One Task system (ADR-0035). Flags route CRM nurture vs Client PM. Promote moves a nurture task
-        into a delivery Project.
-      </p>
+      <div>
+        <h1 className="text-2xl font-semibold">Tasks &amp; Projects</h1>
+        <p className="text-[var(--color-mocha-subtext0)] text-sm">
+          Organize CRM follow-ups and client delivery tasks in one workspace. Promote nurture tasks
+          into client delivery projects whenever a deal closes.
+        </p>
+      </div>
+
+      {statusNote ? (
+        <p role="status" aria-live="polite" className="text-sm text-[var(--color-brand-sky)]">
+          {statusNote}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
+          {error}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         {(
@@ -94,6 +118,7 @@ function TasksPage() {
         ).map(([id, label]) => (
           <Button
             key={id}
+            type="button"
             variant={lens === id ? "default" : "secondary"}
             onClick={() => setLens(id)}
           >
@@ -106,24 +131,29 @@ function TasksPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Add task</CardTitle>
-            <CardDescription>Flag selects the default lens</CardDescription>
+            <CardDescription>Choose CRM nurture or client delivery</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             <Input
+              aria-label="Task title"
               placeholder="Task title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void createTask()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void createTask();
+              }}
             />
             <select
+              aria-label="Task type"
               className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
               value={flag}
               onChange={(e) => setFlag(e.target.value as "crm_nurture" | "delivery")}
             >
-              <option value="crm_nurture">crm_nurture</option>
-              <option value="delivery">delivery</option>
+              <option value="crm_nurture">CRM nurture</option>
+              <option value="delivery">Client delivery</option>
             </select>
             <select
+              aria-label="Task client"
               className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
@@ -135,7 +165,7 @@ function TasksPage() {
                 </option>
               ))}
             </select>
-            <Button onClick={() => void createTask()} disabled={!title.trim()}>
+            <Button type="button" onClick={() => void createTask()} disabled={!title.trim()}>
               Add task
             </Button>
           </CardContent>
@@ -148,11 +178,13 @@ function TasksPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             <Input
+              aria-label="Project name"
               placeholder="Project name"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
             />
             <select
+              aria-label="Project client"
               className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
               value={projectClientId}
               onChange={(e) => setProjectClientId(e.target.value)}
@@ -165,6 +197,7 @@ function TasksPage() {
               ))}
             </select>
             <Button
+              type="button"
               onClick={() => void createProject()}
               disabled={!projectName.trim() || !projectClientId}
             >
@@ -177,12 +210,11 @@ function TasksPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Promote to Project</CardTitle>
-          <CardDescription>
-            Moves task → delivery flag + project membership (ADR-0035)
-          </CardDescription>
+          <CardDescription>Move a nurture task into a client delivery project</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <select
+            aria-label="Select nurture task"
             className="flex-1 min-w-[12rem] rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
             value={promoteTaskId}
             onChange={(e) => setPromoteTaskId(e.target.value)}
@@ -197,6 +229,7 @@ function TasksPage() {
               ))}
           </select>
           <select
+            aria-label="Select destination project"
             className="flex-1 min-w-[12rem] rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
             value={promoteProjectId}
             onChange={(e) => setPromoteProjectId(e.target.value)}
@@ -208,13 +241,16 @@ function TasksPage() {
               </option>
             ))}
           </select>
-          <Button onClick={() => void doPromote()} disabled={!promoteTaskId || !promoteProjectId}>
+          <Button
+            type="button"
+            onClick={() => void doPromote()}
+            disabled={!promoteTaskId || !promoteProjectId}
+          >
             Promote
           </Button>
         </CardContent>
       </Card>
 
-      {/* Kanban board (ADR-0035 PM view) */}
       <div>
         <h2 className="text-lg font-medium mb-3">
           Board {tasks === undefined ? "…" : `(${tasks.length})`}
@@ -222,12 +258,14 @@ function TasksPage() {
         {tasks === undefined ? (
           <p className="text-sm text-[var(--color-mocha-subtext0)]">Loading…</p>
         ) : tasks.length === 0 ? (
-          <p className="text-sm text-[var(--color-mocha-subtext0)]">No tasks in this lens.</p>
+          <p className="text-sm text-[var(--color-mocha-subtext0)]">No tasks in this view.</p>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
             {(["todo", "in_progress", "blocked", "done"] as const).map((status) => {
               const col = (tasks ?? []).filter((t) => {
-                if (status === "todo") return t.status === "todo" || t.status === "open" || !t.status;
+                if (status === "todo") {
+                  return t.status === "todo" || t.status === "open" || !t.status;
+                }
                 return t.status === status;
               });
               return (
@@ -249,14 +287,20 @@ function TasksPage() {
                           {t.clientId ? ` · ${clientName(t.clientId)}` : ""}
                         </div>
                         <select
+                          aria-label={`Status for ${t.title}`}
                           className="w-full text-[10px] rounded border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-1 py-0.5"
                           value={t.status === "open" ? "todo" : t.status}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setError(null);
                             void updateTask({
                               taskId: t.id as Id<"tasks">,
                               patch: { status: e.target.value },
-                            })
-                          }
+                            }).catch((err) =>
+                              setError(
+                                err instanceof Error ? err.message : "Could not update task.",
+                              ),
+                            );
+                          }}
                         >
                           {["todo", "in_progress", "blocked", "done"].map((s) => (
                             <option key={s} value={s}>
@@ -279,7 +323,7 @@ function TasksPage() {
         {tasks === undefined ? (
           <p className="text-sm text-[var(--color-mocha-subtext0)]">Loading…</p>
         ) : tasks.length === 0 ? (
-          <p className="text-sm text-[var(--color-mocha-subtext0)]">No tasks in this lens.</p>
+          <p className="text-sm text-[var(--color-mocha-subtext0)]">No tasks in this view.</p>
         ) : (
           <ul className="space-y-2">
             {tasks.map((t) => (
@@ -298,19 +342,33 @@ function TasksPage() {
                 <div className="flex gap-2">
                   {t.status !== "done" ? (
                     <Button
+                      type="button"
                       variant="secondary"
-                      onClick={() =>
-                        void updateTask({ taskId: t.id as Id<"tasks">, patch: { status: "done" } })
-                      }
+                      onClick={() => {
+                        setError(null);
+                        void updateTask({
+                          taskId: t.id as Id<"tasks">,
+                          patch: { status: "done" },
+                        }).catch((err) =>
+                          setError(err instanceof Error ? err.message : "Could not complete task."),
+                        );
+                      }}
                     >
                       Done
                     </Button>
                   ) : (
                     <Button
+                      type="button"
                       variant="ghost"
-                      onClick={() =>
-                        void updateTask({ taskId: t.id as Id<"tasks">, patch: { status: "todo" } })
-                      }
+                      onClick={() => {
+                        setError(null);
+                        void updateTask({
+                          taskId: t.id as Id<"tasks">,
+                          patch: { status: "todo" },
+                        }).catch((err) =>
+                          setError(err instanceof Error ? err.message : "Could not reopen task."),
+                        );
+                      }}
                     >
                       Reopen
                     </Button>
@@ -328,7 +386,10 @@ function TasksPage() {
         </h2>
         <ul className="space-y-2">
           {(projects ?? []).map((p) => (
-            <li key={p.id} className="mc-glass px-4 py-3 rounded-[var(--radius-md)] flex justify-between">
+            <li
+              key={p.id}
+              className="mc-glass px-4 py-3 rounded-[var(--radius-md)] flex justify-between"
+            >
               <span>{p.name}</span>
               <span className="text-xs text-[var(--color-mocha-subtext0)]">
                 {clientName(p.clientId)}

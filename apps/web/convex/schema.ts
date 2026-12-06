@@ -118,7 +118,10 @@ export default defineSchema({
     ignoreRobots: v.boolean(),
     startedAt: v.number(),
     completedAt: v.optional(v.number()),
-  }).index("by_site", ["siteId"]),
+  })
+    .index("by_site", ["siteId"])
+    .index("by_status_startedAt", ["status", "startedAt"])
+    .index("by_site_status", ["siteId", "status"]),
 
   auditFindings: defineTable({
     crawlRunId: v.id("crawlRuns"),
@@ -128,7 +131,9 @@ export default defineSchema({
     status: v.string(),
     shared: v.boolean(),
     message: v.optional(v.string()),
-  }).index("by_run", ["crawlRunId"]),
+  })
+    .index("by_run", ["crawlRunId"])
+    .index("by_run_status", ["crawlRunId", "status"]),
 
   openIssues: defineTable({
     siteId: v.id("sites"),
@@ -154,7 +159,10 @@ export default defineSchema({
   })
     .index("by_agency", ["agencyId"])
     .index("by_status", ["status"])
-    .index("by_idempotency", ["idempotencyKey"]),
+    .index("by_status_createdAt", ["status", "createdAt"])
+    .index("by_agency_status", ["agencyId", "status"])
+    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_agency_idempotency", ["agencyId", "idempotencyKey"]),
 
   metricsSnapshots: defineTable({
     crawlRunId: v.id("crawlRuns"),
@@ -177,7 +185,9 @@ export default defineSchema({
     editNotes: v.optional(v.string()),
     category: v.optional(v.string()),
     recycleFromId: v.optional(v.id("socialPosts")),
-  }).index("by_client", ["clientId"]),
+  })
+    .index("by_client", ["clientId"])
+    .index("by_client_status", ["clientId", "status"]),
 
   emailDomains: defineTable({
     agencyId: v.id("agencies"),
@@ -188,7 +198,9 @@ export default defineSchema({
     /** SPF/DKIM/DMARC records from Resend create/get (ADR-0036) */
     dnsRecords: v.optional(v.any()),
     status: v.optional(v.string()),
-  }).index("by_agency", ["agencyId"]),
+  })
+    .index("by_agency", ["agencyId"])
+    .index("by_domain", ["domain"]),
 
   automations: defineTable({
     workspaceId: v.id("crmWorkspaces"),
@@ -236,7 +248,9 @@ export default defineSchema({
     agencyId: v.id("agencies"),
     refreshHash: v.string(),
     deviceLabel: v.optional(v.string()),
-  }).index("by_user", ["clerkUserId"]),
+  })
+    .index("by_user", ["clerkUserId"])
+    .index("by_refreshHash", ["refreshHash"]),
 
   /** Saved audit report snapshots for history/export */
   auditReports: defineTable({
@@ -274,6 +288,8 @@ export default defineSchema({
       v.literal("trialing"),
     ),
     currentPeriodEnd: v.number(),
+    lastStripeEventCreated: v.optional(v.number()),
+    cancelAtPeriodEnd: v.optional(v.boolean()),
   })
     .index("by_agency", ["agencyId"])
     .index("by_stripeSub", ["stripeSubscriptionId"]),
@@ -294,7 +310,8 @@ export default defineSchema({
   })
     .index("by_agency", ["agencyId"])
     .index("by_site", ["siteId"])
-    .index("by_next", ["nextRunAt"]),
+    .index("by_next", ["nextRunAt"])
+    .index("by_enabled_next", ["enabled", "nextRunAt"]),
 
   /**
    * Agent online presence from heartbeats (ADR-0012 / 0008 scheduled runs).

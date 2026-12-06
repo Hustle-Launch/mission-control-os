@@ -25,6 +25,17 @@ export const scheduleWaitResume = mutation({
     if (!ws || ws.agencyId !== agency._id) throw new Error("not found");
 
     const delay = Math.max(1000, Math.min(args.delayMs, 7 * 24 * 60 * 60 * 1000));
+
+    const existing = await ctx.db
+      .query("automationHandoffs")
+      .withIndex("by_agency_idempotency", (q) =>
+        q.eq("agencyId", agency._id).eq("idempotencyKey", args.idempotencyKey),
+      )
+      .unique();
+    if (existing) {
+      return { handoffId: existing._id, delayMs: delay, existing: true };
+    }
+
     const handoffId = await ctx.db.insert("automationHandoffs", {
       automationId: args.automationId,
       agencyId: agency._id,
@@ -40,7 +51,7 @@ export const scheduleWaitResume = mutation({
       handoffId,
     });
 
-    return { handoffId, delayMs: delay };
+    return { handoffId, delayMs: delay, existing: false };
   },
 });
 

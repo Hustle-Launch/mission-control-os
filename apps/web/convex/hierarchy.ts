@@ -1,12 +1,16 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import {
+  getAgencyByClerkOrg,
+  hasPortalGrantForClient,
+  requireAgencyOrg,
+} from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
 
-/** Agency → Client → Location → Site hierarchy (ADR-0002). */
+/** Agency -> Client -> Location -> Site hierarchy (ADR-0002). */
 
 async function assertClient(
-  ctx: { db: { get: (id: Id<"clients">) => Promise<{ agencyId: Id<"agencies"> } | null> } },
+  ctx: QueryCtx | MutationCtx,
   clientId: Id<"clients">,
   agencyId: Id<"agencies">,
 ) {
@@ -53,9 +57,9 @@ export const addLocation = mutation({
     const id = await ctx.db.insert("locations", {
       clientId: args.clientId,
       name,
-      address: args.address?.trim(),
+      address: args.address?.trim() || undefined,
     });
-    return { id, name, address: args.address, clientId: args.clientId };
+    return { id, name, address: args.address?.trim() || undefined, clientId: args.clientId };
   },
 });
 
@@ -80,32 +84,26 @@ export const listSites = query({
   },
 });
 
-async function sitesForClientId(ctx: { db: any }, clientId: Id<"clients">) {
+async function sitesForClientId(ctx: QueryCtx, clientId: Id<"clients">) {
   const locations = await ctx.db
     .query("locations")
-    .withIndex("by_client", (q: any) => q.eq("clientId", clientId))
+    .withIndex("by_client", (q) => q.eq("clientId", clientId))
     .collect();
-  const out: {
-    id: Id<"sites">;
-    origin: string;
-    locationId: Id<"locations">;
-    locationName: string;
-  }[] = [];
-  for (const loc of locations) {
-    const sites = await ctx.db
-      .query("sites")
-      .withIndex("by_location", (q: any) => q.eq("locationId", loc._id))
-      .collect();
-    for (const s of sites) {
-      out.push({
+  const siteGroups = await Promise.all(
+    locations.map(async (loc) => {
+      const sites = await ctx.db
+        .query("sites")
+        .withIndex("by_location", (q) => q.eq("locationId", loc._id))
+        .collect();
+      return sites.map((s) => ({
         id: s._id,
         origin: s.origin,
         locationId: loc._id,
         locationName: loc.name,
-      });
-    }
-  }
-  return out;
+      }));
+    }),
+  );
+  return siteGroups.flat();
 }
 
 export const listSitesForClient = query({
@@ -125,19 +123,11 @@ export const listSitesForPortalClient = query({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
-    const rec = identity as Record<string, unknown>;
-    const email = (rec.email as string | undefined)?.toLowerCase();
-    const byUser = await ctx.db
-      .query("portalGrants")
-      .withIndex("by_clerkUser", (q) => q.eq("clerkUserId", identity.subject))
-      .collect();
-    const byEmail = email
-      ? await ctx.db
-          .query("portalGrants")
-          .withIndex("by_email", (q) => q.eq("email", email))
-          .collect()
-      : [];
-    const ok = [...byUser, ...byEmail].some((g) => g.clientId === args.clientId);
+    const ok = await hasPortalGrantForClient(
+      ctx,
+      identity as { subject: string } & Record<string, unknown>,
+      args.clientId,
+    );
     if (!ok) return [];
     return sitesForClientId(ctx, args.clientId);
   },

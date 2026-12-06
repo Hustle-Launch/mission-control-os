@@ -1,29 +1,40 @@
-/** Browser CSV download helpers for audit/reports export. */
+/** CSV builder & browser download helpers for audit/reports export. */
 
-export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
-  if (rows.length === 0) {
-    const blob = new Blob([""], { type: "text/csv;charset=utf-8" });
-    trigger(filename, blob);
-    return;
+function escapeCsvCell(value: unknown): string {
+  let s = value == null ? "" : String(value);
+  // Neutralize spreadsheet formula injection even with leading whitespace or pipe
+  if (/^\s*[=+\-@|\t\r]/.test(s)) {
+    s = `'${s}`;
   }
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/**
+ * Pure RFC 4180 CSV serializer with formula-injection neutralization on BOTH headers and cells.
+ */
+export function buildCsv(rows: Record<string, unknown>[]): string {
+  if (rows.length === 0) return "";
   const headers = Array.from(
     rows.reduce((set, row) => {
-      Object.keys(row).forEach((k) => set.add(k));
+      for (const k of Object.keys(row)) {
+        set.add(k);
+      }
       return set;
     }, new Set<string>()),
   );
-  const escape = (v: unknown) => {
-    let s = v == null ? "" : String(v);
-    // Neutralize spreadsheet formula injection (CSV open in Excel/Sheets)
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-    return s;
-  };
   const lines = [
-    headers.join(","),
-    ...rows.map((r) => headers.map((h) => escape(r[h])).join(",")),
+    headers.map((h) => escapeCsvCell(h)).join(","),
+    ...rows.map((r) => headers.map((h) => escapeCsvCell(r[h])).join(",")),
   ];
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  return lines.join("\n");
+}
+
+export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
+  const csv = buildCsv(rows);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   trigger(filename, blob);
 }
 

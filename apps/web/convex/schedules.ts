@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
 
@@ -8,7 +8,7 @@ import type { Id } from "./_generated/dataModel";
  */
 
 async function assertSiteInAgency(
-  ctx: { db: any },
+  ctx: QueryCtx | MutationCtx,
   siteId: Id<"sites">,
   agencyId: Id<"agencies">,
 ) {
@@ -31,9 +31,11 @@ export const list = query({
       .query("crawlSchedules")
       .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
       .collect();
-    return rows.map((r) => ({
+    const sites = await Promise.all(rows.map((r) => ctx.db.get(r.siteId)));
+    return rows.map((r, i) => ({
       id: r._id,
       siteId: r.siteId,
+      siteOrigin: sites[i]?.origin ?? "",
       intervalHours: r.intervalHours,
       mode: r.mode,
       ignoreRobots: r.ignoreRobots,
@@ -125,56 +127,91 @@ export const agentOnline = query({
 
 /**
  * Internal: tick due schedules when agency has recent agent presence.
- * Called by cron every 15m.
+ * Uses `by_enabled_next` so disabled schedules never starve enabled ones.
  */
 export const tickDue = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
     const ONLINE_MS = 10 * 60_000;
-    // Prefer by_next index: due rows are those with nextRunAt <= now
-    const candidates = await ctx.db
+    const due = await ctx.db
       .query("crawlSchedules")
-      .withIndex("by_next", (q) => q.lte("nextRunAt", now))
+      .withIndex("by_enabled_next", (q) =>
+        q.eq("enabled", true).lte("nextRunAt", now),
+      )
       .take(50);
-    const due = candidates.filter((s) => s.enabled);
-    let queued = 0;
 
-    for (const sched of due) {
-      const presence = await ctx.db
-        .query("agentPresence")
-        .withIndex("by_agency", (q) => q.eq("agencyId", sched.agencyId))
-        .collect();
-      const lastSeen = presence.length
-        ? Math.max(...presence.map((p) => p.lastSeenAt))
-        : 0;
-      if (now - lastSeen > ONLINE_MS) {
-        // Agent offline — push next check out 1h, don't queue
-        await ctx.db.patch(sched._id, { nextRunAt: now + 3600_000 });
+    if (due.length === 0) return { due: 0, queued: 0 };
+
+    const scopedList = await Promise.all(
+      due.map((sched) => assertSiteInAgency(ctx, sched.siteId, sched.agencyId)),
+    );
+
+    const uniqueAgencyIds = Array.from(
+      new Set(
+        due
+          .filter((_, i) => scopedList[i] !== null)
+          .map((sched) => sched.agencyId),
+      ),
+    );
+    const presenceGroups = await Promise.all(
+      uniqueAgencyIds.map((agencyId) =>
+        ctx.db
+          .query("agentPresence")
+          .withIndex("by_agency", (q) => q.eq("agencyId", agencyId))
+          .collect(),
+      ),
+    );
+    const lastSeenByAgency = new Map<string, number>();
+    for (let i = 0; i < uniqueAgencyIds.length; i++) {
+      const presence = presenceGroups[i]!;
+      lastSeenByAgency.set(
+        String(uniqueAgencyIds[i]!),
+        presence.length ? Math.max(...presence.map((p) => p.lastSeenAt)) : 0,
+      );
+    }
+
+    let queued = 0;
+    const writes: Promise<unknown>[] = [];
+    for (let i = 0; i < due.length; i++) {
+      const sched = due[i]!;
+      const scoped = scopedList[i];
+      if (!scoped) {
+        writes.push(ctx.db.delete(sched._id));
         continue;
       }
 
-      await ctx.db.insert("crawlRuns", {
-        siteId: sched.siteId,
-        status: "queued",
-        mode: sched.mode,
-        ignoreRobots: sched.ignoreRobots,
-        startedAt: now,
-      });
-      await ctx.db.insert("activityEvents", {
-        agencyId: sched.agencyId,
-        kind: "crawl.scheduled",
-        message: `Scheduled crawl queued for site ${sched.siteId}`,
-        entityType: "sites",
-        entityId: sched.siteId,
-        createdAt: now,
-      });
-      await ctx.db.patch(sched._id, {
-        lastQueuedAt: now,
-        nextRunAt: now + sched.intervalHours * 3600_000,
-      });
+      const lastSeen = lastSeenByAgency.get(String(sched.agencyId)) ?? 0;
+      if (now - lastSeen > ONLINE_MS) {
+        // Agent offline — push next check out 1h, don't queue
+        writes.push(ctx.db.patch(sched._id, { nextRunAt: now + 3600_000 }));
+        continue;
+      }
+
+      writes.push(
+        ctx.db.insert("crawlRuns", {
+          siteId: sched.siteId,
+          status: "queued",
+          mode: sched.mode,
+          ignoreRobots: sched.ignoreRobots,
+          startedAt: now,
+        }),
+        ctx.db.insert("activityEvents", {
+          agencyId: sched.agencyId,
+          kind: "crawl.scheduled",
+          message: `Scheduled crawl queued for ${scoped.site.origin}`,
+          entityType: "sites",
+          entityId: sched.siteId,
+          createdAt: now,
+        }),
+        ctx.db.patch(sched._id, {
+          lastQueuedAt: now,
+          nextRunAt: now + sched.intervalHours * 3600_000,
+        }),
+      );
       queued += 1;
     }
+    await Promise.all(writes);
     return { due: due.length, queued };
   },
 });
@@ -187,6 +224,9 @@ export const touchPresence = internalMutation({
     source: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const agency = await ctx.db.get(args.agencyId);
+    if (!agency) throw new Error("Agency not found");
+
     const rows = await ctx.db
       .query("agentPresence")
       .withIndex("by_agency", (q) => q.eq("agencyId", args.agencyId))

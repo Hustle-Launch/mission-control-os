@@ -1,26 +1,41 @@
+import type { FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
-import { Id } from "../../../convex/_generated/dataModel";
+import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/mc/button";
 import { Card, CardDescription, CardHeader, CardTitle, CardContent } from "@/components/mc/card";
 import { Input } from "@/components/mc/input";
 import { useIsAgencyAdmin } from "@/lib/auth-guards";
+import { CANONICAL_ORIGIN } from "@/lib/seo";
 
 export const Route = createFileRoute("/app/portal")({
   component: PortalSetupPage,
 });
+
+function buildPortalInviteUrl(): string {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") {
+      return `${window.location.origin}/portal`;
+    }
+  }
+  return `${CANONICAL_ORIGIN}/portal`;
+}
 
 function PortalSetupPage() {
   const clients = useQuery(api.clients.list, {});
   const isAdmin = useIsAgencyAdmin();
   const invite = useMutation(api.portal.invite);
   const sendInviteEmail = useAction(api.notify.sendPortalInviteEmail);
+
   const [clientId, setClientId] = useState<string>("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const selected = (clientId || clients?.[0]?.id) as Id<"clients"> | undefined;
   const grants = useQuery(
@@ -28,9 +43,12 @@ function PortalSetupPage() {
     selected ? { clientId: selected } : "skip",
   );
 
-  async function sendInvite() {
-    if (!selected || !email.trim()) return;
+  async function sendInvite(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selected || !email.trim() || !isAdmin || busy) return;
+    setBusy(true);
     setStatus(null);
+    setError(null);
     try {
       const res = await invite({
         clientId: selected,
@@ -38,86 +56,142 @@ function PortalSetupPage() {
         role,
       });
       const clientName = clients?.find((c) => c.id === selected)?.name;
-      const mail = await sendInviteEmail({
-        to: res.email,
-        clientName,
-        portalUrl: `${window.location.origin}/portal`,
-      }).catch((e) => ({ mock: true, note: String(e) }));
-      setStatus(
-        `Invited ${res.email} as ${res.role}${
-          "mock" in mail && mail.mock ? " · email mock/skipped" : " · email sent"
-        }`,
-      );
+      let mailResult: { ok: true; mock: boolean } | { ok: false; message: string };
+      try {
+        const mail = await sendInviteEmail({
+          to: res.email,
+          clientName,
+          portalUrl: buildPortalInviteUrl(),
+        });
+        mailResult = { ok: true, mock: Boolean("mock" in mail && mail.mock) };
+      } catch (mailErr) {
+        mailResult = {
+          ok: false,
+          message: mailErr instanceof Error ? mailErr.message : String(mailErr),
+        };
+      }
+
+      if (mailResult.ok) {
+        setStatus(
+          `Invited ${res.email} as ${res.role}${
+            mailResult.mock
+              ? " · invite granted (email delivery in preview mode)"
+              : " · invite email sent"
+          }`,
+        );
+      } else {
+        setStatus(`Portal grant created for ${res.email} (${res.role}).`);
+        setError(
+          `Invite email could not be delivered (${mailResult.message}). The client can still sign in directly at /portal.`,
+        );
+      }
       setEmail("");
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : "Invite failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create portal invite.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Client Portal setup</h1>
-      <p className="text-[var(--color-mocha-subtext0)]">
-        Client Users authenticate with Clerk but stay <strong>outside</strong> the Agency org
-        (ADR-0026). Access is a Convex grant + allowlist (ADR-0027).
-      </p>
+      <div>
+        <h1 className="text-2xl font-semibold">Client Portal setup</h1>
+        <p className="text-[var(--color-mocha-subtext0)] text-sm">
+          Invite external client contacts to view shared audit findings, metrics trends, and
+          contacts. Portal users never join your agency staff workspace or use team seats.
+        </p>
+      </div>
+
       <Card>
         <CardHeader>
           <CardTitle>Invite portal user</CardTitle>
           <CardDescription>
-            Sends grant + allowlist row. User claims via /portal after sign-in.
+            Creates a client-scoped portal grant and emails a link to{" "}
+            <span className="font-mono text-xs">/portal</span>.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <label className="block text-sm space-y-1">
-            Client
-            <select
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2"
-              value={selected ?? ""}
-              onChange={(e) => setClientId(e.target.value)}
+        <CardContent>
+          <form onSubmit={(e) => void sendInvite(e)} className="space-y-3" aria-busy={busy}>
+            <div className="text-sm space-y-1">
+              <label htmlFor="portal-client-select" className="block">
+                Client
+              </label>
+              <select
+                id="portal-client-select"
+                className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2"
+                value={selected ?? ""}
+                onChange={(e) => setClientId(e.target.value)}
+              >
+                {(clients ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.isSelf ? " (Self)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="text-sm space-y-1">
+              <label htmlFor="portal-invite-email" className="block">
+                Client email
+              </label>
+              <Input
+                id="portal-invite-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="client@company.com"
+                disabled={!isAdmin || busy}
+              />
+            </div>
+
+            <div className="text-sm space-y-1">
+              <label htmlFor="portal-invite-role" className="block">
+                Portal role
+              </label>
+              <select
+                id="portal-invite-role"
+                className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2"
+                value={role}
+                onChange={(e) => setRole(e.target.value as "admin" | "member")}
+                disabled={!isAdmin || busy}
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+
+            <Button
+              type="submit"
+              disabled={!isAdmin || busy || !email.trim() || !selected}
+              aria-busy={busy}
             >
-              {(clients ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.isSelf ? " (Self)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm space-y-1">
-            Email
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="client@example.com"
-              disabled={!isAdmin}
-            />
-          </label>
-          <label className="block text-sm space-y-1">
-            Portal role
-            <select
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2"
-              value={role}
-              onChange={(e) => setRole(e.target.value as "admin" | "member")}
-              disabled={!isAdmin}
-            >
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-          <Button onClick={() => void sendInvite()} disabled={!isAdmin || !email.trim()}>
-            Invite
-          </Button>
-          {!isAdmin ? (
-            <p className="text-xs text-[var(--color-mocha-subtext0)]">Admin role required.</p>
-          ) : null}
-          {status ? <p className="text-sm text-[var(--color-brand-sky)]">{status}</p> : null}
+              {busy ? "Inviting…" : "Send portal invite"}
+            </Button>
+
+            {!isAdmin ? (
+              <p className="text-xs text-[var(--color-mocha-subtext0)]">
+                Admin role required to invite Client Portal users.
+              </p>
+            ) : null}
+            {status ? (
+              <p role="status" aria-live="polite" className="text-sm text-[var(--color-brand-sky)]">
+                {status}
+              </p>
+            ) : null}
+            {error ? (
+              <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
+                {error}
+              </p>
+            ) : null}
+          </form>
         </CardContent>
       </Card>
+
       <Card>
         <CardHeader>
-          <CardTitle>Grants for selected client</CardTitle>
+          <CardTitle>Active grants for selected client</CardTitle>
         </CardHeader>
         <CardContent>
           {grants === undefined ? (

@@ -1,10 +1,18 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, requireAgencyOrg, requireUser } from "./lib/auth";
+import {
+  extractVerifiedIdentityEmail,
+  getActivePortalGrants,
+  getAgencyByClerkOrg,
+  requireAgencyAdmin,
+  requireAgencyOrg,
+  requireUser,
+} from "./lib/auth";
+import { isValidEmail } from "./lib/security";
 
 /**
  * Client portal grants — Client Users are outside Agency Clerk Org (ADR-0026).
- * Authorization is Convex ACL only: invite binds userId/email → Client.
+ * Authorization is Convex ACL only: invite binds userId/email -> Client.
  */
 
 export const listGrants = query({
@@ -31,11 +39,7 @@ export const invite = mutation({
     role: v.union(v.literal("admin"), v.literal("member")),
   },
   handler: async (ctx, args) => {
-    const { clerkOrgId, isAdmin } = await requireAgencyOrg(ctx);
-    if (!isAdmin) throw new Error("Admin role required to invite portal users");
-
-    const agency = await getAgencyByClerkOrg(ctx, clerkOrgId);
-    if (!agency) throw new Error("Agency not found");
+    const { agency } = await requireAgencyAdmin(ctx);
 
     const client = await ctx.db.get(args.clientId);
     if (!client || client.agencyId !== agency._id) {
@@ -43,6 +47,9 @@ export const invite = mutation({
     }
 
     const email = args.email.trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      throw new Error("Enter a valid email address");
+    }
 
     // Idempotent invite: reuse existing grant for same client+email
     const existing = await ctx.db
@@ -77,8 +84,35 @@ export const invite = mutation({
   },
 });
 
+/** Revoke a Client Portal grant and matching allowlist entry (Admin-only). */
+export const revoke = mutation({
+  args: { grantId: v.id("portalGrants") },
+  handler: async (ctx, args) => {
+    const { agency } = await requireAgencyAdmin(ctx);
+    const grant = await ctx.db.get(args.grantId);
+    if (!grant) throw new Error("Portal grant not found");
+
+    const client = await ctx.db.get(grant.clientId);
+    if (!client || client.agencyId !== agency._id) {
+      throw new Error("Portal grant not found");
+    }
+
+    const allowRows = await ctx.db
+      .query("portalAllowlist")
+      .withIndex("by_client", (q) => q.eq("clientId", grant.clientId))
+      .collect();
+    await Promise.all(
+      allowRows
+        .filter((a) => a.email.toLowerCase() === grant.email.toLowerCase())
+        .map((a) => ctx.db.delete(a._id)),
+    );
+    await ctx.db.delete(grant._id);
+    return { ok: true };
+  },
+});
+
 /**
- * Grants for the signed-in user (portal session).
+ * Grants for the signed-in user (portal session), enriched with clientName.
  * Works without Agency org membership.
  */
 export const myGrants = query({
@@ -86,30 +120,22 @@ export const myGrants = query({
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
-
-    const email = (identity.email as string | undefined)?.toLowerCase();
-    const userId = identity.subject;
-
-    const byUser = await ctx.db
-      .query("portalGrants")
-      .withIndex("by_clerkUser", (q) => q.eq("clerkUserId", userId))
-      .collect();
-    if (byUser.length) return byUser;
-    if (!email) return [];
-    return ctx.db
-      .query("portalGrants")
-      .withIndex("by_email", (q) => q.eq("email", email))
-      .collect();
+    return getActivePortalGrants(
+      ctx,
+      identity as { subject: string } & Record<string, unknown>,
+    );
   },
 });
 
-/** Bind signed-in Clerk user to matching allowlist/grant emails. */
+/** Bind signed-in Clerk user (verified email) to matching unbound grants for existing clients. */
 export const claimInvite = mutation({
   args: {},
   handler: async (ctx) => {
     const identity = await requireUser(ctx);
-    const email = (identity.email as string | undefined)?.toLowerCase();
-    if (!email) throw new Error("User email required to claim portal invite");
+    const email = extractVerifiedIdentityEmail(identity as Record<string, unknown>);
+    if (!email) {
+      throw new Error("Verified user email required to claim portal invite");
+    }
 
     const grants = await ctx.db
       .query("portalGrants")
@@ -117,10 +143,11 @@ export const claimInvite = mutation({
       .collect();
     let claimed = 0;
     for (const g of grants) {
-      if (!g.clerkUserId) {
-        await ctx.db.patch(g._id, { clerkUserId: identity.subject });
-        claimed++;
-      }
+      if (g.clerkUserId) continue;
+      const client = await ctx.db.get(g.clientId);
+      if (!client) continue;
+      await ctx.db.patch(g._id, { clerkUserId: identity.subject });
+      claimed++;
     }
     return { claimed };
   },

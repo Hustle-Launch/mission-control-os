@@ -12,4 +12,6 @@ target
 .convex
 apps/web/src/routeTree.gen.ts.bak
 .vercel
+.tanstack
+.nitro
 apps/ios/.build/

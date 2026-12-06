@@ -12,9 +12,16 @@ import {
   updateClient,
   updateContact,
   updateOpportunity,
-} from "./store";
+} from "./store.ts";
+import { buildHealthResponse } from "./security-headers.ts";
 
 type Json = Record<string, unknown>;
+
+const API_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+};
 
 async function readJson(req: Request): Promise<Json> {
   try {
@@ -25,11 +32,25 @@ async function readJson(req: Request): Promise<Json> {
 }
 
 function ok<T>(data: T, status = 200) {
-  return Response.json({ ok: true, data }, { status });
+  return Response.json({ ok: true, data }, { status, headers: API_HEADERS });
 }
 
 function err(code: string, message: string, status = 400) {
-  return Response.json({ ok: false, error: { code, message } }, { status });
+  return Response.json(
+    { ok: false, error: { code, message } },
+    { status, headers: API_HEADERS },
+  );
+}
+
+/**
+ * Fail-closed gate for in-memory dual-write dev stubs:
+ * Allowed ONLY in local development (`NODE_ENV === "development"`) OR when
+ * explicitly enabled (`MC_ALLOW_MEMORY_API === "1"`) outside Vercel production.
+ */
+function allowInMemoryStubs(): boolean {
+  if (process.env.VERCEL_ENV === "production") return false;
+  if (process.env.NODE_ENV === "development") return true;
+  return process.env.MC_ALLOW_MEMORY_API === "1";
 }
 
 /** ADR-0042 Vercel-style API handlers + ADR-0034 public CRM dual-write stubs */
@@ -38,13 +59,18 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
 
   const path = pathname.replace(/\/$/, "") || pathname;
 
-  // Gate memory stubs on Vercel *production* only (not every NODE_ENV=production
-  // build — preview deployments need dual-write for agent/CRM smoke).
-  const isVercelProduction = process.env.VERCEL_ENV === "production";
-  if (isVercelProduction && process.env.MC_ALLOW_MEMORY_API !== "1") {
+  // Always serve GET/HEAD /api/health (uptime + deploy verification)
+  if (path === "/api/health") {
+    if (req.method === "GET" || req.method === "HEAD") {
+      return buildHealthResponse(req.method);
+    }
+    return err("method_not_allowed", "Use GET or HEAD for /api/health", 405);
+  }
+
+  if (!allowInMemoryStubs()) {
     return err(
       "use_convex",
-      "In-memory /api dual-write disabled in production — use Convex SoT",
+      "In-memory /api stubs are disabled — use Convex backend",
       501,
     );
   }
@@ -107,17 +133,15 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
   }
 
   if (path === "/api/agent/token" && req.method === "POST") {
-    // Dev middleware stub — production Desktop should call Convex `agent.issueToken`
-    // after Clerk session. Still returns a unique token so pairing works offline.
     const body = await readJson(req);
-    const refreshToken = `dev_agent_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const refreshToken = `dev_agent_${crypto.randomUUID().replaceAll("-", "")}`;
     return ok({
       refreshToken,
       agencyId: "local_dev_agency",
       expiresIn: 60 * 60 * 24 * 90,
       tokenType: "agent_refresh",
       deviceLabel: body.deviceLabel ?? "desktop",
-      note: "Vite API stub. Prefer Convex agent.issueToken when signed in (ADR-0016).",
+      note: "Local dev API stub. Prefer Convex agent.issueToken when signed in.",
     });
   }
 
@@ -128,7 +152,7 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
   if (path === "/api/automations/list" && req.method === "POST") {
     return ok({
       items: [],
-      note: "Live data via Convex api.automations.list — HTTP catalog for ADR-0034/0042",
+      note: "Live data via Convex api.automations.list",
     });
   }
 
@@ -141,7 +165,6 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
     });
   }
 
-  // Public CRM dual-write catalog (ADR-0034) — in-memory when offline; Convex is SoT
   if (path === "/api/crm/contacts/list" && req.method === "POST") {
     return ok({ items: listContacts(), source: "vite_memory" });
   }
@@ -275,13 +298,16 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
 
   if (path === "/api/schedules/upsert" && req.method === "POST") {
     const body = await readJson(req);
-    return ok({
-      id: `sched_${Date.now()}`,
-      siteId: body.siteId,
-      intervalHours: Number(body.intervalHours ?? 24),
-      nextRunAt: Date.now() + Number(body.intervalHours ?? 24) * 3600_000,
-      note: "Vite stub — Convex schedules.upsert is SoT",
-    }, 201);
+    return ok(
+      {
+        id: `sched_${Date.now()}`,
+        siteId: body.siteId,
+        intervalHours: Number(body.intervalHours ?? 24),
+        nextRunAt: Date.now() + Number(body.intervalHours ?? 24) * 3600_000,
+        note: "Vite stub — Convex schedules.upsert is SoT",
+      },
+      201,
+    );
   }
 
   if (path === "/api/billing/mine" && req.method === "POST") {

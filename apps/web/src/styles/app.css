@@ -4,21 +4,46 @@
 
 @source "../**/*.{ts,tsx}";
 
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background:
-    radial-gradient(1200px 600px at 10% -10%, color-mix(in oklab, var(--color-brand-sky) 12%, transparent), transparent),
-    radial-gradient(900px 500px at 90% 0%, color-mix(in oklab, var(--color-brand-flamingo) 10%, transparent), transparent),
-    var(--color-mocha-base);
-  font-family: max, ui-sans-serif, system-ui, sans-serif;
+@layer base {
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background:
+      radial-gradient(1200px 600px at 10% -10%, color-mix(in oklab, var(--color-brand-sky) 12%, transparent), transparent),
+      radial-gradient(900px 500px at 90% 0%, color-mix(in oklab, var(--color-brand-flamingo) 10%, transparent), transparent),
+      var(--color-mocha-base);
+    font-family: max, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  a {
+    color: var(--color-brand-sky);
+    text-decoration: none;
+  }
 }
 
-* {
-  box-sizing: border-box;
+/* Accessible keyboard focus ring across both Mocha cockpit & light landing surfaces */
+:where(a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--color-brand-sky);
+  outline-offset: 2px;
 }
 
-a {
-  color: var(--color-brand-sky);
-  text-decoration: none;
+.mc-light-surface :where(a, button, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline-color: #0284c7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

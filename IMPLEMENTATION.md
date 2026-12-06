@@ -5,7 +5,7 @@ Goal: **every ADR and DSD fully satisfied** in code. Monorepo is pragmatic (ADR-
 ## Layout
 
 ```
-apps/web          — TanStack Router + Vite + Clerk + Convex + design system + /api
+apps/web          — TanStack Start + Vite + Clerk + Convex + design system + /api
 apps/desktop      — Electron + Effect lifecycle + safeStorage Agent Token + install IPC
 apps/agent        — Rust Local Agent (daemon, crawl, installers)
 apps/tui          — Rust Mocha ANSI cockpit
@@ -102,11 +102,12 @@ cargo run -p mc-tui
 | ADR-0006 mobile | Scaffold only — ClerkKit / Clerk Android + Convex live queries TBD |
 | ADR-0006 mobile live | Auth shells + mock; real ClerkKit / clerk-android SPM/Gradle link TBD |
 | ADR-0008 INP | LCP/CLS/FCP/TTFB via Playwright; Interaction to Next Paint not instrumented |
-| ADR-0034 HTTP CRM proxy | Vite dual-write contacts/companies/opps/conversations; Convex remains SoT |
+| ADR-0034 HTTP CRM proxy | `/api/health` live in prod; in-memory dual-write stubs fail closed outside dev (`501 use_convex`); Convex remains SoT |
 | ADR-0046 Trigger.dev cloud | Claim/complete HTTP + local worker live; `@trigger.dev/sdk` cloud deploy needs `TRIGGER_SECRET_KEY` |
 | DSD-0008 iCloud vector | Reconstructed SVG until iCloud import |
 | Clerk production instance | Dev keys on Vercel previews |
 | Stripe live keys | Checkout + webhook code live; needs Convex env + Stripe Dashboard prices |
+| Launch readiness | See [docs/launch-blockers.md](./docs/launch-blockers.md) for current top blockers, pricing reconciliation, and owner deploy checklist |
 | ADR-0017 multi-repo split | Deferred intentionally |
 
 ## Cost control

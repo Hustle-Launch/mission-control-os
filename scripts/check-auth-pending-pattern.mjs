@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
  * Static smoke: pending Clerk session tasks must not be treated as signed-out
- * on agency/portal/Convex surfaces (#51).
+ * on agency/portal/Convex/landing surfaces (#51).
+ * Also enforces zero raw `@clerk/*` `useAuth`/`Show`/`SignedIn`/`SignedOut`
+ * imports or JSX outside `apps/web/src/lib/clerk-auth.ts`.
  */
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 
 const root = process.cwd();
 const failures = [];
@@ -16,6 +18,26 @@ function read(rel) {
     return "";
   }
   return readFileSync(p, "utf8");
+}
+
+/** Strip JS/TS block and line comments so checks inspect live code only. */
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+}
+
+function walkTsFiles(dir, out = []) {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      walkTsFiles(full, out);
+    } else if (/\.(ts|tsx)$/.test(entry)) {
+      out.push(full);
+    }
+  }
+  return out;
 }
 
 const clerkAuth = read("apps/web/src/lib/clerk-auth.ts");
@@ -47,6 +69,13 @@ for (const needle of [
   }
 }
 
+const landing = read("apps/web/src/routes/index.tsx");
+for (const needle of ["useMcAuth", "choose-organization"]) {
+  if (!landing.includes(needle)) {
+    failures.push(`routes/index.tsx missing: ${needle}`);
+  }
+}
+
 const rootTsx = read("apps/web/src/routes/__root.tsx");
 if (!rootTsx.includes("useAuth={useAuthForConvex}")) {
   failures.push("__root.tsx must pass useAuthForConvex to ConvexProviderWithClerk");
@@ -54,14 +83,8 @@ if (!rootTsx.includes("useAuth={useAuthForConvex}")) {
 if (!rootTsx.includes('"choose-organization": "/select-agency"')) {
   failures.push("__root.tsx must map choose-organization → /select-agency");
 }
-const codeOnly = rootTsx
-  .split("\n")
-  .filter((line) => {
-    const s = line.trim();
-    return !s.startsWith("//") && !s.startsWith("*") && !s.startsWith("/*");
-  })
-  .join("\n");
-if (/publishableKey\s*[:=]\s*[\"']{2}/.test(codeOnly)) {
+const rootCodeOnly = stripComments(rootTsx);
+if (/publishableKey\s*[:=]\s*["']{2}/.test(rootCodeOnly)) {
   failures.push("__root.tsx must not override publishableKey with empty string");
 }
 
@@ -73,6 +96,43 @@ if (!start.includes("clerkMiddleware")) {
 const docs = read("docs/auth-start-clerk.md");
 if (!docs.includes("treatPendingAsSignedOut")) {
   failures.push("docs/auth-start-clerk.md missing treatPendingAsSignedOut guidance");
+}
+
+// Recursive ban on raw @clerk/* useAuth / Show / SignedIn / SignedOut across apps/web/src
+const srcRoot = join(root, "apps/web/src");
+if (existsSync(srcRoot)) {
+  const ALLOWED = new Set([
+    "apps/web/src/lib/clerk-auth.ts",
+    "apps/web/src/routeTree.gen.ts",
+  ]);
+  const BANNED_SPECIFIER = /\b(useAuth|Show|SignedIn|SignedOut)\b/;
+  const CLERK_IMPORT_RE =
+    /\bimport\s+(?:type\s+)?(\{[^}]*\}|\*\s+as\s+\w+|\w+(?:\s*,\s*\{[^}]*\})?)\s+from\s+["']@clerk\/[^"']+["']/g;
+  const BANNED_JSX_RE = /<(Show|SignedIn|SignedOut)\b/;
+
+  for (const fullPath of walkTsFiles(srcRoot)) {
+    const rel = relative(root, fullPath).replaceAll("\\", "/");
+    if (ALLOWED.has(rel)) continue;
+    const raw = readFileSync(fullPath, "utf8");
+    const code = stripComments(raw);
+
+    let match;
+    CLERK_IMPORT_RE.lastIndex = 0;
+    while ((match = CLERK_IMPORT_RE.exec(code)) !== null) {
+      const clause = match[1] ?? "";
+      if (BANNED_SPECIFIER.test(clause) || /\*\s+as\s+/.test(clause)) {
+        failures.push(
+          `${rel}: banned raw @clerk/* import (${clause.replace(/\s+/g, " ").trim()}) — use useMcAuth() from @/lib/clerk-auth`,
+        );
+      }
+    }
+
+    if (BANNED_JSX_RE.test(code)) {
+      failures.push(
+        `${rel}: banned raw Clerk JSX (<Show>/<SignedIn>/<SignedOut>) — use useMcAuth() instead`,
+      );
+    }
+  }
 }
 
 if (failures.length) {

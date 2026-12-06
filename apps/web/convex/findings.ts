@@ -1,7 +1,12 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import { getAgencyByClerkOrg, requireAgencyOrg } from "./lib/auth";
-import type { Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import {
+  getAgencyByClerkOrg,
+  hasPortalGrantForClient,
+  orgClaims,
+  requireAgencyOrg,
+} from "./lib/auth";
+import type { Doc, Id } from "./_generated/dataModel";
 
 const findingStatus = v.union(
   v.literal("open"),
@@ -13,11 +18,7 @@ const findingStatus = v.union(
 );
 
 async function assertRunInAgency(
-  ctx: {
-    db: {
-      get: (id: any) => Promise<any>;
-    };
-  },
+  ctx: QueryCtx | MutationCtx,
   crawlRunId: Id<"crawlRuns">,
   agencyId: Id<"agencies">,
 ) {
@@ -30,6 +31,25 @@ async function assertRunInAgency(
   const client = await ctx.db.get(location.clientId);
   if (!client || client.agencyId !== agencyId) return null;
   return { run, site, location, client };
+}
+
+async function syncOpenIssueForFinding(
+  ctx: MutationCtx,
+  siteId: Id<"sites">,
+  finding: Doc<"auditFindings">,
+  patch: { status?: string; shared?: boolean },
+) {
+  const fingerprint =
+    `${finding.type}|${finding.url}|${finding.message ?? ""}`.slice(0, 400);
+  const openIssue = await ctx.db
+    .query("openIssues")
+    .withIndex("by_site_fingerprint", (q) =>
+      q.eq("siteId", siteId).eq("fingerprint", fingerprint),
+    )
+    .first();
+  if (openIssue) {
+    await ctx.db.patch(openIssue._id, patch);
+  }
 }
 
 export const listOpenIssues = query({
@@ -68,7 +88,7 @@ const SEVERITY_WEIGHT: Record<string, number> = {
 };
 
 /**
- * Sitebulb-class issue clustering for a crawl run (ADR-0008).
+ * Issue clustering for a crawl run (ADR-0008).
  * Groups findings by type with count + max severity.
  */
 export const clusterForRun = query({
@@ -122,7 +142,7 @@ export const clusterForRun = query({
 });
 
 /**
- * Prioritised “fix next” list across open issues for a site (ADR-0008 Sitebulb insight).
+ * Prioritised “fix next” list across open issues for a site (ADR-0008).
  */
 export const fixNext = query({
   args: { siteId: v.id("sites"), limit: v.optional(v.number()) },
@@ -146,7 +166,6 @@ export const fixNext = query({
       (i) => i.status === "open" || i.status === "triaged" || i.status === "in_progress",
     );
 
-    // Prefer high-impact types (heuristic weights; matches agent severity catalog)
     const TYPE_WEIGHT: Record<string, number> = {
       broken_link: 40,
       noindex: 35,
@@ -206,6 +225,7 @@ export const setStatus = mutation({
     const scoped = await assertRunInAgency(ctx, finding.crawlRunId, agency._id);
     if (!scoped) throw new Error("finding not in agency");
     await ctx.db.patch(args.findingId, { status: args.status });
+    await syncOpenIssueForFinding(ctx, scoped.run.siteId, finding, { status: args.status });
     return { id: args.findingId, status: args.status };
   },
 });
@@ -226,6 +246,7 @@ export const bulkSetStatus = mutation({
       const scoped = await assertRunInAgency(ctx, finding.crawlRunId, agency._id);
       if (!scoped) continue;
       await ctx.db.patch(findingId, { status: args.status });
+      await syncOpenIssueForFinding(ctx, scoped.run.siteId, finding, { status: args.status });
       updated++;
     }
     return { updated, status: args.status };
@@ -248,6 +269,7 @@ export const bulkSetShared = mutation({
       const scoped = await assertRunInAgency(ctx, finding.crawlRunId, agency._id);
       if (!scoped) continue;
       await ctx.db.patch(id, { shared: args.shared });
+      await syncOpenIssueForFinding(ctx, scoped.run.siteId, finding, { shared: args.shared });
       updated += 1;
     }
     return { updated };
@@ -268,11 +290,12 @@ export const setShared = mutation({
     const scoped = await assertRunInAgency(ctx, finding.crawlRunId, agency._id);
     if (!scoped) throw new Error("finding not in agency");
     await ctx.db.patch(args.findingId, { shared: args.shared });
+    await syncOpenIssueForFinding(ctx, scoped.run.siteId, finding, { shared: args.shared });
     return { id: args.findingId, shared: args.shared };
   },
 });
 
-/** Promote finding → delivery Task (open question default: on for high severity). */
+/** Promote finding -> delivery Task. */
 export const createTaskFromFinding = mutation({
   args: {
     findingId: v.id("auditFindings"),
@@ -303,68 +326,57 @@ export const createTaskFromFinding = mutation({
 export const sharedForClient = query({
   args: { clientId: v.id("clients") },
   handler: async (ctx, args) => {
-    // Agency staff or portal grant — portal uses myGrants separately
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return [];
 
     const client = await ctx.db.get(args.clientId);
     if (!client) return [];
 
-    // Agency path
-    const rec = identity as Record<string, unknown>;
-    const orgId =
-      (rec.org_id as string | undefined) ?? (rec.orgId as string | undefined);
+    // Agency path (handles flat org_id, orgId, and nested JWT v2 o.id)
+    const rec = identity as { subject: string } & Record<string, unknown>;
+    const { orgId } = orgClaims(rec);
     if (orgId) {
       const agency = await getAgencyByClerkOrg(ctx, orgId);
-      if (!agency || client.agencyId !== agency._id) {
-        // fall through to portal grant check
-      } else {
+      if (agency && client.agencyId === agency._id) {
         return collectShared(ctx, args.clientId);
       }
     }
 
-    // Portal grant path
-    const email = (rec.email as string | undefined)?.toLowerCase();
-    const grants = await ctx.db
-      .query("portalGrants")
-      .withIndex("by_email", (q) => q.eq("email", email ?? ""))
-      .collect();
-    const ok =
-      grants.some((g) => g.clientId === args.clientId) ||
-      (
-        await ctx.db
-          .query("portalGrants")
-          .withIndex("by_clerkUser", (q) => q.eq("clerkUserId", identity.subject))
-          .collect()
-      ).some((g) => g.clientId === args.clientId);
+    // Unified portal grant path (rejects empty/unverified email & foreign bound grants)
+    const ok = await hasPortalGrantForClient(ctx, rec, args.clientId);
     if (!ok) return [];
     return collectShared(ctx, args.clientId);
   },
 });
 
-async function collectShared(
-  ctx: { db: any },
-  clientId: Id<"clients">,
-) {
+async function collectShared(ctx: QueryCtx, clientId: Id<"clients">) {
   const locations = await ctx.db
     .query("locations")
-    .withIndex("by_client", (q: any) => q.eq("clientId", clientId))
+    .withIndex("by_client", (q) => q.eq("clientId", clientId))
     .collect();
-  const findings: any[] = [];
+  const findings: Array<{
+    id: Id<"auditFindings">;
+    type: string;
+    severity: string;
+    url: string;
+    status: string;
+    message?: string;
+    crawlRunId: Id<"crawlRuns">;
+  }> = [];
   for (const loc of locations) {
     const sites = await ctx.db
       .query("sites")
-      .withIndex("by_location", (q: any) => q.eq("locationId", loc._id))
+      .withIndex("by_location", (q) => q.eq("locationId", loc._id))
       .collect();
     for (const site of sites) {
       const runs = await ctx.db
         .query("crawlRuns")
-        .withIndex("by_site", (q: any) => q.eq("siteId", site._id))
+        .withIndex("by_site", (q) => q.eq("siteId", site._id))
         .collect();
       for (const run of runs) {
         const rows = await ctx.db
           .query("auditFindings")
-          .withIndex("by_run", (q: any) => q.eq("crawlRunId", run._id))
+          .withIndex("by_run", (q) => q.eq("crawlRunId", run._id))
           .collect();
         for (const f of rows) {
           if (f.shared) {

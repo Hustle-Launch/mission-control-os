@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { UserButton } from "@clerk/tanstack-react-start";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { UserButton, useUser } from "@clerk/tanstack-react-start";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PortalGate } from "@/lib/auth-guards";
@@ -10,9 +10,11 @@ import { LogoLockup } from "@/components/mc/logo";
 import { Sparkline } from "@/components/mc/chart";
 import { createMcColumnHelper, DataTable } from "@/components/mc/data-table";
 import { downloadCsv } from "@/lib/export-csv";
+import { privatePageHead } from "@/lib/seo";
 import { useEffect, useMemo, useState } from "react";
 
 export const Route = createFileRoute("/portal")({
+  head: () => privatePageHead("Client Portal"),
   component: () => (
     <PortalGate>
       <ClientPortalHome />
@@ -21,36 +23,49 @@ export const Route = createFileRoute("/portal")({
 });
 
 function ClientPortalHome() {
-  const grants = useQuery(api.portal.myGrants);
+  const { isAuthenticated } = useConvexAuth();
+  const { user } = useUser();
+  const grants = useQuery(api.portal.myGrants, isAuthenticated ? {} : "skip");
   const claim = useMutation(api.portal.claimInvite);
+
   const [clientId, setClientId] = useState<string>("");
+  const [siteId, setSiteId] = useState<string>("");
+  const [checkingInvites, setCheckingInvites] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     void claim({}).catch(() => {});
-  }, [claim]);
+  }, [isAuthenticated, claim]);
 
   useEffect(() => {
-    if (!clientId && grants?.[0]?.clientId) {
-      setClientId(grants[0].clientId);
+    if (!grants) return;
+    if (!clientId || !grants.some((g) => g.clientId === clientId)) {
+      setClientId(grants[0]?.clientId ?? "");
+      setSiteId("");
     }
   }, [grants, clientId]);
 
   const shared = useQuery(
     api.findings.sharedForClient,
-    clientId ? { clientId: clientId as Id<"clients"> } : "skip",
+    isAuthenticated && clientId ? { clientId: clientId as Id<"clients"> } : "skip",
   );
   const portalContacts = useQuery(
     api.portalCrm.listContacts,
-    clientId ? { clientId: clientId as Id<"clients"> } : "skip",
+    isAuthenticated && clientId ? { clientId: clientId as Id<"clients"> } : "skip",
   );
   const sites = useQuery(
     api.hierarchy.listSitesForPortalClient,
-    clientId ? { clientId: clientId as Id<"clients"> } : "skip",
+    isAuthenticated && clientId ? { clientId: clientId as Id<"clients"> } : "skip",
   );
-  const firstSite = sites?.[0]?.id;
+
+  const effectiveSite =
+    (siteId && (sites ?? []).some((s) => s.id === siteId) ? siteId : sites?.[0]?.id) || "";
+
   const metrics = useQuery(
     api.crawl.metricsForPortalSite,
-    firstSite ? { siteId: firstSite as Id<"sites"> } : "skip",
+    isAuthenticated && effectiveSite ? { siteId: effectiveSite as Id<"sites"> } : "skip",
   );
 
   const history = useMemo(
@@ -65,6 +80,7 @@ function ClientPortalHome() {
         })),
     [metrics],
   );
+
   type SharedFindingRow = {
     id: string;
     type: string;
@@ -102,84 +118,191 @@ function ClientPortalHome() {
     [shared],
   );
 
+  async function recheckInvites() {
+    if (!isAuthenticated || checkingInvites) return;
+    setCheckingInvites(true);
+    setNote(null);
+    setError(null);
+    try {
+      const res = await claim({});
+      setNote(
+        res.claimed > 0
+          ? `Linked ${res.claimed} pending invite(s).`
+          : "No new invites found for this email yet.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check for invites.");
+    } finally {
+      setCheckingInvites(false);
+    }
+  }
+
   return (
     <div className="min-h-dvh flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-[var(--radius-sm)] focus:bg-[var(--color-mocha-crust)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-brand-sky)] focus:border focus:border-[var(--color-brand-sky)]"
+      >
+        Skip to content
+      </a>
+
       <header className="mc-glass sticky top-0 z-40 mx-4 mt-4 px-5 py-3 flex items-center justify-between rounded-[var(--radius-lg)]">
-        <LogoLockup sky />
+        <Link to="/" aria-label="Mission Control home">
+          <LogoLockup sky />
+        </Link>
         <div className="flex items-center gap-3">
           <span className="text-xs text-[var(--color-mocha-subtext0)]">Client Portal</span>
           <UserButton />
         </div>
       </header>
-      <main className="flex-1 px-4 py-8 max-w-[48rem] w-full mx-auto space-y-6">
-        <h1 className="text-2xl font-semibold">Your client workspaces</h1>
-        <p className="text-sm text-[var(--color-mocha-subtext0)]">
-          Outside Agency Clerk Org (ADR-0026). Graphs + Agency-shared findings (ADR-0028).
-        </p>
+
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 px-4 py-8 max-w-[48rem] w-full mx-auto space-y-6 focus:outline-none"
+      >
+        <div>
+          <h1 className="text-2xl font-semibold">Your client workspaces</h1>
+          <p className="text-sm text-[var(--color-mocha-subtext0)]">
+            View shared audit findings, site health trends, and contacts for the workspaces your
+            agency granted you access to.
+          </p>
+        </div>
+
+        {note ? (
+          <p role="status" aria-live="polite" className="text-sm text-[var(--color-brand-sky)]">
+            {note}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
+            {error}
+          </p>
+        ) : null}
+
         {grants === undefined ? (
-          <p className="text-sm text-[var(--color-mocha-subtext0)]">Loading grants…</p>
+          <p role="status" aria-live="polite" className="text-sm text-[var(--color-mocha-subtext0)]">
+            Loading portal access…
+          </p>
         ) : grants.length === 0 ? (
           <Card>
             <CardHeader>
               <CardTitle>No portal access yet</CardTitle>
               <CardDescription>
-                Ask your agency to invite this email. After invite, refresh this page.
+                Signed in as{" "}
+                <strong>{user?.primaryEmailAddress?.emailAddress ?? "your account"}</strong>. Ask
+                your agency to invite this email address, then check for invites below.
               </CardDescription>
             </CardHeader>
+            <CardContent className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={checkingInvites}
+                aria-busy={checkingInvites}
+                onClick={() => void recheckInvites()}
+              >
+                {checkingInvites ? "Checking…" : "Check for invites"}
+              </Button>
+            </CardContent>
           </Card>
         ) : (
           <>
-            <select
-              className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-            >
-              {grants.map((g) => (
-                <option key={g._id} value={g.clientId}>
-                  Client {String(g.clientId).slice(-6)} · {g.role}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap gap-4 items-end">
+              <div className="text-sm space-y-1">
+                <label htmlFor="portal-workspace-select" className="block">
+                  Client workspace
+                </label>
+                <select
+                  id="portal-workspace-select"
+                  className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
+                  value={clientId}
+                  onChange={(e) => {
+                    setClientId(e.target.value);
+                    setSiteId("");
+                  }}
+                >
+                  {grants.map((g) => {
+                    const label =
+                      (g as { clientName?: string }).clientName?.trim() ||
+                      `Client ${String(g.clientId).slice(-6)}`;
+                    return (
+                      <option key={g._id} value={g.clientId}>
+                        {label} · {g.role}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {(sites ?? []).length > 0 ? (
+                <div className="text-sm space-y-1">
+                  <label htmlFor="portal-site-select" className="block">
+                    Website
+                  </label>
+                  <select
+                    id="portal-site-select"
+                    className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-sm"
+                    value={effectiveSite}
+                    onChange={(e) => setSiteId(e.target.value)}
+                  >
+                    {(sites ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.origin} ({s.locationName})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
 
             <Card>
               <CardHeader>
-                <CardTitle>Audit graphs</CardTitle>
-                <CardDescription>Metrics snapshots for your sites</CardDescription>
+                <CardTitle>Audit trends</CardTitle>
+                <CardDescription>Health snapshots recorded for your selected website</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 {history.length === 0 ? (
                   <p className="text-sm text-[var(--color-mocha-subtext0)]">No metrics yet.</p>
                 ) : (
-                  <>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="mc-glass rounded-md p-3">
-                        <div className="text-[10px] text-[var(--color-mocha-subtext0)] mb-1">
-                          Broken links
-                        </div>
-                        <Sparkline values={history.map((h) => h.broken)} width={180} height={32} />
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="mc-glass rounded-md p-3">
+                      <div className="flex justify-between text-xs text-[var(--color-mocha-subtext0)] mb-1">
+                        <span>Broken links</span>
+                        <span className="font-mono text-[var(--color-mocha-text)]">
+                          {history[history.length - 1]?.broken ?? 0}
+                        </span>
                       </div>
-                      <div className="mc-glass rounded-md p-3">
-                        <div className="text-[10px] text-[var(--color-mocha-subtext0)] mb-1">
-                          Missing alt
-                        </div>
-                        <Sparkline
-                          values={history.map((h) => h.alt)}
-                          width={180}
-                          height={32}
-                          stroke="var(--color-brand-flamingo)"
-                          fill="color-mix(in oklab, var(--color-brand-flamingo) 18%, transparent)"
-                        />
-                      </div>
+                      <Sparkline
+                        values={history.map((h) => h.broken)}
+                        width={180}
+                        height={32}
+                        ariaLabel="Broken links trend"
+                      />
                     </div>
-                  </>
+                    <div className="mc-glass rounded-md p-3">
+                      <div className="flex justify-between text-xs text-[var(--color-mocha-subtext0)] mb-1">
+                        <span>Missing alt text</span>
+                        <span className="font-mono text-[var(--color-mocha-text)]">
+                          {history[history.length - 1]?.alt ?? 0}
+                        </span>
+                      </div>
+                      <Sparkline
+                        values={history.map((h) => h.alt)}
+                        width={180}
+                        height={32}
+                        stroke="var(--color-brand-flamingo)"
+                        ariaLabel="Missing alt text trend"
+                      />
+                    </div>
+                  </div>
                 )}
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
-                <CardTitle>Client CRM contacts</CardTitle>
-                <CardDescription>Workspace scoped to your grant</CardDescription>
+                <CardTitle>Client contacts</CardTitle>
+                <CardDescription>Contacts associated with this client workspace</CardDescription>
               </CardHeader>
               <CardContent className="space-y-1 text-sm">
                 {portalContacts === undefined ? (
@@ -191,7 +314,10 @@ function ClientPortalHome() {
                     <div key={c.id} className="mc-glass px-3 py-2 rounded-md">
                       {c.name}
                       {c.email ? (
-                        <span className="text-xs text-[var(--color-mocha-subtext0)]"> · {c.email}</span>
+                        <span className="text-xs text-[var(--color-mocha-subtext0)]">
+                          {" "}
+                          · {c.email}
+                        </span>
                       ) : null}
                     </div>
                   ))
@@ -203,12 +329,13 @@ function ClientPortalHome() {
               <CardHeader className="flex flex-row items-start justify-between gap-2">
                 <div>
                   <CardTitle>Shared findings</CardTitle>
-                  <CardDescription>Agency chose to share these with you</CardDescription>
+                  <CardDescription>Audit findings shared by your agency team</CardDescription>
                 </div>
                 <Button
+                  type="button"
                   variant="secondary"
                   disabled={(shared ?? []).length === 0}
-                  onClick={() =>
+                  onClick={() => {
                     downloadCsv(
                       "portal-shared-findings.csv",
                       (shared ?? []).map((f) => ({
@@ -217,10 +344,11 @@ function ClientPortalHome() {
                         status: f.status,
                         url: f.url,
                       })),
-                    )
-                  }
+                    );
+                    setNote("Exported shared findings CSV.");
+                  }}
                 >
-                  CSV
+                  Export CSV
                 </Button>
               </CardHeader>
               <CardContent>
@@ -228,17 +356,20 @@ function ClientPortalHome() {
                   columns={sharedColumns}
                   data={sharedRows}
                   filterColumn="type"
-                  filterPlaceholder="Filter by type…"
+                  filterPlaceholder="Filter findings by type…"
                   pageSize={8}
-                  emptyMessage="None shared yet."
+                  emptyMessage="No findings shared yet."
                 />
               </CardContent>
             </Card>
           </>
         )}
-        <Link to="/">
-          <Button variant="secondary">Back to landing</Button>
-        </Link>
+
+        <div>
+          <Button asChild variant="secondary">
+            <Link to="/">Back to home</Link>
+          </Button>
+        </div>
       </main>
     </div>
   );

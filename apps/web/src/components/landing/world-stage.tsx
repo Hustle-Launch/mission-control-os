@@ -11,10 +11,11 @@ import {
 import * as THREE from "three";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { STATIONS } from "./stations";
 
 gsap.registerPlugin(ScrollTrigger);
 
-/** Catppuccin Mocha — brand continuity with Mission Control DSDs */
+/** Catppuccin Mocha — brand continuity with Mission Control tokens */
 const C = {
   base: "#1e1e2e",
   mantle: "#181825",
@@ -29,51 +30,18 @@ const C = {
   peach: "#fab387",
 };
 
-export type Station = {
-  id: string;
-  eyebrow: string;
-  title: string;
-  body: string;
-  accent: string;
+const CANVAS_DPR: [number, number] = [1, 1.75];
+const CANVAS_GL = {
+  antialias: true,
+  alpha: false,
+  powerPreference: "high-performance" as const,
 };
-
-export const STATIONS: Station[] = [
-  {
-    id: "cockpit",
-    eyebrow: "Command",
-    title: "One glass cockpit for the whole agency.",
-    body: "Clients, pipeline, tasks, and live activity — sparse ops density, progressive disclosure, no widget walls.",
-    accent: C.sky,
-  },
-  {
-    id: "scanner",
-    eyebrow: "Local Agent",
-    title: "Crawl any site. On your metal. Zero per-page bills.",
-    body: "Rust daemon + optional Playwright render. Artifacts stay local; findings stream to Convex in real time.",
-    accent: C.sapphire,
-  },
-  {
-    id: "crm",
-    eyebrow: "Dual CRM",
-    title: "Agency book and Client book. Same primitive.",
-    body: "Conversations, opportunities, and automations — partitioned by workspace, not bolted-on half-CRM.",
-    accent: C.mauve,
-  },
-  {
-    id: "surfaces",
-    eyebrow: "Every surface",
-    title: "Web. Desktop. Terminal. Phone. Equal.",
-    body: "One protocol fabric. Electron + Effect for the agent. TUI for power users. Native scaffolds for mobile.",
-    accent: C.teal,
-  },
-  {
-    id: "portal",
-    eyebrow: "Client portal",
-    title: "Your brand. Their dashboard. Outside your org.",
-    body: "Client Users never join the Agency Clerk org. Graphs, shared findings, approvals — ACL-gated.",
-    accent: C.flamingo,
-  },
-];
+const CANVAS_CAMERA = {
+  position: [0, 1.2, 4.5] as [number, number, number],
+  fov: 42,
+  near: 0.1,
+  far: 60,
+};
 
 type ProgressRef = MutableRefObject<number>;
 
@@ -194,7 +162,6 @@ function StationMesh({
   return (
     <Float speed={1.2} rotationIntensity={0.15} floatIntensity={0.4}>
       <group ref={group} position={position}>
-        {/* Glass deck */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.35, 0]}>
           <circleGeometry args={[1.35, 48]} />
           <meshStandardMaterial
@@ -207,7 +174,6 @@ function StationMesh({
             emissiveIntensity={0.15 + active * 0.35}
           />
         </mesh>
-        {/* Core orb */}
         <mesh>
           <icosahedronGeometry args={[0.55, 1]} />
           <MeshDistortMaterial
@@ -220,7 +186,6 @@ function StationMesh({
             speed={2}
           />
         </mesh>
-        {/* Ring */}
         <mesh rotation={[Math.PI / 2.4, 0, 0]}>
           <torusGeometry args={[0.95, 0.035, 12, 64]} />
           <meshStandardMaterial
@@ -231,7 +196,6 @@ function StationMesh({
             roughness={0.15}
           />
         </mesh>
-        {/* Uplink bars */}
         {[0, 1, 2].map((i) => (
           <mesh key={i} position={[(i - 1) * 0.35, 0.85, 0]}>
             <boxGeometry args={[0.12, 0.35 + i * 0.12, 0.12]} />
@@ -267,8 +231,8 @@ function GridFloor() {
 function CameraRig({ progress }: { progress: ProgressRef }) {
   const { camera } = useThree();
   const smooth = useRef(0);
+  const lastFov = useRef(42);
 
-  // Path through stations along +Z with lateral sway
   useFrame(() => {
     smooth.current += (progress.current - smooth.current) * 0.07;
     const p = smooth.current;
@@ -284,13 +248,16 @@ function CameraRig({ progress }: { progress: ProgressRef }) {
     const x = Math.sin(p * Math.PI * 1.5) * 1.4;
     const y = 1.1 + Math.sin(p * Math.PI * 2) * 0.35;
 
-    // Dive: approach then pull slightly (architecture B feel, real-time)
     const dive = Math.sin(ease * Math.PI) * 0.55;
     camera.position.set(x, y - dive * 0.35, z + 4.2 - dive * 1.2);
     camera.lookAt(x * 0.2, 0.2, z);
     if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = 42 + dive * 6;
-      camera.updateProjectionMatrix();
+      const nextFov = 42 + dive * 6;
+      if (Math.abs(nextFov - lastFov.current) > 0.05) {
+        lastFov.current = nextFov;
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
     }
   });
 
@@ -331,14 +298,28 @@ function Scene({ progress }: { progress: ProgressRef }) {
 
 /**
  * Scroll-scrubbed R3F world — continuous flight through Mission Control stations.
- * Inspired by modern-design-playground Stage + GSAP pin/scrub (michaelhurley / invite).
+ * Pauses WebGL rendering whenever scrolled off-screen to preserve battery & GPU headroom.
  */
 export function WorldStage() {
   const progress = useRef(0);
   const pinRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const [inView, setInView] = useState(true);
   const reduced = usePrefersReducedMotion();
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        setInView(Boolean(entries[0]?.isIntersecting));
+      },
+      { rootMargin: "200px 0px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [reduced]);
 
   useEffect(() => {
     if (reduced) return;
@@ -370,28 +351,29 @@ export function WorldStage() {
 
   if (reduced) {
     return (
-      <section className="relative bg-[#11111b] px-6 py-24">
-        <div className="mx-auto max-w-[48rem] space-y-16">
+      <div className="relative bg-[#11111b] px-6 py-16">
+        <div className="mx-auto max-w-[48rem] space-y-12">
           {STATIONS.map((s) => (
-            <article key={s.id} className="space-y-3">
+            <article key={s.id} className="space-y-2.5">
               <p className="text-xs uppercase tracking-[0.2em] text-[#89dceb]">{s.eyebrow}</p>
               <h3 className="text-2xl font-semibold text-[#cdd6f4]">{s.title}</h3>
               <p className="text-[#a6adc8] leading-relaxed">{s.body}</p>
             </article>
           ))}
         </div>
-      </section>
+      </div>
     );
   }
 
   return (
-    <section ref={trackRef} className="relative" style={{ height: `${STATIONS.length * 100}vh` }}>
+    <div ref={trackRef} className="relative" style={{ height: `${STATIONS.length * 100}vh` }}>
       <div ref={pinRef} className="relative h-dvh w-full overflow-hidden bg-[#11111b]">
         <Canvas
           className="absolute inset-0"
-          dpr={[1, 1.75]}
-          gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
-          camera={{ position: [0, 1.2, 4.5], fov: 42, near: 0.1, far: 60 }}
+          frameloop={inView ? "always" : "never"}
+          dpr={CANVAS_DPR}
+          gl={CANVAS_GL}
+          camera={CANVAS_CAMERA}
         >
           <Suspense fallback={null}>
             <Scene progress={progress} />
@@ -425,9 +407,9 @@ export function WorldStage() {
                     >
                       {s.eyebrow}
                     </p>
-                    <h2 className="text-2xl font-semibold leading-tight tracking-tight text-white sm:text-3xl">
+                    <h3 className="text-2xl font-semibold leading-tight tracking-tight text-white sm:text-3xl">
                       {s.title}
-                    </h2>
+                    </h3>
                     <p className="mt-3 text-sm leading-relaxed text-[#a6adc8] sm:text-base">
                       {s.body}
                     </p>
@@ -464,6 +446,7 @@ export function WorldStage() {
               </span>
               <span
                 className="block h-2 w-2 rounded-full transition-all"
+                aria-hidden="true"
                 style={{
                   background: i === active ? s.accent : "#45475a",
                   boxShadow: i === active ? `0 0 12px ${s.accent}` : "none",
@@ -478,6 +461,6 @@ export function WorldStage() {
           Scroll to fly
         </p>
       </div>
-    </section>
+    </div>
   );
 }

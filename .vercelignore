@@ -1,0 +1,17 @@
+# Exclude Rust build outputs, native apps, and local build caches from Vercel uploads.
+# Keep apps/desktop/package.json intact so Bun workspace resolution matches bun.lock.
+target
+apps/web/.output
+apps/web/.vercel
+apps/web/.tanstack
+apps/web/.nitro
+apps/agent
+apps/desktop/dist-app
+apps/ios
+apps/android
+apps/tui
+.convex
+.env
+.env.*
+!.env.example
+*.log
