@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: production-deploy
   cancel-in-progress: false
@@ -16,6 +19,8 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -24,32 +29,63 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      - name: Auth pending-pattern smoke (#50 / #51)
+        run: bun run check:auth-pending
+
+      - name: Run Unit Tests
+        run: bun run test
+
+      - name: Run Workspace Typecheck
+        run: bun run typecheck
+
       - name: Pull Vercel Environment Variables
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
-          npx vercel@58.9.1 pull --yes --environment=production --token=$VERCEL_TOKEN
-
-      - name: Run Workspace Typecheck
-        run: bun run typecheck
+          npx vercel@58.9.1 pull --yes --environment=production --token="$VERCEL_TOKEN"
 
       - name: Build Web (TanStack Start / Nitro vercel BOA)
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
-          set -a
-          if [ -f ".vercel/.env.production.local" ]; then
-            source ".vercel/.env.production.local"
-          fi
-          set +a
-          export VERCEL=1
-          export VERCEL_ENV=production
-          export NITRO_PRESET=vercel
-          bun run build
+          set -euo pipefail
+          trap 'rm -f .vercel/.env.production.local' EXIT
+          test -f ".vercel/.env.production.local"
+          rm -rf apps/web/.vercel/output .vercel/output
+          node -e '
+            const fs = require("node:fs");
+            const { spawnSync } = require("node:child_process");
+            const envPath = ".vercel/.env.production.local";
+            const raw = fs.readFileSync(envPath, "utf8");
+            fs.unlinkSync(envPath);
+            const viteEnv = {};
+            for (const line of raw.split(/\r?\n/)) {
+              const trimmed = line.trim();
+              if (!trimmed || trimmed.startsWith("#")) continue;
+              const eq = trimmed.indexOf("=");
+              if (eq <= 0) continue;
+              const key = trimmed.slice(0, eq).trim();
+              if (!key.startsWith("VITE_")) continue;
+              let val = trimmed.slice(eq + 1).trim();
+              const first = val.charCodeAt(0);
+              const last = val.charCodeAt(val.length - 1);
+              if (val.length >= 2 && ((first === 34 && last === 34) || (first === 39 && last === 39))) {
+                val = val.slice(1, -1);
+              }
+              viteEnv[key] = val;
+            }
+            const res = spawnSync("bun", ["run", "build"], {
+              stdio: "inherit",
+              env: {
+                ...process.env,
+                ...viteEnv,
+                VERCEL: "1",
+                VERCEL_ENV: "production",
+                NITRO_PRESET: "vercel",
+              },
+            });
+            process.exit(res.status ?? 1);
+          '
 
       - name: Promote BOA to monorepo root
         run: node scripts/vercel-promote-boa.mjs
@@ -57,7 +93,7 @@ jobs:
       - name: Assert Build Output API present
         run: |
           test -d .vercel/output
-          test -f .vercel/output/config.json -o -f .vercel/output/nitro.json
+          test -f .vercel/output/config.json
           ls -la .vercel/output
 
       - name: Deploy Prebuilt to Vercel Production
@@ -67,4 +103,8 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           # Nitro already emitted BOA; do not re-run `vercel build` (would re-hit monorepo dist traps).
-          npx vercel@58.9.1 deploy --prebuilt --prod --token=$VERCEL_TOKEN
+          npx vercel@58.9.1 deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+      - name: Clean pulled production env file
+        if: always()
+        run: rm -f .vercel/.env.production.local

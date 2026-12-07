@@ -6,16 +6,21 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   typecheck-and-auth-smoke:
-    name: Typecheck + auth pending smoke
+    name: Checks (auth-pending, tests, typecheck)
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -26,6 +31,9 @@ jobs:
 
       - name: Auth pending-pattern smoke (#50 / #51)
         run: bun run check:auth-pending
+
+      - name: Unit Tests
+        run: bun run test
 
       - name: Workspace Typecheck
         run: bun run typecheck
