@@ -10,6 +10,7 @@ apps/desktop/dist-app
 apps/ios
 apps/android
 apps/tui
+drafts
 .convex
 .env
 .env.*

@@ -4,20 +4,14 @@ Direct subscription Checkout and Customer Billing Portal for Agency orgs.
 
 ## Plans & Pricing Reconciliation Notice
 
-> **Action required before live billing:** Three conflicting price schedules exist across code, docs, and the 2026-09-23 live deployment. Do not assume which is canonical until confirmed in Stripe Dashboard (`STRIPE_PRICE_*`) and aligned across surfaces:
+> **Action required before live billing:** Three conflicting Starter / Agency Pro / Enterprise price schedules exist across backend code, prior landing copy, and the 2026-09-23 production deployment. See **[drafts/pricing-decision.md](../drafts/pricing-decision.md)** for the complete comparison, Stripe Price immutability / grandfathering rules, and file-by-file change manifest once one canonical schedule is selected.
 >
-> | Source | Starter (3 seats) | Agency Pro (15 seats) | Enterprise (100 seats) |
-> |---|---|---|---|
-> | `apps/web/convex/billing.ts` (`PLANS`), `apps/web/src/server/api.ts`, `docs/billing-stripe.md` | $99/mo | $299/mo | $699/mo |
-> | Prior `origin/main` landing page (`apps/web/src/routes/index.tsx`) | $49/mo | $149/mo | Talk to us |
-> | Live Vercel deployment (`dpl_CeTqCBf25LpnyiwDoZME4EBTGK9r`, 2026-09-23) | $49/mo | $149/mo | $499/mo |
->
-> Public pages (`/`, `/terms`, `/privacy`, `/refunds`) omit dollar figures until canonical pricing is signed off. Inside authenticated Billing Settings (`/app/settings`), plan labels and seat limits read dynamically from `billing.getMine` without showing unverified dollar figures, and Stripe Checkout always displays the authoritative billed price from `STRIPE_PRICE_*`.
+> Until canonical pricing is signed off, public pages (`/`, `/terms`, `/privacy`, `/refunds`) omit dollar figures. Inside authenticated Billing Settings (`/app/settings`), plan labels and seat limits read dynamically from `billing.getMine` without displaying unverified dollar figures, and Stripe Checkout always displays the authoritative billed price from `STRIPE_PRICE_*`.
 
-### Catalog (`apps/web/convex/billing.ts`)
+### Current Backend Catalog Reference (`apps/web/convex/billing.ts`)
 
-| Plan | Catalog Reference | Seats | Env price id |
-|------|-------------------|-------|--------------|
+| Plan | Catalog Reference (pending sign-off) | Seats | Env price id |
+|------|--------------------------------------|-------|--------------|
 | Starter | $99/mo | 3 | `STRIPE_PRICE_STARTER` |
 | Agency Pro | $299/mo | 15 | `STRIPE_PRICE_PRO` |
 | Enterprise | $699/mo | 100 | `STRIPE_PRICE_ENTERPRISE` |
@@ -30,15 +24,17 @@ bunx convex env set STRIPE_WEBHOOK_SECRET whsec_...
 bunx convex env set STRIPE_PRICE_STARTER price_...
 bunx convex env set STRIPE_PRICE_PRO price_...
 bunx convex env set STRIPE_PRICE_ENTERPRISE price_...
+bunx convex env set STRIPE_PORTAL_CONFIGURATION_ID bpc_... # optional: pin Customer Portal config
 bunx convex env set MC_APP_URL https://mc.hustlelaunch.com
 ```
 
 - When `STRIPE_SECRET_KEY` is a live key (`sk_live_` / `rk_live_`), `MC_APP_URL` **must** be set to a non-localhost `https://` origin — Checkout and Billing Portal fail closed otherwise.
 - Optional `MC_ALLOWED_ORIGINS` (comma-separated origins) allows additional origins (e.g., Vercel preview/alias hosts) alongside `MC_APP_URL`.
+- Confirm the active Stripe Customer Billing Portal configuration (`STRIPE_PORTAL_CONFIGURATION_ID` or default portal config) enables `features.subscription_update` (`default_allowed_updates` including `"price"`, `products` aligned with `STRIPE_PRICE_*`), `features.payment_method_update.enabled = true`, and `features.subscription_cancel.enabled = true` (`mode: "at_period_end"`) to match `/refunds`. Forward `configuration: process.env.STRIPE_PORTAL_CONFIGURATION_ID` in `createPortalSession` when pinned.
 
 ## Webhook
 
-Endpoint: `https://<deployment>.convex.site/stripe/webhook`
+Endpoint: `https://<prod-convex-deployment>.convex.site/stripe/webhook`
 
 Events:
 
@@ -53,8 +49,7 @@ Signature verified with `STRIPE_WEBHOOK_SECRET` (HMAC SHA-256, multi-`v1` rotati
 
 ## App paths & verification
 
-- Settings → **Checkout** → `billing.createCheckoutSession` action (Admin-only; blocks duplicate Checkout when an active/trialing/past_due live Stripe subscription exists and directs to Billing Portal)
-- Settings → **Billing portal** → `billing.createPortalSession` (Admin-only)
-- Settings → **Cancel** → `billing.cancelViaStripe` (Admin-only, inline confirmation required)
-- Settings → **Mock (dev)** → hidden in UI and rejected server-side whenever `STRIPE_SECRET_KEY` is configured
-- Test-mode / offline verification: run `bun run test` (`apps/web/tests/stripeWebhook.test.ts`) — exercises signature verification, 2025+ event normalization, portal plan changes, out-of-order rejection, and live-URL guards with zero live Stripe API calls.
+- Settings → **Checkout** → `billing.createCheckoutSession` action (Admin-only; `/app/settings` UI blocks duplicate Checkout across `active | trialing | past_due | unpaid | paused | incomplete` via Billing Portal or billing support, and `createCheckoutSession` enforces server-side Portal redirection for `active | trialing | past_due` live Stripe subscriptions)
+- Settings → **Open Billing Portal** / **Cancel in Billing Portal** → `billing.createPortalSession` (Admin-only; period-end cancellation aligned with `/refunds`, collapsing to **Manage or resume in Billing Portal** when `cancelAtPeriodEnd` is active)
+- Settings → **Mock (dev)** / **Cancel mock subscription** → `billing.mockActivate` / `billing.cancelMine` (hidden in UI and gated strictly to local dev when `stripeConfigured === false` with no live Stripe subscription or Stripe customer)
+- Test-mode / offline verification: run `bun run test` (`apps/web/tests/stripeWebhook.test.ts` and `apps/web/tests/billingUi.test.ts`) — exercises signature verification, 2025+ event normalization, portal plan changes, out-of-order rejection, live-URL guards, and billing UI cancellation/skew states with zero live Stripe API calls.
