@@ -6,8 +6,9 @@ import {
   Scripts,
   createRootRoute,
 } from "@tanstack/react-router";
-import { ClerkProvider } from "@clerk/tanstack-react-start";
-import { useAuthForConvex } from "@/lib/clerk-auth";
+import { ClerkProvider, useSession } from "@clerk/tanstack-react-start";
+import { useAuthForConvex, useMcAuth } from "@/lib/clerk-auth";
+import { reconcilePlanIntentSession } from "@/lib/plan-intent";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { CommandPaletteHost } from "@/components/layout/command-palette";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
@@ -82,6 +83,25 @@ function RootComponent() {
   );
 }
 
+function PlanIntentSessionSync() {
+  const { isLoaded, isSignedIn, userId, orgId } = useMcAuth();
+  const { session, isLoaded: sessionLoaded } = useSession();
+
+  React.useEffect(() => {
+    if (!isLoaded || !sessionLoaded) return;
+    const pendingOrgTask = session?.currentTask?.key === "choose-organization";
+    reconcilePlanIntentSession({
+      isLoaded: true,
+      isSignedIn: Boolean(isSignedIn),
+      pendingOrgTask,
+      userId,
+      orgId,
+    });
+  }, [isLoaded, sessionLoaded, isSignedIn, userId, orgId, session?.currentTask?.key]);
+
+  return null;
+}
+
 function AppProviders({ children }: { children: React.ReactNode }) {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as
     | string
@@ -107,6 +127,7 @@ function AppProviders({ children }: { children: React.ReactNode }) {
 
   return (
     <ClerkProvider {...clerkProps}>
+      <PlanIntentSessionSync />
       <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         {children}
       </ConvexProviderWithClerk>

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import {
   action,
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -14,37 +15,61 @@ import {
   requireAgencyOrg,
 } from "./lib/auth";
 import {
+  DEFAULT_FREE_SEATS,
+  PLANS,
+  resolvePlanSeats,
+  type PlanId,
+} from "./lib/plans";
+import {
   getAllowedOrigins,
   getAppUrl,
   validateSameOriginUrl,
 } from "./lib/security";
 import {
+  buildClerkOrgSeatLimitRequest,
+  buildStripePortalSessionBody,
   classifyStripeMode,
   computeSubscriptionTransition,
   hasActiveRealStripeSubscription,
   isLiveAppUrlSafe,
   readStripePriceMapFromEnv,
   resolvePlanFromPriceId,
+  validateClerkSecretForIssuer,
   type ExistingSubscriptionLike,
 } from "./lib/stripeWebhook";
 import type { Id } from "./_generated/dataModel";
 
 /**
  * Direct Stripe subscription billing (ADR-0001 / ADR-0031).
- * Checkout + Customer Portal via Stripe REST; webhook -> applyStripeEvent.
+ * Checkout + Customer Portal via Stripe REST; webhook -> applyStripeEvent -> Clerk org seat sync.
  * Authoritative billed prices come from Stripe Price IDs (STRIPE_PRICE_*).
- * See docs/billing-stripe.md and docs/launch-blockers.md for price-table notes.
+ * Canonical catalog is imported from convex/lib/plans.ts ($99 / $299 / $699).
  */
 
-export const PLANS = {
-  starter: { label: "Starter", priceMonthly: 99, seats: 3 },
-  pro: { label: "Agency Pro", priceMonthly: 299, seats: 15 },
-  enterprise: { label: "Enterprise", priceMonthly: 699, seats: 100 },
-} as const;
-
-export type PlanId = keyof typeof PLANS;
+export { PLANS, type PlanId };
 
 const STRIPE_TIMEOUT_MS = 15_000;
+const CLERK_TIMEOUT_MS = 15_000;
+const SEAT_SYNC_RETRY_DELAYS_MS = [5_000, 20_000, 60_000, 180_000] as const;
+
+function computeAuthoritativeSeats(
+  sub: { plan?: string | null; status?: string | null; stripeSubscriptionId?: string | null } | null,
+  liveMode: boolean,
+): number {
+  if (!sub) return DEFAULT_FREE_SEATS;
+  if (liveMode && sub.stripeSubscriptionId?.startsWith("sub_mock_")) {
+    return DEFAULT_FREE_SEATS;
+  }
+  return resolvePlanSeats(sub.plan, sub.status);
+}
+
+function isLiveClerkEnv(): boolean {
+  const check = validateClerkSecretForIssuer({
+    clerkSecretKey: process.env.CLERK_SECRET_KEY,
+    issuerDomain: process.env.CLERK_JWT_ISSUER_DOMAIN,
+  });
+  return check.ok && check.mode === "live";
+}
 
 /** Map plan -> Stripe Price id from Convex env (STRIPE_PRICE_STARTER, ...). */
 export function priceIdForPlan(plan: PlanId): string | null {
@@ -90,6 +115,8 @@ export const getMine = query({
         plan: null as PlanId | null,
         status: "none" as const,
         catalog: PLANS,
+        seatLimit: DEFAULT_FREE_SEATS,
+        clerkSyncedSeats: null as number | null,
         currentPeriodEnd: null as number | null,
         stripeCustomerId: null as string | null,
         stripeSubscriptionId: null as string | null,
@@ -100,10 +127,13 @@ export const getMine = query({
         stripeMode,
       };
     }
+    const seatLimit = computeAuthoritativeSeats(sub, stripeMode === "live");
     return {
       plan: sub.plan as PlanId,
       status: sub.status,
       catalog: PLANS,
+      seatLimit,
+      clerkSyncedSeats: sub.clerkSyncedSeats ?? null,
       currentPeriodEnd: sub.currentPeriodEnd,
       stripeCustomerId: sub.stripeCustomerId,
       stripeSubscriptionId: sub.stripeSubscriptionId,
@@ -188,7 +218,7 @@ export const createCheckoutSession = action({
       successUrl = checked.url;
     }
 
-    let cancelUrl = `${appUrl}/app/settings?billing=cancel`;
+    let cancelUrl = `${appUrl}/app/settings?billing=cancel&plan=${args.plan}`;
     if (args.cancelUrl) {
       const checked = validateSameOriginUrl(args.cancelUrl, allowedOrigins);
       if (!checked.ok) {
@@ -343,9 +373,14 @@ export const createPortalSession = action({
       return { ok: false as const, error: "No Stripe customer found — start a checkout first." };
     }
 
-    const body = new URLSearchParams();
-    body.set("customer", existing.stripeCustomerId);
-    body.set("return_url", returnUrl);
+    const portalBody = buildStripePortalSessionBody({
+      customerId: existing.stripeCustomerId,
+      returnUrl,
+      mode,
+    });
+    if (!portalBody.ok) {
+      return { ok: false as const, error: portalBody.error };
+    }
 
     let res: Response;
     try {
@@ -355,7 +390,7 @@ export const createPortalSession = action({
           Authorization: `Bearer ${secret}`,
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body,
+        body: portalBody.body,
       });
     } catch {
       return {
@@ -526,6 +561,15 @@ export const applyStripeEvent = internalMutation({
       });
     }
 
+    const targetSeats = resolvePlanSeats(transition.effectivePlan, transition.effectiveStatus);
+    const shouldSyncSeats = !targetSub || targetSub.clerkSyncedSeats !== targetSeats;
+    if (shouldSyncSeats) {
+      await ctx.scheduler.runAfter(0, internal.billing.syncClerkOrgSeatLimitInternal, {
+        agencyId: resolvedAgencyId,
+        attempt: 0,
+      });
+    }
+
     await ctx.db.insert("activityEvents", {
       agencyId: resolvedAgencyId,
       kind: `billing.${args.type}`,
@@ -543,6 +587,258 @@ export const applyStripeEvent = internalMutation({
     }
 
     return { ok: true as const };
+  },
+});
+
+export const getSeatSyncContextInternal = internalQuery({
+  args: { agencyId: v.id("agencies") },
+  handler: async (ctx, args) => {
+    const agency = await ctx.db.get(args.agencyId);
+    if (!agency) return null;
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_agency", (q) => q.eq("agencyId", args.agencyId))
+      .unique();
+    return {
+      agencyId: agency._id,
+      clerkOrgId: agency.clerkOrgId,
+      sub: sub
+        ? {
+            _id: sub._id,
+            plan: sub.plan,
+            status: sub.status,
+            stripeSubscriptionId: sub.stripeSubscriptionId,
+            clerkSyncedSeats: sub.clerkSyncedSeats ?? null,
+          }
+        : null,
+    };
+  },
+});
+
+export const logSeatSyncEventInternal = internalMutation({
+  args: {
+    agencyId: v.id("agencies"),
+    kind: v.string(),
+    message: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("activityEvents", {
+      agencyId: args.agencyId,
+      kind: args.kind,
+      message: args.message,
+      entityType: "subscriptions",
+      createdAt: Date.now(),
+    });
+  },
+});
+
+/**
+ * Record synced Clerk seat cap only if authoritative DB seats still match what we patched.
+ * If a concurrent webhook changed the plan/status mid-flight, clear clerkSyncedSeats and
+ * re-schedule sync so Clerk converges to the latest authoritative seat cap.
+ */
+export const recordClerkSyncedSeatsInternal = internalMutation({
+  args: {
+    agencyId: v.id("agencies"),
+    syncedSeats: v.number(),
+    liveClerkMode: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_agency", (q) => q.eq("agencyId", args.agencyId))
+      .unique();
+    if (!sub) {
+      return { ok: true as const, converged: true as const };
+    }
+    if (sub.stripeSubscriptionId.startsWith("sub_mock_")) {
+      return { ok: true as const, converged: true as const };
+    }
+    const expectedSeats = computeAuthoritativeSeats(sub, args.liveClerkMode);
+    if (expectedSeats === args.syncedSeats) {
+      await ctx.db.patch(sub._id, { clerkSyncedSeats: args.syncedSeats });
+      return { ok: true as const, converged: true as const };
+    }
+    await ctx.db.patch(sub._id, { clerkSyncedSeats: undefined });
+    await ctx.scheduler.runAfter(0, internal.billing.syncClerkOrgSeatLimitInternal, {
+      agencyId: args.agencyId,
+      attempt: 0,
+    });
+    return { ok: true as const, converged: false as const, expectedSeats };
+  },
+});
+
+export const clearClerkSyncedSeatsInternal = internalMutation({
+  args: { agencyId: v.id("agencies") },
+  handler: async (ctx, args) => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_agency", (q) => q.eq("agencyId", args.agencyId))
+      .unique();
+    if (!sub || sub.stripeSubscriptionId.startsWith("sub_mock_")) return;
+    if (sub.clerkSyncedSeats !== undefined) {
+      await ctx.db.patch(sub._id, { clerkSyncedSeats: undefined });
+    }
+  },
+});
+
+export type SeatSyncResult =
+  | { ok: true; skipped?: boolean; targetSeats: number }
+  | { ok: false; skipped?: boolean; status?: number; retryScheduled?: boolean; error: string };
+
+/**
+ * Authoritative Clerk Organization `max_allowed_memberships` sync action.
+ * Always re-reads current subscription state from Convex right before patching Clerk
+ * so out-of-order scheduled jobs never overwrite a newer plan or cancellation.
+ */
+export const syncClerkOrgSeatLimitInternal = internalAction({
+  args: {
+    agencyId: v.id("agencies"),
+    attempt: v.optional(v.number()),
+    force: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args): Promise<SeatSyncResult> => {
+    const attempt = args.attempt ?? 0;
+    const context = await ctx.runQuery(internal.billing.getSeatSyncContextInternal, {
+      agencyId: args.agencyId,
+    });
+    if (!context || !context.clerkOrgId) {
+      return { ok: false, skipped: true, error: "Agency or Clerk organization not found" };
+    }
+    if (context.sub?.stripeSubscriptionId.startsWith("sub_mock_")) {
+      return { ok: true, skipped: true, targetSeats: DEFAULT_FREE_SEATS };
+    }
+
+    const liveClerk = isLiveClerkEnv();
+    const targetSeats = computeAuthoritativeSeats(context.sub, liveClerk);
+    if (!args.force && context.sub && context.sub.clerkSyncedSeats === targetSeats) {
+      return { ok: true, skipped: true, targetSeats };
+    }
+
+    const req = buildClerkOrgSeatLimitRequest({
+      clerkOrgId: context.clerkOrgId,
+      maxAllowedMemberships: targetSeats,
+      secretKey: process.env.CLERK_SECRET_KEY,
+      issuerDomain: process.env.CLERK_JWT_ISSUER_DOMAIN,
+    });
+    if (!req.ok) {
+      if (!req.skipped) {
+        await ctx.runMutation(internal.billing.logSeatSyncEventInternal, {
+          agencyId: args.agencyId,
+          kind: "billing.seat_sync_failed",
+          message: `Seat limit sync skipped (${req.error})`,
+        });
+      }
+      return { ok: false, skipped: req.skipped, error: req.error };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CLERK_TIMEOUT_MS);
+    let res: Response | null = null;
+    try {
+      res = await fetch(req.url, {
+        method: "PATCH",
+        headers: req.headers,
+        body: req.body,
+        signal: controller.signal,
+      });
+    } catch {
+      res = null;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (res && res.ok) {
+      await ctx.runMutation(internal.billing.recordClerkSyncedSeatsInternal, {
+        agencyId: args.agencyId,
+        syncedSeats: targetSeats,
+        liveClerkMode: liveClerk,
+      });
+      return { ok: true, targetSeats };
+    }
+
+    if (res && res.status === 422) {
+      await ctx.runMutation(internal.billing.logSeatSyncEventInternal, {
+        agencyId: args.agencyId,
+        kind: "billing.seat_sync_blocked_422",
+        message: `Could not lower Clerk team seat cap to ${targetSeats} because active members + pending invites exceed ${targetSeats}. Remove excess members/invites and resync seats.`,
+      });
+      return {
+        ok: false,
+        status: 422,
+        error: `Clerk rejected lowering seat cap to ${targetSeats} (active members + pending invites exceed limit).`,
+      };
+    }
+
+    const isAmbiguousOutcome = !res || res.status >= 500;
+    if (isAmbiguousOutcome) {
+      // Clear cached clerkSyncedSeats so an A->B->A transition after an ambiguous timeout/5xx
+      // never short-circuits and strands Clerk at the intermediate cap.
+      await ctx.runMutation(internal.billing.clearClerkSyncedSeatsInternal, {
+        agencyId: args.agencyId,
+      });
+    }
+
+    const isTransient = !res || res.status === 429 || res.status >= 500;
+    const statusLabel = res ? `HTTP ${res.status}` : "network timeout";
+    if (isTransient && attempt < SEAT_SYNC_RETRY_DELAYS_MS.length) {
+      const delayMs = SEAT_SYNC_RETRY_DELAYS_MS[attempt]!;
+      await ctx.scheduler.runAfter(delayMs, internal.billing.syncClerkOrgSeatLimitInternal, {
+        agencyId: args.agencyId,
+        attempt: attempt + 1,
+      });
+      await ctx.runMutation(internal.billing.logSeatSyncEventInternal, {
+        agencyId: args.agencyId,
+        kind: "billing.seat_sync_retry",
+        message: `Seat limit sync (${targetSeats} seats) deferred after ${statusLabel}; retry #${attempt + 1} scheduled.`,
+      });
+      return {
+        ok: false,
+        status: res?.status,
+        retryScheduled: true,
+        error: `Clerk seat sync transient failure (${statusLabel}); retry scheduled.`,
+      };
+    }
+
+    await ctx.runMutation(internal.billing.logSeatSyncEventInternal, {
+      agencyId: args.agencyId,
+      kind: "billing.seat_sync_failed",
+      message: `Seat limit sync (${targetSeats} seats) failed (${statusLabel}).`,
+    });
+    return {
+      ok: false,
+      status: res?.status,
+      error: `Clerk seat sync failed (${statusLabel}).`,
+    };
+  },
+});
+
+/** Admin-only manual seat-limit reconciliation (e.g., after resolving a 422 or out-of-band Clerk drift). */
+export const resyncSeats = action({
+  args: {},
+  handler: async (ctx): Promise<SeatSyncResult> => {
+    const { clerkOrgId } = await requireActionAgencyAdmin(ctx);
+    const agency: { _id: Id<"agencies">; name: string; clerkOrgId: string } | null =
+      await ctx.runQuery(internal.billing.getAgencyByClerkOrgInternal, {
+        clerkOrgId,
+      });
+    if (!agency) {
+      return { ok: false, error: "Agency not found" };
+    }
+    const context = await ctx.runQuery(internal.billing.getSeatSyncContextInternal, {
+      agencyId: agency._id,
+    });
+    if (!context) {
+      return { ok: false, error: "Agency not found" };
+    }
+    if (context.sub?.stripeSubscriptionId.startsWith("sub_mock_")) {
+      return { ok: false, skipped: true, error: "Seat sync is disabled for local mock subscriptions." };
+    }
+    return ctx.runAction(internal.billing.syncClerkOrgSeatLimitInternal, {
+      agencyId: agency._id,
+      attempt: 0,
+      force: true,
+    });
   },
 });
 
@@ -636,58 +932,21 @@ export const markCanceledInternal = internalMutation({
   },
 });
 
-/** Cancel at Stripe then patch local row (idempotent if already canceled). */
+/**
+ * Retired immediate-delete cancellation path: live subscriptions cancel at period end
+ * via Stripe Billing Portal (aligned with /refunds). Symbol preserved for deployment skew safety.
+ */
 export const cancelViaStripe = action({
   args: {},
   handler: async (
     ctx,
   ): Promise<{ ok: true } | { ok: false; error: string }> => {
-    const { clerkOrgId: orgId } = await requireActionAgencyAdmin(ctx);
-
-    const secret = stripeSecret();
-    if (!secret) {
-      return { ok: false, error: "Stripe billing is not configured on this environment." };
-    }
-    const agency: { _id: Id<"agencies">; name: string; clerkOrgId: string } | null =
-      await ctx.runQuery(internal.billing.getAgencyByClerkOrgInternal, {
-        clerkOrgId: orgId,
-      });
-    if (!agency) throw new Error("Agency not found");
-    const existing = await ctx.runQuery(internal.billing.getSubByAgencyInternal, {
-      agencyId: agency._id,
-    });
-    if (!existing?.stripeSubscriptionId || existing.stripeSubscriptionId.startsWith("sub_mock_")) {
-      return { ok: false, error: "No live Stripe subscription" };
-    }
-    if (existing.status === "canceled") {
-      return { ok: true };
-    }
-
-    let res: Response;
-    try {
-      res = await fetchStripe(
-        `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(existing.stripeSubscriptionId)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${secret}` },
-        },
-      );
-    } catch {
-      return { ok: false, error: "Stripe cancel request timed out or failed. Please try again." };
-    }
-
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      return {
-        ok: false,
-        error: err.error?.message ?? `Stripe cancel HTTP ${res.status}`,
-      };
-    }
-    await ctx.runMutation(internal.billing.markCanceledInternal, {
-      agencyId: agency._id,
-      stripeSubscriptionId: existing.stripeSubscriptionId,
-    });
-    return { ok: true };
+    await requireActionAgencyAdmin(ctx);
+    return {
+      ok: false,
+      error:
+        "Manage or cancel your subscription in the Stripe Billing Portal so access continues through your current billing period.",
+    };
   },
 });
 

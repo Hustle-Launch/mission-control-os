@@ -82,10 +82,25 @@ describe("hasStripeCustomer, hasLiveStripeSub, canUseDevMock & getPlanDisplayMet
     ).toBe(false);
   });
 
-  test("getPlanDisplayMeta falls back cleanly when catalog is omitted", () => {
-    expect(getPlanDisplayMeta(null, "starter")).toEqual({ label: "Starter", seats: 3 });
-    expect(getPlanDisplayMeta(null, "pro")).toEqual({ label: "Agency Pro", seats: 15 });
-    expect(getPlanDisplayMeta(null, "enterprise")).toEqual({ label: "Enterprise", seats: 100 });
+  test("getPlanDisplayMeta falls back cleanly to canonical $99/$299/$699 when catalog is omitted", () => {
+    expect(getPlanDisplayMeta(null, "starter")).toMatchObject({
+      label: "Starter",
+      priceMonthly: 99,
+      seats: 3,
+      featured: false,
+    });
+    expect(getPlanDisplayMeta(null, "pro")).toMatchObject({
+      label: "Agency Pro",
+      priceMonthly: 299,
+      seats: 15,
+      featured: true,
+    });
+    expect(getPlanDisplayMeta(null, "enterprise")).toMatchObject({
+      label: "Enterprise",
+      priceMonthly: 699,
+      seats: 100,
+      featured: false,
+    });
     expect(
       getPlanDisplayMeta(
         {
@@ -97,7 +112,7 @@ describe("hasStripeCustomer, hasLiveStripeSub, canUseDevMock & getPlanDisplayMet
         },
         "starter",
       ),
-    ).toEqual({ label: "Solo", seats: 2 });
+    ).toMatchObject({ label: "Solo", priceMonthly: 49, seats: 2 });
   });
 });
 

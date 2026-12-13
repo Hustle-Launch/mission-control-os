@@ -412,7 +412,35 @@ export function normalizeEmailDomain(
   if (!/^[a-z]{2,63}$/.test(tld)) {
     return { ok: false, error: "Invalid top-level domain" };
   }
+  if (domain === "hustlelaunch.com" || domain.endsWith(".hustlelaunch.com")) {
+    return { ok: false, error: "Platform sending domains are reserved and cannot be provisioned by tenants" };
+  }
   return { ok: true, domain };
+}
+
+/**
+ * Validate configured Resend `From` header (supports `Name <addr@domain>` or `addr@domain`).
+ * Rejects CRLF injection and malformed addresses so live email sends fail closed.
+ */
+export function validateResendFromAddress(
+  raw: string | null | undefined,
+): { ok: true; from: string } | { ok: false; error: string } {
+  if (typeof raw !== "string") {
+    return { ok: false, error: "RESEND_FROM is not configured" };
+  }
+  if (/[\r\n]/.test(raw)) {
+    return { ok: false, error: "RESEND_FROM must not contain newline characters" };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "RESEND_FROM is not configured" };
+  }
+  const angleMatch = trimmed.match(/^[^<>]*<([^<>]+)>$/);
+  const email = angleMatch ? angleMatch[1]!.trim() : trimmed;
+  if (!isValidEmail(email)) {
+    return { ok: false, error: "RESEND_FROM must contain a valid sender email address" };
+  }
+  return { ok: true, from: trimmed };
 }
 
 export function isValidEmail(raw: string): boolean {

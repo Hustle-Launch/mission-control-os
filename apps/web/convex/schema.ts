@@ -250,6 +250,7 @@ export default defineSchema({
     deviceLabel: v.optional(v.string()),
   })
     .index("by_user", ["clerkUserId"])
+    .index("by_agency", ["agencyId"])
     .index("by_refreshHash", ["refreshHash"]),
 
   /** Saved audit report snapshots for history/export */
@@ -290,6 +291,7 @@ export default defineSchema({
     currentPeriodEnd: v.number(),
     lastStripeEventCreated: v.optional(v.number()),
     cancelAtPeriodEnd: v.optional(v.boolean()),
+    clerkSyncedSeats: v.optional(v.number()),
   })
     .index("by_agency", ["agencyId"])
     .index("by_stripeSub", ["stripeSubscriptionId"]),

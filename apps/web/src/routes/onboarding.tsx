@@ -12,7 +12,14 @@ import { Button } from "@/components/mc/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { Input } from "@/components/mc/input";
 import { useMcAuth } from "@/lib/clerk-auth";
+import {
+  loadPlanIntent,
+  reconcilePlanIntentSession,
+  savePlanIntent,
+  validatePlanSearch,
+} from "@/lib/plan-intent";
 import { privatePageHead } from "@/lib/seo";
+import { PLANS, type PlanId } from "../../convex/lib/plans";
 import {
   clampOnboardingStep,
   ONBOARDING_DONE_STEP,
@@ -22,6 +29,7 @@ import {
 } from "@/lib/onboarding-logic";
 
 export const Route = createFileRoute("/onboarding")({
+  validateSearch: validatePlanSearch,
   head: () => privatePageHead("Agency Onboarding"),
   component: () => (
     <AgencyGate>
@@ -48,11 +56,33 @@ export function onboardingDoneStorageKey(orgId: string) {
 }
 
 function Onboarding() {
+  const search = Route.useSearch();
   const navigate = useNavigate();
-  const { orgId } = useMcAuth();
+  const { isLoaded, isSignedIn, userId, orgId } = useMcAuth();
   const isAdmin = useIsAgencyAdmin();
   const { isAuthenticated } = useConvexAuth();
   const { organization } = useOrganization();
+
+  const [planIntent, setPlanIntent] = useState<PlanId | null>(
+    () => search.plan ?? loadPlanIntent(),
+  );
+
+  useEffect(() => {
+    if (isLoaded) {
+      reconcilePlanIntentSession({
+        isLoaded: true,
+        isSignedIn: Boolean(isSignedIn),
+        pendingOrgTask: false,
+        userId,
+        orgId,
+      });
+    }
+    const resolved = search.plan ?? loadPlanIntent();
+    if (search.plan) savePlanIntent(search.plan);
+    setPlanIntent(resolved);
+  }, [search.plan, isLoaded, isSignedIn, userId, orgId]);
+
+  const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
 
   const canQuery = isAuthenticated && Boolean(orgId);
   const agency = useQuery(api.agencies.getMine, canQuery ? {} : "skip");
@@ -272,7 +302,14 @@ function Onboarding() {
           /* ignore storage quota errors */
         }
       }
-      await navigate({ to: destination });
+      if (destination === "/app/settings") {
+        await navigate({
+          to: "/app/settings",
+          search: planIntent ? { plan: planIntent } : {},
+        });
+      } else {
+        await navigate({ to: destination });
+      }
     } catch (e) {
       console.error("finish onboarding", e);
       setError(e instanceof Error ? e.message : "Could not complete onboarding.");
@@ -286,7 +323,7 @@ function Onboarding() {
     if (step < STEPS.length - 1) {
       void runStep("save");
     } else {
-      void finishOnboarding("/app");
+      void finishOnboarding(planIntent ? "/app/settings" : "/app");
     }
   }
 
@@ -298,6 +335,28 @@ function Onboarding() {
         so you can test technical SEO audits, CRM pipelines, and delivery projects on your own site
         right away.
       </p>
+
+      {selectedPlanMeta ? (
+        <div className="mb-6 max-w-[44rem] flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-4 py-3 text-xs text-[var(--color-mocha-text)]">
+          <p>
+            Selected plan:{" "}
+            <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong> (
+            <span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
+            <span aria-hidden="true">/mo</span>
+            <span className="sr-only"> per month</span> · up to {selectedPlanMeta.seats} seats).
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="whitespace-normal h-auto py-1.5 text-center"
+            disabled={saving}
+            onClick={() => void finishOnboarding("/app/settings")}
+          >
+            Skip setup &amp; continue to {selectedPlanMeta.label} billing
+          </Button>
+        </div>
+      ) : null}
 
       {!isAdmin ? (
         <div
@@ -510,21 +569,21 @@ function Onboarding() {
               </div>
             )}
 
-            {statusNote ? (
-              <p
-                role="status"
-                aria-live="polite"
-                className="text-xs text-[var(--color-mocha-green)]"
-              >
-                {statusNote}
-              </p>
-            ) : null}
+            <p
+              role="status"
+              aria-live="polite"
+              className={statusNote ? "text-xs text-[var(--color-mocha-green)]" : "sr-only"}
+            >
+              {statusNote ?? ""}
+            </p>
 
-            {error ? (
-              <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
-                {error}
-              </p>
-            ) : null}
+            <p
+              role="alert"
+              aria-live="assertive"
+              className={error ? "text-sm text-[var(--color-mocha-red)]" : "sr-only"}
+            >
+              {error ?? ""}
+            </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <Button
@@ -542,7 +601,12 @@ function Onboarding() {
 
               {step < STEPS.length - 1 ? (
                 <>
-                  <Button type="submit" disabled={saving} aria-busy={saving}>
+                  <Button
+                    type="submit"
+                    className="whitespace-normal h-auto py-2 text-center"
+                    disabled={saving}
+                    aria-busy={saving}
+                  >
                     {saving ? "Saving…" : "Save & Continue"}
                   </Button>
                   <Button
@@ -554,19 +618,42 @@ function Onboarding() {
                     Skip
                   </Button>
                 </>
+              ) : selectedPlanMeta ? (
+                <>
+                  <Button
+                    type="submit"
+                    className="whitespace-normal h-auto py-2 text-center"
+                    disabled={saving}
+                    aria-busy={saving}
+                  >
+                    {saving
+                      ? "Opening billing…"
+                      : `Continue to ${selectedPlanMeta.label} billing`}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="whitespace-normal h-auto py-2 text-center"
+                    disabled={saving}
+                    onClick={() => void finishOnboarding("/app")}
+                  >
+                    Enter Cockpit
+                  </Button>
+                </>
               ) : (
                 <>
                   <Button
-                    type="button"
+                    type="submit"
+                    className="whitespace-normal h-auto py-2 text-center"
                     disabled={saving}
                     aria-busy={saving}
-                    onClick={() => void finishOnboarding("/app")}
                   >
                     {saving ? "Finishing…" : "Enter Cockpit"}
                   </Button>
                   <Button
                     type="button"
                     variant="secondary"
+                    className="whitespace-normal h-auto py-2 text-center"
                     disabled={saving}
                     onClick={() => void finishOnboarding("/app/settings")}
                   >

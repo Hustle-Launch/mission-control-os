@@ -42,6 +42,7 @@
   --color-accent: var(--color-brand-flamingo);
   --color-accent-foreground: var(--color-mocha-crust);
   --color-destructive: var(--color-mocha-red);
+  --color-destructive-foreground: var(--color-mocha-crust);
   --color-border: color-mix(in oklab, var(--color-brand-sky) 25%, var(--color-mocha-surface1));
   --color-ring: var(--color-brand-sky);
   --color-input: var(--color-mocha-surface0);
@@ -98,7 +99,8 @@
 }
 
 .mc-neon-focus:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow:
     0 0 0 2px var(--color-mocha-base),
     0 0 0 4px var(--color-brand-sky),

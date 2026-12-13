@@ -9,17 +9,26 @@ import {
   canUseDevMock,
   extractBillingRedirectUrl,
   formatPeriodLabel,
+  getEffectiveSeatLimit,
   getPlanDisplayMeta,
   hasLiveStripeSub,
   hasStripeCustomer,
   isCurrentPlanStatus,
   isPaymentRecoveryStatus,
   normalizeBillingStatus,
+  PLAN_ORDER,
   resolveCancellationPath,
   resolvePlanCardMode,
   type BillingLike,
   type PlanId,
 } from "@/lib/billing-ui";
+import {
+  clearPlanIntent,
+  loadPlanIntent,
+  reconcilePlanIntentSession,
+  savePlanIntent,
+  validateSettingsSearch,
+} from "@/lib/plan-intent";
 import { onboardingDoneStorageKey } from "@/routes/onboarding";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/mc/card";
 import { Badge } from "@/components/mc/badge";
@@ -29,10 +38,9 @@ import { KEYMAP } from "@/lib/keymap";
 import { Separator } from "@/components/mc/separator";
 
 export const Route = createFileRoute("/app/settings")({
+  validateSearch: validateSettingsSearch,
   component: SettingsPage,
 });
-
-const PLAN_ORDER: readonly PlanId[] = ["starter", "pro", "enterprise"] as const;
 
 type PortalBusyTrigger =
   | "portal:recovery"
@@ -45,11 +53,13 @@ type BillingBusyAction =
   | null
   | PortalBusyTrigger
   | "cancel"
+  | "resync"
   | `checkout:${PlanId}`
   | `mock:${PlanId}`;
 
 function SettingsPage() {
-  const { orgId, orgRole } = useMcAuth();
+  const search = Route.useSearch();
+  const { isLoaded, isSignedIn, userId, orgId, orgRole } = useMcAuth();
   const { isAuthenticated } = useConvexAuth();
   const isAdmin = useIsAgencyAdmin();
   const { organization } = useOrganization();
@@ -61,6 +71,9 @@ function SettingsPage() {
   const billingLoaded = billing !== undefined;
 
   const [localOnboardingDone, setLocalOnboardingDone] = useState(false);
+  const [highlightedPlan, setHighlightedPlan] = useState<PlanId | null>(() =>
+    search.billing === "success" ? null : (search.plan ?? loadPlanIntent()),
+  );
 
   useEffect(() => {
     if (!orgId) {
@@ -78,6 +91,7 @@ function SettingsPage() {
   const cancelBilling = useMutation(api.billing.cancelMine);
   const createCheckout = useAction(api.billing.createCheckoutSession);
   const createPortal = useAction(api.billing.createPortalSession);
+  const resyncSeatsAction = useAction(api.billing.resyncSeats);
   const fireWebhook = useAction(api.webhooks.fire);
 
   const [hookUrl, setHookUrl] = useState("");
@@ -95,18 +109,40 @@ function SettingsPage() {
   const billBusy = billBusyAction !== null;
 
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    const b = q.get("billing");
-    if (b === "success") {
+    if (isLoaded) {
+      reconcilePlanIntentSession({
+        isLoaded: true,
+        isSignedIn: Boolean(isSignedIn),
+        pendingOrgTask: false,
+        userId,
+        orgId,
+      });
+    }
+    if (search.billing === "success") {
+      clearPlanIntent();
+      setHighlightedPlan(null);
       setBillNote(
-        "Checkout complete — activating your plan now. This page updates automatically.",
+        "Checkout complete — activating your plan and syncing your team seat limit now. This page updates automatically.",
       );
       setBillError(null);
-    } else if (b === "cancel") {
-      setBillNote("Checkout was canceled. No charges were made.");
+      return;
+    }
+    if (search.plan) {
+      savePlanIntent(search.plan);
+      setHighlightedPlan(search.plan);
+    } else {
+      setHighlightedPlan(loadPlanIntent());
+    }
+    if (search.billing === "cancel") {
+      const canceledLabel = search.plan ? getPlanDisplayMeta(null, search.plan).label : null;
+      setBillNote(
+        canceledLabel
+          ? `Checkout for ${canceledLabel} was canceled. No charges were made — your selected tier is ready below.`
+          : "Checkout was canceled. No charges were made.",
+      );
       setBillError(null);
     }
-  }, []);
+  }, [search.billing, search.plan, isLoaded, isSignedIn, userId, orgId]);
 
   // Reset pending redirect busy state when returning via browser back/forward cache
   useEffect(() => {
@@ -127,6 +163,27 @@ function SettingsPage() {
   const cancelPath = resolveCancellationPath(billing, showDevMock);
   const showPaymentRecovery = isPaymentRecoveryStatus(status);
   const canOpenPortal = hasCustomer && !showDevMock;
+  const effectiveSeatLimit = billingLoaded ? getEffectiveSeatLimit(billing) : null;
+  const clerkMembersCount =
+    typeof organization?.membersCount === "number" ? organization.membersCount : null;
+  // Preserve 0 (Clerk's unlimited-memberships sentinel) so uncapped orgs are flagged as drift.
+  const clerkMaxSeats =
+    typeof organization?.maxAllowedMemberships === "number"
+      ? organization.maxAllowedMemberships
+      : null;
+  const isMockSub = Boolean(billing?.stripeSubscriptionId?.startsWith("sub_mock_"));
+  const isOverSeatLimit =
+    effectiveSeatLimit !== null &&
+    clerkMembersCount !== null &&
+    clerkMembersCount > effectiveSeatLimit;
+  const hasSeatSyncDrift =
+    billingLoaded &&
+    !showDevMock &&
+    !isMockSub &&
+    effectiveSeatLimit !== null &&
+    ((hasLiveSub && billing?.clerkSyncedSeats == null) ||
+      (billing?.clerkSyncedSeats != null && billing.clerkSyncedSeats !== effectiveSeatLimit) ||
+      (clerkMaxSeats !== null && clerkMaxSeats !== effectiveSeatLimit));
 
   useEffect(() => {
     if (cancelPath !== "mock" && confirmCancel) {
@@ -202,6 +259,30 @@ function SettingsPage() {
     }
   }
 
+  async function resyncSeats() {
+    if (!isAdmin || billBusy || !billingLoaded) return;
+    setBillBusyAction("resync");
+    setBillError(null);
+    setBillNote(null);
+    try {
+      const res = await resyncSeatsAction({});
+      if (res.ok) {
+        try {
+          await organization?.reload?.();
+        } catch {
+          /* non-fatal: next Clerk poll refreshes organization metadata */
+        }
+        setBillNote(`Team seat cap synced to ${res.targetSeats} seats.`);
+      } else {
+        setBillError(res.error);
+      }
+    } catch (e) {
+      setBillError(e instanceof Error ? e.message : "Could not resync team seats.");
+    } finally {
+      setBillBusyAction(null);
+    }
+  }
+
   async function confirmCancellation() {
     if (!isAdmin || billBusy || !billingLoaded || cancelPath !== "mock") return;
     setBillBusyAction("cancel");
@@ -257,7 +338,7 @@ function SettingsPage() {
       <div className="grid md:grid-cols-2 gap-4">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Account</CardTitle>
+            <CardTitle as="h2" className="text-base">Account</CardTitle>
             <CardDescription>Signed-in operator and role</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
@@ -278,7 +359,7 @@ function SettingsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Agency Workspace</CardTitle>
+            <CardTitle as="h2" className="text-base">Agency Workspace</CardTitle>
             <CardDescription>Active agency record</CardDescription>
           </CardHeader>
           <CardContent className="text-sm space-y-1">
@@ -306,10 +387,10 @@ function SettingsPage() {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base">Subscription &amp; Billing</CardTitle>
+              <CardTitle as="h2" className="text-base">Subscription &amp; Billing</CardTitle>
               <CardDescription>
-                Flat seat-based agency plans via Stripe. Authoritative rates and taxes are
-                confirmed in Stripe Checkout before you pay.
+                Flat monthly agency plans ($99 / $299 / $699) via Stripe. Switch tiers or cancel
+                renewal anytime in the Stripe Billing Portal.
               </CardDescription>
             </div>
             {stripeMode === "test" ? (
@@ -388,6 +469,58 @@ function SettingsPage() {
             )}
           </div>
 
+          <div className="flex flex-wrap gap-3 items-center justify-between rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)]/60 px-3.5 py-2.5 text-xs">
+            <div className="space-y-1 min-h-[2.25rem]">
+              {!billingLoaded ? (
+                <span className="text-[var(--color-mocha-subtext0)]">Loading team seat allowance…</span>
+              ) : (
+                <>
+                  <div className="font-medium text-[var(--color-mocha-text)]">
+                    Team seats:{" "}
+                    <span className="text-[var(--color-brand-sky)] tabular-nums">
+                      Up to {effectiveSeatLimit} seats
+                    </span>
+                    {clerkMembersCount !== null ? (
+                      <span className="text-[var(--color-mocha-subtext0)]">
+                        {" "}
+                        · {clerkMembersCount} active{" "}
+                        {clerkMembersCount === 1 ? "member" : "members"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-[var(--color-mocha-subtext0)]">
+                    Invite teammates from the organization switcher in the top bar →{" "}
+                    <strong>Manage</strong> → <strong>Members</strong>.
+                  </p>
+                </>
+              )}
+            </div>
+            {hasSeatSyncDrift && isAdmin ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="whitespace-normal h-auto py-1.5 text-center"
+                disabled={billBusy || !billingLoaded}
+                aria-busy={billBusyAction === "resync"}
+                onClick={() => void resyncSeats()}
+              >
+                {billBusyAction === "resync" ? "Syncing seats…" : "Resync team seats"}
+              </Button>
+            ) : null}
+          </div>
+
+          {isOverSeatLimit ? (
+            <p
+              role="alert"
+              className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-peach)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-xs text-[var(--color-mocha-peach)]"
+            >
+              Your organization currently has {clerkMembersCount} members, which exceeds your{" "}
+              {effectiveSeatLimit}-seat plan allowance. Upgrade your tier or remove excess members
+              in Manage → Members, then click Resync team seats.
+            </p>
+          ) : null}
+
           {!isAdmin ? (
             <p
               id="billing-admin-note"
@@ -398,30 +531,70 @@ function SettingsPage() {
             </p>
           ) : null}
 
-          <div className="grid sm:grid-cols-3 gap-3">
+          <ul role="list" className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {PLAN_ORDER.map((plan) => {
-              const { label, seats } = getPlanDisplayMeta(billing, plan);
+              const { label, priceMonthly, seats, summary, featured } = getPlanDisplayMeta(
+                billing,
+                plan,
+              );
               const isCurrent = billing?.plan === plan && isCurrentPlanStatus(status);
+              const isSelected = highlightedPlan === plan && !isCurrent;
               const portalCardAction: PortalBusyTrigger = `portal:card:${plan}`;
               const checkoutAction: BillingBusyAction = `checkout:${plan}`;
               const mockAction: BillingBusyAction = `mock:${plan}`;
 
               return (
-                <div key={plan} className="mc-glass rounded-md p-4 space-y-3">
-                  <div className="space-y-1">
+                <li
+                  key={plan}
+                  className={`mc-glass rounded-md p-4 flex flex-col justify-between gap-4 ${
+                    isSelected || isCurrent
+                      ? "mc-neon-border"
+                      : featured
+                        ? "border border-[var(--color-brand-sky)]/40"
+                        : ""
+                  }`}
+                >
+                  <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="font-medium">{label}</div>
-                      {isCurrent ? <Badge variant="secondary">Current plan</Badge> : null}
+                      <h3 className="font-semibold text-[var(--color-mocha-text)]">{label}</h3>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {isCurrent ? <Badge variant="secondary">Current plan</Badge> : null}
+                        {isSelected ? <Badge variant="secondary">Selected</Badge> : null}
+                        {featured ? <Badge variant="secondary">Most popular</Badge> : null}
+                      </div>
                     </div>
-                    <div className="text-xs text-[var(--color-mocha-subtext0)]">
+
+                    <div className="min-h-[2rem] flex items-baseline">
+                      {!billingLoaded ? (
+                        <span className="text-xs text-[var(--color-mocha-subtext0)]">
+                          Loading price…
+                        </span>
+                      ) : (
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums text-[var(--color-mocha-text)]">
+                          ${priceMonthly}
+                          <span
+                            aria-hidden="true"
+                            className="text-xs font-normal text-[var(--color-mocha-subtext0)]"
+                          >
+                            /mo
+                          </span>
+                          <span className="sr-only"> per month</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-xs text-[var(--color-mocha-subtext1)]">
                       Up to {seats} team seats · flat agency plan
                     </div>
+                    <p className="text-xs text-[var(--color-mocha-subtext0)] leading-relaxed">
+                      {summary}
+                    </p>
                   </div>
                   <div className="flex flex-col gap-1.5">
                     {planCardMode === "portal" ? (
                       <Button
                         type="button"
-                        variant={isCurrent ? "default" : "secondary"}
+                        variant={isCurrent || isSelected ? "default" : "secondary"}
                         className="whitespace-normal h-auto py-2 text-center"
                         disabled={!isAdmin || billBusy || !billingLoaded}
                         aria-busy={billBusyAction === portalCardAction}
@@ -448,7 +621,7 @@ function SettingsPage() {
                     ) : (
                       <Button
                         type="button"
-                        variant={isCurrent ? "default" : "secondary"}
+                        variant={isSelected || (!highlightedPlan && featured) ? "default" : "secondary"}
                         className="whitespace-normal h-auto py-2 text-center"
                         disabled={!isAdmin || billBusy || !billingLoaded}
                         aria-busy={billBusyAction === checkoutAction}
@@ -475,10 +648,10 @@ function SettingsPage() {
                       </Button>
                     ) : null}
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
 
           {allowDevMock ? (
             <p className="text-xs text-[var(--color-mocha-subtext0)]">
@@ -541,6 +714,7 @@ function SettingsPage() {
                 ref={cancelTriggerRef}
                 type="button"
                 variant="ghost"
+                className="whitespace-normal h-auto py-2 text-center"
                 disabled={!isAdmin || billBusy || !billingLoaded}
                 aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
                 onClick={() => {
@@ -567,7 +741,7 @@ function SettingsPage() {
                   type="button"
                   size="sm"
                   variant="destructive"
-                  className="text-[var(--color-mocha-crust)]"
+                  className="whitespace-normal h-auto py-1.5 text-center"
                   disabled={!isAdmin || billBusy || !billingLoaded}
                   aria-busy={billBusyAction === "cancel"}
                   aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -579,6 +753,7 @@ function SettingsPage() {
                   type="button"
                   size="sm"
                   variant="secondary"
+                  className="whitespace-normal h-auto py-1.5 text-center"
                   disabled={billBusy}
                   onClick={() => setConfirmCancel(false)}
                 >
@@ -655,17 +830,19 @@ function SettingsPage() {
           >
             {billNote ?? ""}
           </p>
-          {billError ? (
-            <p role="alert" className="text-xs text-[var(--color-mocha-red)]">
-              {billError}
-            </p>
-          ) : null}
+          <p
+            role="alert"
+            aria-live="assertive"
+            className={billError ? "text-xs text-[var(--color-mocha-red)]" : "sr-only"}
+          >
+            {billError ?? ""}
+          </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Outbound Webhook Test</CardTitle>
+          <CardTitle as="h2" className="text-base">Outbound Webhook Test</CardTitle>
           <CardDescription>
             Send a signed test payload to an HTTPS endpoint (Admin only).
           </CardDescription>
@@ -686,6 +863,7 @@ function SettingsPage() {
           </div>
           <Button
             type="button"
+            className="whitespace-normal h-auto py-2 text-center"
             onClick={() => void testWebhook()}
             disabled={!isAdmin || hookBusy || !hookUrl.trim()}
             aria-busy={hookBusy}
@@ -697,22 +875,26 @@ function SettingsPage() {
               Admin role required to send outbound webhooks.
             </p>
           ) : null}
-          {hookNote ? (
-            <p role="status" aria-live="polite" className="text-xs text-[var(--color-mocha-green)]">
-              {hookNote}
-            </p>
-          ) : null}
-          {hookError ? (
-            <p role="alert" className="text-xs text-[var(--color-mocha-red)]">
-              {hookError}
-            </p>
-          ) : null}
+          <p
+            role="status"
+            aria-live="polite"
+            className={hookNote ? "text-xs text-[var(--color-mocha-green)]" : "sr-only"}
+          >
+            {hookNote ?? ""}
+          </p>
+          <p
+            role="alert"
+            aria-live="assertive"
+            className={hookError ? "text-xs text-[var(--color-mocha-red)]" : "sr-only"}
+          >
+            {hookError ?? ""}
+          </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Keyboard shortcuts</CardTitle>
+          <CardTitle as="h2" className="text-base">Keyboard shortcuts</CardTitle>
           <CardDescription>⌘K command palette</CardDescription>
         </CardHeader>
         <CardContent>

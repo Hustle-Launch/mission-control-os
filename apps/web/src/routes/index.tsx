@@ -4,6 +4,7 @@ import { useMcAuth } from "@/lib/clerk-auth";
 import { LogoLockup } from "@/components/mc/logo";
 import { STATIONS } from "@/components/landing/stations";
 import { CANONICAL_ORIGIN, publicPageHead } from "@/lib/seo";
+import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
 import {
   ArrowRight,
   Search,
@@ -59,6 +60,25 @@ const LANDING_JSON_LD = {
       description:
         "Local SEO and digital agency operating system combining technical site audits, local crawling, dual agency and client CRM, social approval calendars, and an isolated client portal.",
       publisher: { "@id": `${CANONICAL_ORIGIN}/#organization` },
+      offers: PLAN_ORDER.map((id) => {
+        const plan = PLANS[id];
+        return {
+          "@type": "Offer",
+          name: `${plan.label} (${plan.seats} seats)`,
+          description: plan.summary,
+          price: plan.priceMonthly,
+          priceCurrency: "USD",
+          availability: "https://schema.org/InStock",
+          url: `${CANONICAL_ORIGIN}/#pricing`,
+          priceSpecification: {
+            "@type": "UnitPriceSpecification",
+            price: plan.priceMonthly,
+            priceCurrency: "USD",
+            billingDuration: 1,
+            unitCode: "MON",
+          },
+        };
+      }),
     },
   ],
 };
@@ -179,26 +199,7 @@ const WORKFLOW_PROOF = [
   },
 ];
 
-const PLAN_TIERS = [
-  {
-    name: "Starter",
-    seats: "Up to 3 seats",
-    note: "Solo operators & boutique SEO teams",
-    featured: false,
-  },
-  {
-    name: "Agency Pro",
-    seats: "Up to 15 seats",
-    note: "Growing multi-client delivery teams",
-    featured: true,
-  },
-  {
-    name: "Enterprise",
-    seats: "Up to 100 seats",
-    note: "Multi-location agencies at scale",
-    featured: false,
-  },
-];
+const PLAN_TIERS = PLAN_ORDER.map((id) => PLANS[id]);
 
 function Landing() {
   const [mounted, setMounted] = useState(false);
@@ -364,7 +365,7 @@ function Landing() {
                 </>
               )}
             </div>
-            <p className="mt-3 hidden text-xs text-zinc-500 sm:block dark:text-zinc-400">
+            <p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">
               No credit card required to explore. Self Client workspace auto-created on signup.
             </p>
 
@@ -818,72 +819,141 @@ function Landing() {
           </div>
         </section>
 
-        <section id="pricing" className="bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8">
+        <section
+          id="pricing"
+          aria-labelledby="pricing-heading"
+          className="bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
           <div className="mx-auto max-w-[1200px]">
-            <div className="mx-auto max-w-[720px] text-center">
-              <SectionEyebrow>Plans</SectionEyebrow>
-              <h2 className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-3xl dark:text-white">
+            <div className="mx-auto max-w-[960px] text-center">
+              <SectionEyebrow>Pricing</SectionEyebrow>
+              <h2
+                id="pricing-heading"
+                className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-3xl dark:text-white"
+              >
                 Stop renting crawlers. Own the loop.
               </h2>
-              <p className="mx-auto mt-3 max-w-[560px] text-[13px] leading-6 text-zinc-600 sm:text-sm dark:text-zinc-400">
+              <p className="mx-auto mt-3 max-w-[600px] text-[13px] leading-6 text-zinc-600 sm:text-sm dark:text-zinc-300">
                 Deep technical audits, prioritized fix lists, dual CRM, and a branded client
-                portal. Flat seat-based agency plans with no per-page crawl meter — select your
-                tier inside Billing &amp; Settings once your workspace is ready.
+                portal. Flat monthly agency plans with zero per-page crawl metering.
               </p>
 
-              <div className="mx-auto mt-6 grid max-w-[680px] grid-cols-1 gap-3 sm:grid-cols-3">
-                {PLAN_TIERS.map((p) => (
-                  <div
-                    key={p.name}
-                    className={`flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl border px-4 py-5 text-center ${p.featured ? "border-zinc-900 bg-zinc-900 text-white shadow-lg dark:border-white dark:bg-white dark:text-zinc-900" : "border-black/10 bg-white dark:border-white/10 dark:bg-zinc-800"}`}
-                  >
-                    <h3
-                      className={`w-full truncate text-xs font-semibold uppercase tracking-[0.16em] ${p.featured ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-500 dark:text-zinc-400"}`}
-                    >
-                      {p.name}
-                    </h3>
-                    <p className="mt-2 text-lg font-semibold tracking-tight">{p.seats}</p>
-                    <p
-                      className={`mt-1 text-xs leading-relaxed ${p.featured ? "text-zinc-300 dark:text-zinc-600" : "text-zinc-500 dark:text-zinc-400"}`}
-                    >
-                      {p.note}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              <ul
+                role="list"
+                className="mx-auto mt-8 grid max-w-[960px] grid-cols-1 gap-4 md:grid-cols-3"
+              >
+                {PLAN_TIERS.map((p) => {
+                  const ctaLabel = isReadySignedIn
+                    ? `Manage ${p.label}`
+                    : `Choose ${p.label}`;
+                  const ctaClass = p.featured
+                    ? "mt-6 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-center text-sm font-semibold text-zinc-900 transition hover:bg-zinc-100 whitespace-normal dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                    : "mt-6 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-black whitespace-normal dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100";
 
-              <div className="mt-6 flex flex-col items-stretch justify-center gap-2.5 sm:flex-row sm:items-center sm:gap-3">
-                {needsAgencySetup ? (
-                  <Link
-                    to="/select-agency"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-black sm:w-auto sm:py-2.5 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                  >
-                    Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                ) : isReadySignedIn ? (
-                  <Link
-                    to="/app/settings"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-black sm:w-auto sm:py-2.5 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                  >
-                    View plans in Billing <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                ) : (
-                  <>
-                    <Link
-                      to="/sign-up"
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-3 text-sm font-semibold text-white hover:bg-black sm:w-auto sm:py-2.5 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  return (
+                    <li
+                      key={p.id}
+                      className={`flex min-w-0 flex-col justify-between rounded-2xl border p-6 text-left ${
+                        p.featured
+                          ? "border-zinc-900 bg-zinc-900 text-white shadow-lg dark:border-white dark:bg-white dark:text-zinc-900"
+                          : "border-black/10 bg-[#FCFCF9] text-zinc-900 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100"
+                      }`}
                     >
-                      Start free <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                    <Link
-                      to="/portal"
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto sm:py-2.5 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-                    >
-                      Client portal sign in
-                    </Link>
-                  </>
-                )}
-              </div>
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3
+                            className={`text-sm font-semibold uppercase tracking-[0.14em] ${
+                              p.featured
+                                ? "text-zinc-200 dark:text-zinc-700"
+                                : "text-zinc-700 dark:text-zinc-200"
+                            }`}
+                          >
+                            {p.label}
+                          </h3>
+                          {p.featured ? (
+                            <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 dark:bg-zinc-900/10 dark:text-zinc-900 dark:ring-zinc-900/20">
+                              Most popular
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <p className="text-3xl font-bold tracking-tight tabular-nums">
+                          ${p.priceMonthly}
+                          <span
+                            aria-hidden="true"
+                            className={`text-sm font-medium ${
+                              p.featured
+                                ? "text-zinc-200 dark:text-zinc-700"
+                                : "text-zinc-600 dark:text-zinc-300"
+                            }`}
+                          >
+                            /mo
+                          </span>
+                          <span className="sr-only"> per month</span>
+                        </p>
+
+                        <p
+                          className={`text-sm font-medium ${
+                            p.featured
+                              ? "text-white dark:text-zinc-900"
+                              : "text-zinc-800 dark:text-zinc-100"
+                          }`}
+                        >
+                          Up to {p.seats} team seats
+                        </p>
+
+                        <p
+                          className={`text-xs leading-relaxed ${
+                            p.featured
+                              ? "text-zinc-200 dark:text-zinc-700"
+                              : "text-zinc-600 dark:text-zinc-300"
+                          }`}
+                        >
+                          {p.summary}
+                        </p>
+                      </div>
+
+                      {needsAgencySetup ? (
+                        <Link
+                          to="/select-agency"
+                          search={{ plan: p.id }}
+                          className={ctaClass}
+                        >
+                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                      ) : isReadySignedIn ? (
+                        <Link
+                          to="/app/settings"
+                          search={{ plan: p.id }}
+                          className={ctaClass}
+                        >
+                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/sign-up"
+                          search={{ plan: p.id }}
+                          className={ctaClass}
+                        >
+                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <p className="mt-6 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                No credit card required to explore your workspace. Upgrade, switch tiers, or cancel
+                renewal anytime in the Stripe Billing Portal.{" "}
+                <Link
+                  to="/refunds"
+                  className="font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-zinc-100 dark:hover:text-zinc-300"
+                >
+                  Refund &amp; Cancellation Policy
+                </Link>
+                .
+              </p>
             </div>
 
             <div className="mx-auto mt-12 max-w-[960px]">

@@ -9,6 +9,7 @@ declare module "bun:test" {
     toBe(expected: T): void;
     toEqual(expected: unknown): void;
     toStrictEqual(expected: unknown): void;
+    toMatchObject(expected: unknown): void;
     toBeNull(): void;
     toBeUndefined(): void;
     toBeDefined(): void;

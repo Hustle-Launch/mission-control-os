@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { Button } from "@/components/mc/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { useMcAuth } from "@/lib/clerk-auth";
+import { loadPlanIntent, savePlanIntent } from "@/lib/plan-intent";
+import { normalizePlanIntent } from "../../convex/lib/plans";
 
 /** Agency cockpit: must be signed in + active Agency organization. */
 export function AgencyGate({ children }: { children: React.ReactNode }) {
@@ -14,11 +16,20 @@ export function AgencyGate({ children }: { children: React.ReactNode }) {
 
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
 
-  // Org selection (task or missing org) -> single surface /select-agency.
+  // Org selection (task or missing org) -> single surface /select-agency (preserving plan intent).
   useEffect(() => {
     if (!isLoaded || !sessionLoaded) return;
     if (pendingOrgTask || (isSignedIn && !orgId)) {
-      void navigate({ to: "/select-agency" });
+      const urlPlan =
+        typeof window !== "undefined"
+          ? normalizePlanIntent(new URLSearchParams(window.location.search).get("plan"))
+          : null;
+      if (urlPlan) savePlanIntent(urlPlan);
+      const activePlan = urlPlan ?? loadPlanIntent();
+      void navigate({
+        to: "/select-agency",
+        search: activePlan ? { plan: activePlan } : {},
+      });
     }
   }, [isLoaded, sessionLoaded, pendingOrgTask, isSignedIn, orgId, navigate]);
 

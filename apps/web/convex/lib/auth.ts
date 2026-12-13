@@ -14,18 +14,13 @@ export async function requireUser(ctx: AuthCtx) {
 
 /** Clerk JWT may expose org as org_id (template), orgId, or nested JWT v2 `o` claims. */
 export function orgClaims(identity: Record<string, unknown>) {
-  const nested = identity.o as { id?: string; rol?: string; slg?: string } | undefined;
-  const orgId =
-    (identity.org_id as string | undefined) ??
-    (identity.orgId as string | undefined) ??
-    nested?.id;
+  const nested = identity.o as { id?: unknown; rol?: unknown; slg?: unknown } | undefined;
+  const nonEmpty = (val: unknown): string | undefined =>
+    typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
+  const orgId = nonEmpty(identity.org_id) ?? nonEmpty(identity.orgId) ?? nonEmpty(nested?.id);
   const orgRole =
-    (identity.org_role as string | undefined) ??
-    (identity.orgRole as string | undefined) ??
-    nested?.rol;
-  const orgName =
-    (identity.org_name as string | undefined) ??
-    (identity.orgName as string | undefined);
+    nonEmpty(identity.org_role) ?? nonEmpty(identity.orgRole) ?? nonEmpty(nested?.rol);
+  const orgName = nonEmpty(identity.org_name) ?? nonEmpty(identity.orgName);
   return { orgId, orgRole, orgName };
 }
 
@@ -121,7 +116,7 @@ export function extractVerifiedIdentityEmail(
   const rawEmail = identity.email.trim().toLowerCase();
   if (!rawEmail) return undefined;
   const emailVerified = identity.emailVerified ?? identity.email_verified;
-  if (emailVerified === false || emailVerified === "false") return undefined;
+  if (emailVerified !== true && emailVerified !== "true") return undefined;
   return rawEmail;
 }
 

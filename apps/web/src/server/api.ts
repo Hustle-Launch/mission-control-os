@@ -14,6 +14,7 @@ import {
   updateOpportunity,
 } from "./store.ts";
 import { buildHealthResponse } from "./security-headers.ts";
+import { PLANS } from "../../convex/lib/plans.ts";
 
 type Json = Record<string, unknown>;
 
@@ -314,11 +315,7 @@ export async function handleApi(req: Request, pathname: string): Promise<Respons
     return ok({
       plan: null,
       status: "none",
-      catalog: {
-        starter: { label: "Starter", priceMonthly: 99, seats: 3 },
-        pro: { label: "Agency Pro", priceMonthly: 299, seats: 15 },
-        enterprise: { label: "Enterprise", priceMonthly: 699, seats: 100 },
-      },
+      catalog: PLANS,
       note: "Use Convex billing.getMine",
     });
   }

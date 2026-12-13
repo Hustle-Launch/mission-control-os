@@ -27,8 +27,18 @@ export function Card({ className, style, ...props }: React.ComponentProps<"div">
 export function CardHeader(props: React.ComponentProps<"div">) {
   return <UCardHeader {...props} />;
 }
-export function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
-  return <UCardTitle className={cn("text-[var(--color-mocha-text)] font-semibold", className)} {...props} />;
+export function CardTitle({
+  as,
+  className,
+  ...props
+}: React.ComponentProps<"h3"> & { as?: "h2" | "h3" }) {
+  return (
+    <UCardTitle
+      as={as}
+      className={cn("text-[var(--color-mocha-text)] font-semibold", className)}
+      {...props}
+    />
+  );
 }
 export function CardDescription({ className, ...props }: React.ComponentProps<"p">) {
   return (

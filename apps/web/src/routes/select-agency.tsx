@@ -11,9 +11,19 @@ import { useMcAuth } from "@/lib/clerk-auth";
 import { LogoLockup } from "@/components/mc/logo";
 import { Button } from "@/components/mc/button";
 import { Input } from "@/components/mc/input";
+import {
+  buildPathWithPlan,
+  clearPlanIntent,
+  loadPlanIntent,
+  reconcilePlanIntentSession,
+  savePlanIntent,
+  validatePlanSearch,
+} from "@/lib/plan-intent";
 import { privatePageHead } from "@/lib/seo";
+import { PLANS, type PlanId } from "../../convex/lib/plans";
 
 export const Route = createFileRoute("/select-agency")({
+  validateSearch: validatePlanSearch,
   head: () => privatePageHead("Select Agency"),
   component: SelectAgencyPage,
 });
@@ -44,13 +54,19 @@ function AgencyShell({
   );
 }
 
+type AgencyDest = "/app" | "/onboarding" | "/app/settings";
+
 /**
  * Prefer hard navigation after org activation — Clerk TaskChooseOrganization
  * hangs forever on Continue when SPA routerPush/setActive never settles under Start.
  */
-function goToApp(dest: "/app" | "/onboarding" = "/app") {
+function goToApp(dest: AgencyDest = "/app", plan: PlanId | null = null) {
   if (dest === "/onboarding") {
-    window.location.assign("/onboarding");
+    window.location.assign(buildPathWithPlan("/onboarding", plan));
+  } else if (dest === "/app/settings") {
+    window.location.assign(buildPathWithPlan("/app/settings", plan));
+  } else if (plan) {
+    window.location.assign(buildPathWithPlan("/app/settings", plan));
   } else {
     window.location.assign("/app");
   }
@@ -77,7 +93,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 function SelectAgencyPage() {
-  const { isLoaded, isSignedIn, orgId } = useMcAuth();
+  const search = Route.useSearch();
+  const { isLoaded, isSignedIn, userId, orgId } = useMcAuth();
   const { session, isLoaded: sessionLoaded } = useSession();
   const { user } = useUser();
   const clerk = useClerk();
@@ -89,6 +106,30 @@ function SelectAgencyPage() {
 
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
   const needsAgency = pendingOrgTask || (isSignedIn && !orgId);
+
+  // Synchronously capture plan intent before first-commit effects run; re-sync after auth loads
+  // so sign-out or org-to-org switch clears stale sessionStorage before redirecting.
+  const initialPlan = search.plan ?? loadPlanIntent();
+  const planIntentRef = useRef<PlanId | null>(initialPlan);
+  const [planIntent, setPlanIntent] = useState<PlanId | null>(initialPlan);
+
+  useEffect(() => {
+    if (isLoaded && sessionLoaded) {
+      reconcilePlanIntentSession({
+        isLoaded: true,
+        isSignedIn: Boolean(isSignedIn),
+        pendingOrgTask,
+        userId,
+        orgId,
+      });
+    }
+    const resolved = search.plan ?? loadPlanIntent();
+    if (search.plan) savePlanIntent(search.plan);
+    planIntentRef.current = resolved;
+    setPlanIntent(resolved);
+  }, [search.plan, isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId]);
+
+  const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
 
   const defaultName =
     user?.fullName
@@ -103,13 +144,15 @@ function SelectAgencyPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
-  const pendingDestRef = useRef<"/app" | "/onboarding" | null>(null);
+  const pendingDestRef = useRef<AgencyDest | null>(null);
   const navigatedRef = useRef(false);
 
-  function navigateOnce(dest: "/app" | "/onboarding" = "/app") {
+  function navigateOnce(dest: AgencyDest = "/app") {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
-    goToApp(dest);
+    const plan = planIntentRef.current;
+    if (plan) savePlanIntent(plan);
+    goToApp(dest, plan);
   }
 
   useEffect(() => {
@@ -124,13 +167,14 @@ function SelectAgencyPage() {
     if (!isLoaded || !sessionLoaded) return;
     if (busyRef.current) return;
     if (orgId && !pendingOrgTask) {
-      navigateOnce(pendingDestRef.current ?? "/app");
+      const defaultDest: AgencyDest = planIntentRef.current ? "/app/settings" : "/app";
+      navigateOnce(pendingDestRef.current ?? defaultDest);
     }
   }, [isLoaded, sessionLoaded, orgId, pendingOrgTask]);
 
   async function activateOrg(
     organizationId: string,
-    dest: "/app" | "/onboarding" = "/app",
+    dest: AgencyDest = "/app",
     alreadyLocked = false,
   ) {
     if (!alreadyLocked) {
@@ -216,7 +260,9 @@ function SelectAgencyPage() {
             Sign in to continue
           </h1>
           <Button asChild className="w-full">
-            <Link to="/sign-in">Sign in</Link>
+            <Link to="/sign-in" search={planIntent ? { plan: planIntent } : {}}>
+              Sign in
+            </Link>
           </Button>
           <Link
             to="/"
@@ -237,11 +283,13 @@ function SelectAgencyPage() {
             Agency ready
           </h1>
           <Button
-            className="w-full"
-            onClick={() => navigateOnce(pendingDestRef.current ?? "/app")}
+            className="w-full whitespace-normal h-auto py-2 text-center"
+            onClick={() =>
+              navigateOnce(pendingDestRef.current ?? (planIntent ? "/app/settings" : "/app"))
+            }
             disabled={busy}
           >
-            Open Cockpit
+            {planIntent ? "Continue to Billing" : "Open Cockpit"}
           </Button>
         </div>
       </AgencyShell>
@@ -268,13 +316,22 @@ function SelectAgencyPage() {
   return (
     <AgencyShell subtitle="Create or select an agency workspace to continue.">
       <div className="mc-glass w-full space-y-5 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6">
-        <div className="text-center">
+        <div className="text-center space-y-2">
           <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
             Set up your agency
           </h1>
-          <p className="mt-1 text-sm text-[var(--color-mocha-subtext0)]">
+          <p className="text-sm text-[var(--color-mocha-subtext0)]">
             Enter a name for your workspace
           </p>
+          {selectedPlanMeta ? (
+            <p className="inline-block rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3 py-1 text-xs text-[var(--color-mocha-text)]">
+              Selected:{" "}
+              <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong> (
+              <span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
+              <span aria-hidden="true">/mo</span>
+              <span className="sr-only"> per month</span>) — no card required yet
+            </p>
+          ) : null}
         </div>
 
         {orgsLoaded && memberships.length > 0 ? (
@@ -288,7 +345,12 @@ function SelectAgencyPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void activateOrg(m.organization.id, "/app")}
+                    onClick={() =>
+                      void activateOrg(
+                        m.organization.id,
+                        planIntentRef.current ? "/app/settings" : "/app",
+                      )
+                    }
                     className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2.5 text-left text-sm hover:border-[var(--color-brand-sky)] disabled:opacity-50"
                   >
                     {m.organization.name}
@@ -327,19 +389,18 @@ function SelectAgencyPage() {
             />
           </div>
 
-          {error ? (
-            <p
-              id="select-agency-error"
-              className="text-sm text-[var(--color-mocha-red)]"
-              role="alert"
-            >
-              {error}
-            </p>
-          ) : null}
+          <p
+            id="select-agency-error"
+            className={error ? "text-sm text-[var(--color-mocha-red)]" : "sr-only"}
+            role="alert"
+            aria-live="assertive"
+          >
+            {error ?? ""}
+          </p>
 
           <Button
             type="submit"
-            className="w-full"
+            className="w-full whitespace-normal h-auto py-2 text-center"
             disabled={busy || !name.trim()}
             aria-busy={busy}
           >
@@ -354,7 +415,12 @@ function SelectAgencyPage() {
             <button
               type="button"
               className="text-[var(--color-brand-sky)] underline"
-              onClick={() => void clerk.signOut({ redirectUrl: "/" })}
+              onClick={() => {
+                clearPlanIntent();
+                setPlanIntent(null);
+                planIntentRef.current = null;
+                void clerk.signOut({ redirectUrl: "/" });
+              }}
             >
               Sign out
             </button>

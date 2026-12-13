@@ -6,18 +6,30 @@
  * payload shapes without assuming optional capability flags are populated.
  */
 
-export type PlanId = "starter" | "pro" | "enterprise";
+import {
+  DEFAULT_FREE_SEATS,
+  PLAN_ORDER,
+  PLANS,
+  resolvePlanSeats,
+  type PlanId,
+} from "../../convex/lib/plans";
+
+export { DEFAULT_FREE_SEATS, PLAN_ORDER, PLANS, type PlanId };
 
 export type PlanMeta = {
   label: string;
   priceMonthly: number;
   seats: number;
+  summary?: string;
+  featured?: boolean;
 };
 
 export type BillingLike = {
   plan?: PlanId | null;
   status?: string | null;
   catalog?: Record<PlanId, PlanMeta>;
+  seatLimit?: number | null;
+  clerkSyncedSeats?: number | null;
   currentPeriodEnd?: number | null;
   stripeCustomerId?: string | null;
   stripeSubscriptionId?: string | null;
@@ -42,14 +54,9 @@ export type RedirectUrlResult =
   | { ok: false; error: string };
 
 /**
- * Fallback plan labels and seat counts when `billing.getMine` omits `catalog`.
- * Display rates are intentionally omitted here until canonical pricing is locked.
+ * Fallback plan labels, monthly rates, and seat counts imported from canonical SSOT (`convex/lib/plans.ts`).
  */
-export const FALLBACK_PLAN_META: Record<PlanId, { label: string; seats: number }> = {
-  starter: { label: "Starter", seats: 3 },
-  pro: { label: "Agency Pro", seats: 15 },
-  enterprise: { label: "Enterprise", seats: 100 },
-};
+export const FALLBACK_PLAN_META = PLANS;
 
 export const DEFAULT_STRIPE_REDIRECT_HOSTS: readonly string[] = [
   "checkout.stripe.com",
@@ -92,13 +99,34 @@ const NON_RENEWING_STATUSES: ReadonlySet<string> = new Set([
 export function getPlanDisplayMeta(
   billing: BillingLike | null | undefined,
   plan: PlanId,
-): { label: string; seats: number } {
+): { label: string; priceMonthly: number; seats: number; summary: string; featured: boolean } {
   const fromCatalog = billing?.catalog?.[plan];
   const fallback = FALLBACK_PLAN_META[plan];
   return {
     label: fromCatalog?.label ?? fallback.label,
+    priceMonthly:
+      typeof fromCatalog?.priceMonthly === "number" && Number.isFinite(fromCatalog.priceMonthly)
+        ? fromCatalog.priceMonthly
+        : fallback.priceMonthly,
     seats: fromCatalog?.seats ?? fallback.seats,
+    summary: fromCatalog?.summary ?? fallback.summary,
+    featured: fromCatalog?.featured ?? fallback.featured,
   };
+}
+
+/**
+ * Skew-safe effective team seat allowance: prefers server `seatLimit`, otherwise derives
+ * from `resolvePlanSeats(billing.plan, billing.status)` (defaulting to `DEFAULT_FREE_SEATS`).
+ */
+export function getEffectiveSeatLimit(billing: BillingLike | null | undefined): number {
+  if (
+    typeof billing?.seatLimit === "number" &&
+    Number.isSafeInteger(billing.seatLimit) &&
+    billing.seatLimit >= 1
+  ) {
+    return billing.seatLimit;
+  }
+  return resolvePlanSeats(billing?.plan, billing?.status);
 }
 
 /**

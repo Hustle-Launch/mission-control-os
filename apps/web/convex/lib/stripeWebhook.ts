@@ -5,8 +5,9 @@
  */
 
 import { timingSafeEqual } from "./security";
+import { isPlanId, type PlanId } from "./plans";
 
-export type BillingPlanId = "starter" | "pro" | "enterprise";
+export type BillingPlanId = PlanId;
 export type BillingStatus = "active" | "past_due" | "canceled" | "trialing";
 export type StripeKeyMode = "unconfigured" | "test" | "live" | "invalid";
 
@@ -219,10 +220,154 @@ function mapStripeStatus(s: string | undefined): BillingStatus | undefined {
   return undefined;
 }
 
+export function readStripePortalConfigurationId(
+  env: Record<string, string | undefined> = process.env,
+): { ok: true; configurationId?: string } | { ok: false; error: string } {
+  const raw = env.STRIPE_PORTAL_CONFIGURATION_ID?.trim();
+  if (!raw) return { ok: true, configurationId: undefined };
+  if (!/^bpc_[A-Za-z0-9_]+$/.test(raw)) {
+    return { ok: false, error: "STRIPE_PORTAL_CONFIGURATION_ID format is invalid." };
+  }
+  return { ok: true, configurationId: raw };
+}
+
+/**
+ * Build form body for Stripe Billing Portal session creation.
+ * In live mode, fails closed if STRIPE_PORTAL_CONFIGURATION_ID is unset so
+ * live customers never fall back to a misconfigured default portal.
+ */
+export function buildStripePortalSessionBody(opts: {
+  customerId: string;
+  returnUrl: string;
+  mode: StripeKeyMode;
+  env?: Record<string, string | undefined>;
+}): { ok: true; body: URLSearchParams; configurationId?: string } | { ok: false; error: string } {
+  const cfg = readStripePortalConfigurationId(opts.env);
+  if (!cfg.ok) {
+    return { ok: false, error: cfg.error };
+  }
+  if (opts.mode === "live" && !cfg.configurationId) {
+    return {
+      ok: false,
+      error: "Stripe Billing Portal configuration is not pinned on this live environment.",
+    };
+  }
+  const body = new URLSearchParams();
+  body.set("customer", opts.customerId);
+  body.set("return_url", opts.returnUrl);
+  if (cfg.configurationId) {
+    body.set("configuration", cfg.configurationId);
+  }
+  return { ok: true, body, configurationId: cfg.configurationId };
+}
+
+export function validateClerkSecretForIssuer(opts: {
+  clerkSecretKey: string | null | undefined;
+  issuerDomain: string | null | undefined;
+}): { ok: true; mode: "live" | "test" } | { ok: false; error: string } {
+  const key = opts.clerkSecretKey?.trim();
+  if (!key) {
+    return { ok: false, error: "CLERK_SECRET_KEY is empty" };
+  }
+  let mode: "live" | "test";
+  if (/^sk_live_[A-Za-z0-9_-]{8,}$/.test(key)) {
+    mode = "live";
+  } else if (/^sk_test_[A-Za-z0-9_-]{8,}$/.test(key)) {
+    mode = "test";
+  } else {
+    return { ok: false, error: "CLERK_SECRET_KEY format is invalid" };
+  }
+
+  const issuerRaw = opts.issuerDomain?.trim() || "";
+  if (!issuerRaw) {
+    if (mode === "live") {
+      return { ok: false, error: "Live CLERK_SECRET_KEY requires production CLERK_JWT_ISSUER_DOMAIN" };
+    }
+    return { ok: true, mode };
+  }
+
+  let host = "";
+  try {
+    host = new URL(issuerRaw).hostname.toLowerCase();
+  } catch {
+    return { ok: false, error: "CLERK_JWT_ISSUER_DOMAIN is invalid" };
+  }
+  const isDevIssuer =
+    host.endsWith(".clerk.accounts.dev") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1";
+  if (isDevIssuer && mode === "live") {
+    return { ok: false, error: "Live CLERK_SECRET_KEY cannot target a dev Clerk issuer" };
+  }
+  if (!isDevIssuer && mode === "test") {
+    return { ok: false, error: "Test CLERK_SECRET_KEY cannot target a production Clerk issuer" };
+  }
+  return { ok: true, mode };
+}
+
+export type ClerkOrgSeatLimitRequestResult =
+  | {
+      ok: true;
+      url: string;
+      headers: Record<string, string>;
+      body: string;
+    }
+  | { ok: false; skipped: true; error: string }
+  | { ok: false; skipped: false; error: string };
+
+/**
+ * Pure request validator & builder for Clerk `PATCH /v1/organizations/{id}`.
+ * Rejects `0` (Clerk unlimited sentinel) and enforces bounds `1..500`.
+ */
+export function buildClerkOrgSeatLimitRequest(opts: {
+  clerkOrgId: string;
+  maxAllowedMemberships: number;
+  secretKey: string | null | undefined;
+  issuerDomain?: string | null | undefined;
+}): ClerkOrgSeatLimitRequestResult {
+  const secret = opts.secretKey?.trim();
+  if (!secret) {
+    return { ok: false, skipped: true, error: "CLERK_SECRET_KEY is not configured" };
+  }
+  const keyCheck = validateClerkSecretForIssuer({
+    clerkSecretKey: secret,
+    issuerDomain: opts.issuerDomain,
+  });
+  if (!keyCheck.ok) {
+    return { ok: false, skipped: false, error: keyCheck.error };
+  }
+  const orgId = opts.clerkOrgId.trim();
+  if (!/^org_[A-Za-z0-9]{4,128}$/.test(orgId)) {
+    return { ok: false, skipped: false, error: "Invalid Clerk organization ID" };
+  }
+  if (
+    !Number.isSafeInteger(opts.maxAllowedMemberships) ||
+    opts.maxAllowedMemberships < 1 ||
+    opts.maxAllowedMemberships > 500
+  ) {
+    return {
+      ok: false,
+      skipped: false,
+      error: "maxAllowedMemberships must be an integer between 1 and 500",
+    };
+  }
+  return {
+    ok: true,
+    url: `https://api.clerk.com/v1/organizations/${encodeURIComponent(orgId)}`,
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      max_allowed_memberships: opts.maxAllowedMemberships,
+    }),
+  };
+}
+
 function planFromMeta(meta: Record<string, string> | undefined): BillingPlanId | undefined {
   const p = meta?.plan;
-  if (p === "starter" || p === "pro" || p === "enterprise") return p;
-  return undefined;
+  return isPlanId(p) ? p : undefined;
 }
 
 function stringOrId(val: unknown): string | undefined {
@@ -287,7 +432,11 @@ export function normalizeStripeEvent(
     const firstItem = items?.data?.[0];
     const priceId = firstItem?.price?.id;
     // Price ID takes precedence over metadata.plan so Billing Portal plan changes always sync.
-    const plan = resolvePlanFromPriceId(priceId, priceMap) ?? planFromMeta(subMeta);
+    // On subscription.updated/deleted, never fall back to stale Checkout metadata even if priceId is omitted.
+    const planFromPrice = resolvePlanFromPriceId(priceId, priceMap);
+    const plan =
+      planFromPrice ??
+      (type === "customer.subscription.created" ? planFromMeta(subMeta) : undefined);
 
     // Stripe 2025-03-31.basil+ moved current_period_end to subscription items.
     const rawPeriodEnd =
@@ -302,7 +451,7 @@ export function normalizeStripeEvent(
         : mapStripeStatus(obj.status as string | undefined);
 
     const cancelAtPeriodEnd =
-      type === "customer.subscription.deleted"
+      type === "customer.subscription.deleted" || status === "canceled"
         ? false
         : typeof obj.cancel_at_period_end === "boolean" || typeof obj.cancel_at === "number"
           ? Boolean(obj.cancel_at_period_end || (typeof obj.cancel_at === "number" && obj.cancel_at > 0))
@@ -346,12 +495,31 @@ export function normalizeStripeEvent(
         line.parent?.subscription_item_details?.proration !== true &&
         (typeof line.amount !== "number" || line.amount >= 0),
     );
-    const candidateLines = nonProrationLines.length > 0 ? nonProrationLines : allLines;
-    // Prefer recurring line with the latest period.end (avoids negative unused-time proration line)
+    const positiveAmountLines = allLines.filter(
+      (line) => typeof line.amount === "number" && line.amount > 0,
+    );
+    const nonNegativeAmountLines = allLines.filter(
+      (line) => typeof line.amount === "number" && line.amount >= 0,
+    );
+    // 3-tier selection handles both renewal invoices and mid-cycle all-proration Portal switches
+    // (where unused-time credit is negative and the new tier charge is positive with equal period.end).
+    const candidateLines =
+      nonProrationLines.length > 0
+        ? nonProrationLines
+        : positiveAmountLines.length > 0
+          ? positiveAmountLines
+          : nonNegativeAmountLines.length > 0
+            ? nonNegativeAmountLines
+            : allLines;
+    // Prefer line with the latest period.end, breaking ties by descending amount.
     const primaryLine =
       candidateLines
         .slice()
-        .sort((a, b) => (b.period?.end ?? 0) - (a.period?.end ?? 0))[0] ?? allLines[0];
+        .sort((a, b) => {
+          const endDiff = (b.period?.end ?? 0) - (a.period?.end ?? 0);
+          if (endDiff !== 0) return endDiff;
+          return (b.amount ?? 0) - (a.amount ?? 0);
+        })[0] ?? allLines[0];
 
     const mergedMeta: Record<string, string> = {
       ...meta,
@@ -383,11 +551,11 @@ export function normalizeStripeEvent(
       };
     }
 
-    // invoice.paid: $0 invoices (initial trial OR trial/credit subscription_update)
+    // invoice.paid: $0 invoices (initial trial OR trial/credit subscription_update, including negative credit totals)
     // must NOT overwrite `trialing` or `past_due` with `active`.
     const amountPaid = typeof obj.amount_paid === "number" ? obj.amount_paid : undefined;
     const total = typeof obj.total === "number" ? obj.total : undefined;
-    const isZeroInvoice = amountPaid === 0 && total === 0;
+    const isZeroInvoice = amountPaid === 0 && (total === undefined || total <= 0);
     const linePeriodEnd =
       typeof primaryLine?.period?.end === "number" ? primaryLine.period.end * 1000 : undefined;
 

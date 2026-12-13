@@ -8,6 +8,7 @@ import {
   getAppUrl,
   isValidEmail,
   stripCrlf,
+  validateResendFromAddress,
   validateSameOriginUrl,
 } from "./lib/security";
 import { isLiveAppUrlSafe } from "./lib/stripeWebhook";
@@ -119,9 +120,9 @@ export const sendPortalInviteEmail = action({
     }
     const portalUrl = checked.url;
 
-    // Derive agencyName from DB (never untrusted caller text) and sanitize all interpolations
+    // Derive both agencyName and clientName strictly from DB (never untrusted caller overrides)
     const safeAgencyName = stripCrlf(target.agencyName || "Your agency").slice(0, 120);
-    const rawClientName = args.clientName?.trim() || target.clientName || "";
+    const rawClientName = target.clientName?.trim() || "";
     const safeClientName = stripCrlf(rawClientName).slice(0, 120);
 
     const subject = stripCrlf(`${safeAgencyName} invited you to Mission Control`).slice(0, 200);
@@ -141,7 +142,13 @@ export const sendPortalInviteEmail = action({
       };
     }
 
-    const from = process.env["RESEND_FROM"]?.trim() || "Mission Control <onboarding@resend.dev>";
+    const fromCheck = validateResendFromAddress(process.env["RESEND_FROM"]);
+    if (!fromCheck.ok) {
+      throw new Error(
+        `Email sender not ready (${fromCheck.error}) — set RESEND_FROM to a verified sender domain`,
+      );
+    }
+    const from = fromCheck.from;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
     let res: Response;

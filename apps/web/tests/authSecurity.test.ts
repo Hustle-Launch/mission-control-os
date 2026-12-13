@@ -10,6 +10,7 @@ import {
   stripCrlf,
   timingSafeEqual,
   validateOutboundWebhookUrl,
+  validateResendFromAddress,
   validateSameOriginUrl,
   validateWebhookIdempotencyKey,
   verifySecretToken,
@@ -187,6 +188,21 @@ describe("URL, email, HTML, domain, & token crypto helpers", () => {
     expect(normalizeEmailDomain("https://mail.agency.com").ok).toBe(false);
     expect(normalizeEmailDomain("localhost").ok).toBe(false);
     expect(normalizeEmailDomain("bad domain.com").ok).toBe(false);
+    expect(normalizeEmailDomain("hustlelaunch.com").ok).toBe(false);
+    expect(normalizeEmailDomain("mc.hustlelaunch.com").ok).toBe(false);
+
+    expect(validateResendFromAddress("Mission Control <noreply@mail.agency.com>")).toEqual({
+      ok: true,
+      from: "Mission Control <noreply@mail.agency.com>",
+    });
+    expect(validateResendFromAddress("noreply@mail.agency.com")).toEqual({
+      ok: true,
+      from: "noreply@mail.agency.com",
+    });
+    expect(validateResendFromAddress(undefined).ok).toBe(false);
+    expect(validateResendFromAddress("").ok).toBe(false);
+    expect(validateResendFromAddress("Bad\r\nBcc: x@y.com <a@b.com>").ok).toBe(false);
+    expect(validateResendFromAddress("not-an-email").ok).toBe(false);
 
     expect(isValidEmail("owner@agency.com")).toBe(true);
     expect(isValidEmail("a@b.com, evil@c.com")).toBe(false);
@@ -207,21 +223,30 @@ describe("URL, email, HTML, domain, & token crypto helpers", () => {
 });
 
 describe("Clerk orgClaims & requireActionAgencyAdmin", () => {
-  test("extracts flat and Clerk JWT v2 nested org claims", () => {
-    expect(orgClaims({ org_id: "org_1", org_role: "org:admin", org_name: "Acme" })).toEqual({
+  test("extracts flat and Clerk JWT v2 nested org claims while trimming whitespace", () => {
+    expect(orgClaims({ org_id: " org_1 ", org_role: " org:admin ", org_name: " Acme " })).toEqual({
       orgId: "org_1",
       orgRole: "org:admin",
       orgName: "Acme",
     });
-    expect(orgClaims({ o: { id: "org_v2", rol: "admin" } })).toEqual({
+    expect(orgClaims({ org_id: "   ", o: { id: "org_v2", rol: "admin" } })).toEqual({
       orgId: "org_v2",
       orgRole: "admin",
       orgName: undefined,
     });
   });
 
-  test("extractVerifiedIdentityEmail rejects missing or explicitly unverified email", () => {
-    expect(extractVerifiedIdentityEmail({ email: "Owner@Acme.com" })).toBe("owner@acme.com");
+  test("extractVerifiedIdentityEmail fails closed unless email_verified is explicitly true", () => {
+    expect(
+      extractVerifiedIdentityEmail({ email: "Owner@Acme.com", email_verified: true }),
+    ).toBe("owner@acme.com");
+    expect(
+      extractVerifiedIdentityEmail({ email: "Owner@Acme.com", email_verified: "true" }),
+    ).toBe("owner@acme.com");
+    expect(
+      extractVerifiedIdentityEmail({ email: "Owner@Acme.com", emailVerified: true }),
+    ).toBe("owner@acme.com");
+    expect(extractVerifiedIdentityEmail({ email: "Owner@Acme.com" })).toBeUndefined();
     expect(
       extractVerifiedIdentityEmail({ email: "owner@acme.com", emailVerified: false }),
     ).toBeUndefined();
@@ -231,7 +256,7 @@ describe("Clerk orgClaims & requireActionAgencyAdmin", () => {
     expect(
       extractVerifiedIdentityEmail({ email: "owner@acme.com", email_verified: "false" }),
     ).toBeUndefined();
-    expect(extractVerifiedIdentityEmail({ email: 12345 })).toBeUndefined();
+    expect(extractVerifiedIdentityEmail({ email: 12345, email_verified: true })).toBeUndefined();
     expect(extractVerifiedIdentityEmail({})).toBeUndefined();
   });
 

@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildClerkOrgSeatLimitRequest,
+  buildStripePortalSessionBody,
   classifyStripeMode,
   computeSubscriptionTransition,
   hasActiveRealStripeSubscription,
   isLiveAppUrlSafe,
   normalizeStripeEvent,
+  readStripePortalConfigurationId,
   readStripePriceMapFromEnv,
   resolvePlanFromPriceId,
   shouldDispatchStripeEvent,
+  validateClerkSecretForIssuer,
   verifyStripeSignature,
   type ExistingSubscriptionLike,
   type StripePriceMap,
@@ -103,6 +107,118 @@ describe("Stripe price mapping & mode classification", () => {
     expect(hasActiveRealStripeSubscription({ stripeSubscriptionId: "sub_1", status: "canceled" })).toBe(false);
     expect(hasActiveRealStripeSubscription({ stripeSubscriptionId: "sub_mock_1", status: "active" })).toBe(false);
     expect(hasActiveRealStripeSubscription(null)).toBe(false);
+  });
+
+  test("buildStripePortalSessionBody pins configuration and fails closed in live mode when unset", () => {
+    expect(readStripePortalConfigurationId({ STRIPE_PORTAL_CONFIGURATION_ID: "bad_id" }).ok).toBe(
+      false,
+    );
+    const liveUnpinned = buildStripePortalSessionBody({
+      customerId: "cus_123",
+      returnUrl: "https://mc.hustlelaunch.com/app/settings",
+      mode: "live",
+      env: {},
+    });
+    expect(liveUnpinned.ok).toBe(false);
+
+    const testUnpinned = buildStripePortalSessionBody({
+      customerId: "cus_123",
+      returnUrl: "http://127.0.0.1:5173/app/settings",
+      mode: "test",
+      env: {},
+    });
+    expect(testUnpinned.ok).toBe(true);
+    if (testUnpinned.ok) {
+      expect(testUnpinned.body.get("configuration")).toBeNull();
+    }
+
+    const livePinned = buildStripePortalSessionBody({
+      customerId: "cus_123",
+      returnUrl: "https://mc.hustlelaunch.com/app/settings",
+      mode: "live",
+      env: { STRIPE_PORTAL_CONFIGURATION_ID: "bpc_test_123456" },
+    });
+    expect(livePinned.ok).toBe(true);
+    if (livePinned.ok) {
+      expect(livePinned.body.get("configuration")).toBe("bpc_test_123456");
+      expect(livePinned.body.get("customer")).toBe("cus_123");
+    }
+  });
+
+  test("validateClerkSecretForIssuer & buildClerkOrgSeatLimitRequest enforce bounds and env alignment", () => {
+    const fakeLiveKey = ["sk", "live", "abcdefgh1234"].join("_");
+    const fakeTestKey = ["sk", "test", "abcdefgh1234"].join("_");
+
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }),
+    ).toEqual({ ok: true, mode: "live" });
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeLiveKey,
+        issuerDomain: undefined,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeLiveKey,
+        issuerDomain: "https://famous-salmon-94.clerk.accounts.dev",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeTestKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 15,
+        secretKey: undefined,
+      }),
+    ).toMatchObject({ ok: false, skipped: true });
+
+    // Reject 0 (unlimited sentinel), >500, and bad org IDs
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 0,
+        secretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }),
+    ).toMatchObject({ ok: false, skipped: false });
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 501,
+        secretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }),
+    ).toMatchObject({ ok: false, skipped: false });
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "bad_org",
+        maxAllowedMemberships: 15,
+        secretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }),
+    ).toMatchObject({ ok: false, skipped: false });
+
+    const req = buildClerkOrgSeatLimitRequest({
+      clerkOrgId: "org_abc12345",
+      maxAllowedMemberships: 15,
+      secretKey: fakeLiveKey,
+      issuerDomain: "https://clerk.mc.hustlelaunch.com",
+    });
+    expect(req.ok).toBe(true);
+    if (req.ok) {
+      expect(req.url).toBe("https://api.clerk.com/v1/organizations/org_abc12345");
+      expect(JSON.parse(req.body)).toEqual({ max_allowed_memberships: 15 });
+    }
   });
 });
 
@@ -335,6 +451,106 @@ describe("normalizeStripeEvent (legacy + 2025+ basil API)", () => {
     );
     expect(deleted.status).toBe("canceled");
     expect(deleted.cancelAtPeriodEnd).toBe(false);
+  });
+
+  test("subscription.updated with unmapped or missing priceId never reverts to stale Checkout metadata", () => {
+    const unmapped = normalizeStripeEvent(
+      {
+        type: "customer.subscription.updated",
+        created: 1750000700,
+        data: {
+          object: {
+            id: "sub_123",
+            customer: "cus_123",
+            status: "active",
+            metadata: { agencyId: "ag_1", plan: "starter" },
+            items: { data: [{ price: { id: "price_unknown_999" }, current_period_end: 1752600000 }] },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(unmapped.plan).toBeUndefined();
+
+    const sparse = normalizeStripeEvent(
+      {
+        type: "customer.subscription.updated",
+        created: 1750000701,
+        data: {
+          object: {
+            id: "sub_123",
+            customer: "cus_123",
+            status: "active",
+            metadata: { agencyId: "ag_1", plan: "starter" },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(sparse.plan).toBeUndefined();
+  });
+
+  test("invoice.paid handles mid-cycle all-proration tie-breaks and negative-total credit invoices", () => {
+    const allProration = normalizeStripeEvent(
+      {
+        type: "invoice.paid",
+        created: 1750000800,
+        data: {
+          object: {
+            customer: "cus_123",
+            subscription: "sub_live",
+            amount_paid: 12000,
+            total: 12000,
+            lines: {
+              data: [
+                {
+                  proration: true,
+                  amount: -5000,
+                  price: { id: "price_starter_123" },
+                  period: { end: 1753600000 },
+                },
+                {
+                  proration: true,
+                  amount: 17000,
+                  price: { id: "price_pro_456" },
+                  period: { end: 1753600000 },
+                },
+              ],
+            },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(allProration.plan).toBe("pro");
+    expect(allProration.status).toBe("active");
+
+    const creditInvoice = normalizeStripeEvent(
+      {
+        type: "invoice.paid",
+        created: 1750000801,
+        data: {
+          object: {
+            customer: "cus_123",
+            subscription: "sub_live",
+            amount_paid: 0,
+            total: -4500,
+            lines: {
+              data: [
+                {
+                  proration: true,
+                  amount: -4500,
+                  price: { id: "price_starter_123" },
+                  period: { end: 1753600000 },
+                },
+              ],
+            },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(creditInvoice.status).toBeUndefined();
   });
 });
 
