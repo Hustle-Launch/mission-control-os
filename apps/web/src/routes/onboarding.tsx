@@ -12,14 +12,10 @@ import { Button } from "@/components/mc/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { Input } from "@/components/mc/input";
 import { useMcAuth } from "@/lib/clerk-auth";
-import {
-  loadPlanIntent,
-  reconcilePlanIntentSession,
-  savePlanIntent,
-  validatePlanSearch,
-} from "@/lib/plan-intent";
+import { validatePlanSearch } from "@/lib/plan-intent";
+import { usePlanIntent } from "@/lib/use-plan-intent";
 import { privatePageHead } from "@/lib/seo";
-import { PLANS, type PlanId } from "../../convex/lib/plans";
+import { PLANS } from "../../convex/lib/plans";
 import {
   clampOnboardingStep,
   ONBOARDING_DONE_STEP,
@@ -63,24 +59,22 @@ function Onboarding() {
   const { isAuthenticated } = useConvexAuth();
   const { organization } = useOrganization();
 
-  const [planIntent, setPlanIntent] = useState<PlanId | null>(
-    () => search.plan ?? loadPlanIntent(),
-  );
+  const prevOrgIdRef = useRef<string | null | undefined>(orgId);
+  const { planIntent, clear: clearPlan } = usePlanIntent({
+    urlPlan: search.plan,
+    rehydrateDeps: [isLoaded, isSignedIn, userId, orgId],
+  });
 
   useEffect(() => {
-    if (isLoaded) {
-      reconcilePlanIntentSession({
-        isLoaded: true,
-        isSignedIn: Boolean(isSignedIn),
-        pendingOrgTask: false,
-        userId,
-        orgId,
-      });
+    const prev = prevOrgIdRef.current;
+    prevOrgIdRef.current = orgId;
+    if (prev && orgId && prev !== orgId) {
+      clearPlan();
+      if (search.plan) {
+        void navigate({ to: "/onboarding", search: {}, replace: true });
+      }
     }
-    const resolved = search.plan ?? loadPlanIntent();
-    if (search.plan) savePlanIntent(search.plan);
-    setPlanIntent(resolved);
-  }, [search.plan, isLoaded, isSignedIn, userId, orgId]);
+  }, [orgId, search.plan, clearPlan, navigate]);
 
   const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
 
@@ -336,7 +330,7 @@ function Onboarding() {
         right away.
       </p>
 
-      {selectedPlanMeta ? (
+      {selectedPlanMeta && isAdmin ? (
         <div className="mb-6 max-w-[44rem] flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-4 py-3 text-xs text-[var(--color-mocha-text)]">
           <p>
             Selected plan:{" "}
@@ -351,7 +345,13 @@ function Onboarding() {
             variant="secondary"
             className="whitespace-normal h-auto py-1.5 text-center"
             disabled={saving}
-            onClick={() => void finishOnboarding("/app/settings")}
+            aria-busy={saving}
+            onClick={() =>
+              void navigate({
+                to: "/app/settings",
+                search: planIntent ? { plan: planIntent } : {},
+              })
+            }
           >
             Skip setup &amp; continue to {selectedPlanMeta.label} billing
           </Button>

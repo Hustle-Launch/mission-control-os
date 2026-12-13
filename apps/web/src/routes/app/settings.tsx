@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useOrganization, useUser } from "@clerk/tanstack-react-start";
 import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
@@ -12,23 +12,20 @@ import {
   getEffectiveSeatLimit,
   getPlanDisplayMeta,
   hasLiveStripeSub,
+  hasSeatSyncDrift as computeHasSeatSyncDrift,
   hasStripeCustomer,
   isCurrentPlanStatus,
   isPaymentRecoveryStatus,
   normalizeBillingStatus,
   PLAN_ORDER,
+  PLANS,
   resolveCancellationPath,
   resolvePlanCardMode,
   type BillingLike,
   type PlanId,
 } from "@/lib/billing-ui";
-import {
-  clearPlanIntent,
-  loadPlanIntent,
-  reconcilePlanIntentSession,
-  savePlanIntent,
-  validateSettingsSearch,
-} from "@/lib/plan-intent";
+import { validateSettingsSearch } from "@/lib/plan-intent";
+import { usePlanIntent } from "@/lib/use-plan-intent";
 import { onboardingDoneStorageKey } from "@/routes/onboarding";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/mc/card";
 import { Badge } from "@/components/mc/badge";
@@ -59,6 +56,7 @@ type BillingBusyAction =
 
 function SettingsPage() {
   const search = Route.useSearch();
+  const navigate = useNavigate();
   const { isLoaded, isSignedIn, userId, orgId, orgRole } = useMcAuth();
   const { isAuthenticated } = useConvexAuth();
   const isAdmin = useIsAgencyAdmin();
@@ -71,9 +69,11 @@ function SettingsPage() {
   const billingLoaded = billing !== undefined;
 
   const [localOnboardingDone, setLocalOnboardingDone] = useState(false);
-  const [highlightedPlan, setHighlightedPlan] = useState<PlanId | null>(() =>
-    search.billing === "success" ? null : (search.plan ?? loadPlanIntent()),
-  );
+  const { planIntent: highlightedPlan, clear: clearHighlightedPlan } = usePlanIntent({
+    urlPlan: search.plan,
+    suppressed: search.billing === "success",
+    rehydrateDeps: [isLoaded, isSignedIn, userId, orgId],
+  });
 
   useEffect(() => {
     if (!orgId) {
@@ -108,30 +108,32 @@ function SettingsPage() {
   const wasConfirmOpenRef = useRef(false);
   const billBusy = billBusyAction !== null;
 
+  const prevOrgIdRef = useRef<string | null | undefined>(orgId);
+  const lastReloadedSyncRef = useRef<string | null>(null);
+
+  // Clear org-scoped banners and stale URL params when switching orgs while on /app/settings
   useEffect(() => {
-    if (isLoaded) {
-      reconcilePlanIntentSession({
-        isLoaded: true,
-        isSignedIn: Boolean(isSignedIn),
-        pendingOrgTask: false,
-        userId,
-        orgId,
-      });
+    const prev = prevOrgIdRef.current;
+    prevOrgIdRef.current = orgId;
+    if (prev && orgId && prev !== orgId) {
+      clearHighlightedPlan();
+      setBillNote(null);
+      setBillError(null);
+      if (search.plan || search.billing || search.session_id) {
+        void navigate({ to: "/app/settings", search: {}, replace: true });
+      }
     }
+  }, [orgId, search.plan, search.billing, search.session_id, clearHighlightedPlan, navigate]);
+
+  // Checkout callback banners: scoped strictly to search callback params so auth ticks never wipe errors
+  useEffect(() => {
     if (search.billing === "success") {
-      clearPlanIntent();
-      setHighlightedPlan(null);
+      clearHighlightedPlan();
       setBillNote(
         "Checkout complete — activating your plan and syncing your team seat limit now. This page updates automatically.",
       );
       setBillError(null);
       return;
-    }
-    if (search.plan) {
-      savePlanIntent(search.plan);
-      setHighlightedPlan(search.plan);
-    } else {
-      setHighlightedPlan(loadPlanIntent());
     }
     if (search.billing === "cancel") {
       const canceledLabel = search.plan ? getPlanDisplayMeta(null, search.plan).label : null;
@@ -142,7 +144,7 @@ function SettingsPage() {
       );
       setBillError(null);
     }
-  }, [search.billing, search.plan, isLoaded, isSignedIn, userId, orgId]);
+  }, [search.billing, search.plan, clearHighlightedPlan]);
 
   // Reset pending redirect busy state when returning via browser back/forward cache
   useEffect(() => {
@@ -166,24 +168,59 @@ function SettingsPage() {
   const effectiveSeatLimit = billingLoaded ? getEffectiveSeatLimit(billing) : null;
   const clerkMembersCount =
     typeof organization?.membersCount === "number" ? organization.membersCount : null;
+  const clerkPendingInvites =
+    typeof organization?.pendingInvitationsCount === "number"
+      ? organization.pendingInvitationsCount
+      : 0;
+  const occupiedSeats =
+    clerkMembersCount !== null ? clerkMembersCount + clerkPendingInvites : null;
   // Preserve 0 (Clerk's unlimited-memberships sentinel) so uncapped orgs are flagged as drift.
   const clerkMaxSeats =
     typeof organization?.maxAllowedMemberships === "number"
       ? organization.maxAllowedMemberships
       : null;
-  const isMockSub = Boolean(billing?.stripeSubscriptionId?.startsWith("sub_mock_"));
   const isOverSeatLimit =
     effectiveSeatLimit !== null &&
-    clerkMembersCount !== null &&
-    clerkMembersCount > effectiveSeatLimit;
-  const hasSeatSyncDrift =
-    billingLoaded &&
-    !showDevMock &&
-    !isMockSub &&
-    effectiveSeatLimit !== null &&
-    ((hasLiveSub && billing?.clerkSyncedSeats == null) ||
-      (billing?.clerkSyncedSeats != null && billing.clerkSyncedSeats !== effectiveSeatLimit) ||
-      (clerkMaxSeats !== null && clerkMaxSeats !== effectiveSeatLimit));
+    occupiedSeats !== null &&
+    occupiedSeats > effectiveSeatLimit;
+  const hasSeatSyncDrift = computeHasSeatSyncDrift({
+    billingLoaded,
+    showDevMock,
+    billing,
+    clerkMaxSeats,
+  });
+
+  // Update post-checkout note once reactive subscription status settles to active/trialing
+  useEffect(() => {
+    if (
+      search.billing === "success" &&
+      billingLoaded &&
+      (status === "active" || status === "trialing")
+    ) {
+      const planLabel = billing?.plan ? getPlanDisplayMeta(billing, billing.plan).label : "Your plan";
+      setBillNote(`${planLabel} is active (${effectiveSeatLimit ?? 3} team seats).`);
+    }
+  }, [search.billing, billingLoaded, status, billing, effectiveSeatLimit]);
+
+  // Auto-refresh Clerk organization metadata once after Convex seat sync converges
+  useEffect(() => {
+    if (
+      !billingLoaded ||
+      !orgId ||
+      effectiveSeatLimit === null ||
+      billing?.clerkSyncedSeats !== effectiveSeatLimit ||
+      clerkMaxSeats === null ||
+      clerkMaxSeats === effectiveSeatLimit
+    ) {
+      return;
+    }
+    const syncKey = `${orgId}:${billing.clerkSyncedSeats}`;
+    if (lastReloadedSyncRef.current === syncKey) return;
+    lastReloadedSyncRef.current = syncKey;
+    void organization?.reload?.().catch(() => {
+      /* non-fatal */
+    });
+  }, [billingLoaded, orgId, effectiveSeatLimit, billing?.clerkSyncedSeats, clerkMaxSeats, organization]);
 
   useEffect(() => {
     if (cancelPath !== "mock" && confirmCancel) {
@@ -389,8 +426,9 @@ function SettingsPage() {
             <div>
               <CardTitle as="h2" className="text-base">Subscription &amp; Billing</CardTitle>
               <CardDescription>
-                Flat monthly agency plans ($99 / $299 / $699) via Stripe. Switch tiers or cancel
-                renewal anytime in the Stripe Billing Portal.
+                Flat monthly agency plans (
+                {PLAN_ORDER.map((id) => `$${PLANS[id].priceMonthly}`).join(" / ")}) via Stripe.
+                Switch tiers or cancel renewal anytime in the Stripe Billing Portal.
               </CardDescription>
             </div>
             {stripeMode === "test" ? (
@@ -437,6 +475,29 @@ function SettingsPage() {
               )}
             </div>
           ) : null}
+
+          <p
+            role="status"
+            aria-live="polite"
+            className={
+              billNote
+                ? "rounded-[var(--radius-sm)] border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3 py-2 text-xs text-[var(--color-brand-sky)]"
+                : "sr-only"
+            }
+          >
+            {billNote ?? ""}
+          </p>
+          <p
+            role="alert"
+            aria-live="assertive"
+            className={
+              billError
+                ? "rounded-[var(--radius-sm)] border border-[var(--color-mocha-red)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-xs text-[var(--color-mocha-red)]"
+                : "sr-only"
+            }
+          >
+            {billError ?? ""}
+          </p>
 
           <div className="flex flex-wrap gap-2 items-center">
             {!billingLoaded ? (
@@ -485,11 +546,18 @@ function SettingsPage() {
                         {" "}
                         · {clerkMembersCount} active{" "}
                         {clerkMembersCount === 1 ? "member" : "members"}
+                        {clerkPendingInvites > 0
+                          ? ` + ${clerkPendingInvites} pending ${
+                              clerkPendingInvites === 1 ? "invite" : "invites"
+                            }`
+                          : ""}
                       </span>
                     ) : null}
                   </div>
                   <p className="text-[var(--color-mocha-subtext0)]">
-                    Invite teammates from the organization switcher in the top bar →{" "}
+                    {isAdmin
+                      ? "Invite teammates from the organization switcher in the top bar → "
+                      : "Agency Admins can invite teammates from the organization switcher in the top bar → "}
                     <strong>Manage</strong> → <strong>Members</strong>.
                   </p>
                 </>
@@ -510,16 +578,25 @@ function SettingsPage() {
             ) : null}
           </div>
 
-          {isOverSeatLimit ? (
-            <p
-              role="alert"
-              className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-peach)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-xs text-[var(--color-mocha-peach)]"
-            >
-              Your organization currently has {clerkMembersCount} members, which exceeds your{" "}
-              {effectiveSeatLimit}-seat plan allowance. Upgrade your tier or remove excess members
-              in Manage → Members, then click Resync team seats.
-            </p>
-          ) : null}
+          <p
+            role="alert"
+            aria-live="assertive"
+            className={
+              isOverSeatLimit
+                ? "rounded-[var(--radius-sm)] border border-[var(--color-mocha-peach)] bg-[var(--color-mocha-surface0)] px-3 py-2 text-xs text-[var(--color-mocha-peach)]"
+                : "sr-only"
+            }
+          >
+            {isOverSeatLimit
+              ? isAdmin
+                ? `Your organization currently uses ${occupiedSeats} seats (${clerkMembersCount} members${
+                    clerkPendingInvites > 0 ? ` + ${clerkPendingInvites} pending invites` : ""
+                  }), which exceeds your ${effectiveSeatLimit}-seat plan allowance. Upgrade your tier or remove excess members/invites in Manage → Members${
+                    hasSeatSyncDrift ? ", then click Resync team seats" : ""
+                  }.`
+                : `Your organization currently uses ${occupiedSeats} seats, which exceeds your ${effectiveSeatLimit}-seat plan allowance. Ask an Agency Admin to upgrade your tier or remove excess members/invites in Manage → Members.`
+              : ""}
+          </p>
 
           {!isAdmin ? (
             <p
@@ -822,21 +899,6 @@ function SettingsPage() {
               .
             </p>
           ) : null}
-
-          <p
-            role="status"
-            aria-live="polite"
-            className={billNote ? "text-xs text-[var(--color-brand-sky)]" : "sr-only"}
-          >
-            {billNote ?? ""}
-          </p>
-          <p
-            role="alert"
-            aria-live="assertive"
-            className={billError ? "text-xs text-[var(--color-mocha-red)]" : "sr-only"}
-          >
-            {billError ?? ""}
-          </p>
         </CardContent>
       </Card>
 
@@ -857,6 +919,7 @@ function SettingsPage() {
               type="url"
               value={hookUrl}
               disabled={!isAdmin || hookBusy}
+              aria-describedby={!isAdmin ? "webhook-admin-note" : undefined}
               onChange={(e) => setHookUrl(e.target.value)}
               placeholder="https://hooks.youragency.com/mission-control"
             />
@@ -867,11 +930,12 @@ function SettingsPage() {
             onClick={() => void testWebhook()}
             disabled={!isAdmin || hookBusy || !hookUrl.trim()}
             aria-busy={hookBusy}
+            aria-describedby={!isAdmin ? "webhook-admin-note" : undefined}
           >
             {hookBusy ? "Sending…" : "Send test webhook"}
           </Button>
           {!isAdmin ? (
-            <p className="text-xs text-[var(--color-mocha-subtext0)]">
+            <p id="webhook-admin-note" className="text-xs text-[var(--color-mocha-subtext0)]">
               Admin role required to send outbound webhooks.
             </p>
           ) : null}

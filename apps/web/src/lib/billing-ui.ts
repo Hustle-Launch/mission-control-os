@@ -130,6 +130,35 @@ export function getEffectiveSeatLimit(billing: BillingLike | null | undefined): 
 }
 
 /**
+ * Pure detector for Clerk Organization seat-cap drift (including Clerk's `0` unlimited sentinel).
+ * Suppressed for loading state, dev-mock mode, and `sub_mock_*` subscriptions (trimmed).
+ */
+export function hasSeatSyncDrift(opts: {
+  billingLoaded: boolean;
+  showDevMock: boolean;
+  billing: BillingLike | null | undefined;
+  clerkMaxSeats: number | null;
+}): boolean {
+  const { billingLoaded, showDevMock, billing, clerkMaxSeats } = opts;
+  if (!billingLoaded || showDevMock) return false;
+  const trimmedSubId =
+    typeof billing?.stripeSubscriptionId === "string"
+      ? billing.stripeSubscriptionId.trim()
+      : "";
+  if (trimmedSubId.startsWith("sub_mock_")) return false;
+
+  const effectiveSeatLimit = getEffectiveSeatLimit(billing);
+  const liveSub = hasLiveStripeSub(billing);
+  const syncedSeats = billing?.clerkSyncedSeats;
+
+  return (
+    (liveSub && syncedSeats == null) ||
+    (syncedSeats != null && syncedSeats !== effectiveSeatLimit) ||
+    (clerkMaxSeats !== null && clerkMaxSeats !== effectiveSeatLimit)
+  );
+}
+
+/**
  * Skew-safe check for a real (non-mock) Stripe customer ID.
  * When `stripeCustomerId` is present on the DTO (including `null` or `""`),
  * it is authoritative so `cus_mock_*` can never be masked by a stale boolean.

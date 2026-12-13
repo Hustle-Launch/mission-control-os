@@ -13,12 +13,10 @@ import { Button } from "@/components/mc/button";
 import { Input } from "@/components/mc/input";
 import {
   buildPathWithPlan,
-  clearPlanIntent,
-  loadPlanIntent,
-  reconcilePlanIntentSession,
   savePlanIntent,
   validatePlanSearch,
 } from "@/lib/plan-intent";
+import { usePlanIntent } from "@/lib/use-plan-intent";
 import { privatePageHead } from "@/lib/seo";
 import { PLANS, type PlanId } from "../../convex/lib/plans";
 
@@ -107,27 +105,12 @@ function SelectAgencyPage() {
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
   const needsAgency = pendingOrgTask || (isSignedIn && !orgId);
 
-  // Synchronously capture plan intent before first-commit effects run; re-sync after auth loads
-  // so sign-out or org-to-org switch clears stale sessionStorage before redirecting.
-  const initialPlan = search.plan ?? loadPlanIntent();
-  const planIntentRef = useRef<PlanId | null>(initialPlan);
-  const [planIntent, setPlanIntent] = useState<PlanId | null>(initialPlan);
-
-  useEffect(() => {
-    if (isLoaded && sessionLoaded) {
-      reconcilePlanIntentSession({
-        isLoaded: true,
-        isSignedIn: Boolean(isSignedIn),
-        pendingOrgTask,
-        userId,
-        orgId,
-      });
-    }
-    const resolved = search.plan ?? loadPlanIntent();
-    if (search.plan) savePlanIntent(search.plan);
-    planIntentRef.current = resolved;
-    setPlanIntent(resolved);
-  }, [search.plan, isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId]);
+  // Hydrate plan intent post-mount (after __root.tsx PlanIntentSessionSync reconciles).
+  // Effect order in this component guarantees planIntentRef is populated before auto-redirect runs.
+  const { planIntent, planIntentRef, markSigningOut } = usePlanIntent({
+    urlPlan: search.plan,
+    rehydrateDeps: [isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId],
+  });
 
   const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
 
@@ -277,7 +260,7 @@ function SelectAgencyPage() {
 
   if (orgId && !pendingOrgTask) {
     return (
-      <AgencyShell subtitle="Opening cockpit…">
+      <AgencyShell subtitle={planIntent ? "Opening billing…" : "Opening cockpit…"}>
         <div className="mc-glass space-y-4 rounded-[var(--radius-lg)] border border-[var(--color-mocha-surface1)] p-6 text-center">
           <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
             Agency ready
@@ -336,10 +319,10 @@ function SelectAgencyPage() {
 
         {orgsLoaded && memberships.length > 0 ? (
           <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-mocha-subtext0)]">
+            <h2 className="text-xs font-medium uppercase tracking-wide text-[var(--color-mocha-subtext0)]">
               Your agencies
-            </p>
-            <ul className="space-y-2">
+            </h2>
+            <ul role="list" className="space-y-2">
               {memberships.map((m) => (
                 <li key={m.id}>
                   <button
@@ -408,24 +391,32 @@ function SelectAgencyPage() {
           </Button>
         </form>
 
-        {user ? (
-          <p className="text-center text-xs text-[var(--color-mocha-subtext0)]">
-            Signed in as {user.primaryEmailAddress?.emailAddress}
-            {" · "}
-            <button
-              type="button"
-              className="text-[var(--color-brand-sky)] underline"
-              onClick={() => {
-                clearPlanIntent();
-                setPlanIntent(null);
-                planIntentRef.current = null;
-                void clerk.signOut({ redirectUrl: "/" });
-              }}
-            >
-              Sign out
-            </button>
+        <div className="space-y-2 text-center text-xs text-[var(--color-mocha-subtext0)]">
+          <p>
+            Invited to a Client Portal?{" "}
+            <Link to="/portal" className="text-[var(--color-brand-sky)] underline">
+              Open Client Portal
+            </Link>
           </p>
-        ) : null}
+          {user ? (
+            <p>
+              Signed in as {user.primaryEmailAddress?.emailAddress}
+              {" · "}
+              <button
+                type="button"
+                className="text-[var(--color-brand-sky)] underline"
+                onClick={() => {
+                  markSigningOut(true);
+                  void clerk.signOut({ redirectUrl: "/" }).catch(() => {
+                    markSigningOut(false);
+                  });
+                }}
+              >
+                Sign out
+              </button>
+            </p>
+          ) : null}
+        </div>
       </div>
     </AgencyShell>
   );

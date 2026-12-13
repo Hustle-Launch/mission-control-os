@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   buildClerkOrgSeatLimitRequest,
   buildStripePortalSessionBody,
+  classifyClerkSeatSyncResponse,
   classifyStripeMode,
   computeSubscriptionTransition,
   hasActiveRealStripeSubscription,
@@ -113,6 +114,13 @@ describe("Stripe price mapping & mode classification", () => {
     expect(readStripePortalConfigurationId({ STRIPE_PORTAL_CONFIGURATION_ID: "bad_id" }).ok).toBe(
       false,
     );
+    expect(readStripePortalConfigurationId({ STRIPE_PORTAL_CONFIGURATION_ID: "bpc_" }).ok).toBe(
+      false,
+    );
+    expect(
+      readStripePortalConfigurationId({ STRIPE_PORTAL_CONFIGURATION_ID: "  bpc_abc_1  " }),
+    ).toEqual({ ok: true, configurationId: "bpc_abc_1" });
+
     const liveUnpinned = buildStripePortalSessionBody({
       customerId: "cus_123",
       returnUrl: "https://mc.hustlelaunch.com/app/settings",
@@ -130,7 +138,28 @@ describe("Stripe price mapping & mode classification", () => {
     expect(testUnpinned.ok).toBe(true);
     if (testUnpinned.ok) {
       expect(testUnpinned.body.get("configuration")).toBeNull();
+      expect(testUnpinned.body.get("return_url")).toBe("http://127.0.0.1:5173/app/settings");
     }
+
+    const testPinned = buildStripePortalSessionBody({
+      customerId: "cus_123",
+      returnUrl: "http://127.0.0.1:5173/app/settings",
+      mode: "test",
+      env: { STRIPE_PORTAL_CONFIGURATION_ID: "bpc_test_999" },
+    });
+    expect(testPinned.ok).toBe(true);
+    if (testPinned.ok) {
+      expect(testPinned.body.get("configuration")).toBe("bpc_test_999");
+    }
+
+    expect(
+      buildStripePortalSessionBody({
+        customerId: "cus_123",
+        returnUrl: "http://127.0.0.1:5173/app/settings",
+        mode: "test",
+        env: { STRIPE_PORTAL_CONFIGURATION_ID: "invalid_cfg" },
+      }).ok,
+    ).toBe(false);
 
     const livePinned = buildStripePortalSessionBody({
       customerId: "cus_123",
@@ -142,6 +171,7 @@ describe("Stripe price mapping & mode classification", () => {
     if (livePinned.ok) {
       expect(livePinned.body.get("configuration")).toBe("bpc_test_123456");
       expect(livePinned.body.get("customer")).toBe("cus_123");
+      expect(livePinned.body.get("return_url")).toBe("https://mc.hustlelaunch.com/app/settings");
     }
   });
 
@@ -155,6 +185,44 @@ describe("Stripe price mapping & mode classification", () => {
         issuerDomain: "https://clerk.mc.hustlelaunch.com",
       }),
     ).toEqual({ ok: true, mode: "live" });
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeLiveKey,
+        issuerDomain: "http://clerk.mc.hustlelaunch.com",
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeTestKey,
+        issuerDomain: "https://famous-salmon-94.clerk.accounts.dev",
+      }),
+    ).toEqual({ ok: true, mode: "test" });
+    expect(
+      validateClerkSecretForIssuer({
+        clerkSecretKey: fakeTestKey,
+        issuerDomain: undefined,
+      }),
+    ).toEqual({ ok: true, mode: "test" });
+    expect(validateClerkSecretForIssuer({ clerkSecretKey: "", issuerDomain: undefined }).ok).toBe(false);
+    const fakePubKey = ["pk", "live", "abcdefgh1234"].join("_");
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: fakePubKey, issuerDomain: undefined }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: "sk_live_short", issuerDomain: "https://clerk.mc.hustlelaunch.com" }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: fakeLiveKey, issuerDomain: "clerk.mc.hustlelaunch.com" }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: fakeLiveKey, issuerDomain: "https://localhost" }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: fakeLiveKey, issuerDomain: "https://127.0.0.1" }).ok,
+    ).toBe(false);
+    expect(
+      validateClerkSecretForIssuer({ clerkSecretKey: fakeLiveKey, issuerDomain: "https://app.localhost" }).ok,
+    ).toBe(false);
     expect(
       validateClerkSecretForIssuer({
         clerkSecretKey: fakeLiveKey,
@@ -181,32 +249,59 @@ describe("Stripe price mapping & mode classification", () => {
         secretKey: undefined,
       }),
     ).toMatchObject({ ok: false, skipped: true });
-
-    // Reject 0 (unlimited sentinel), >500, and bad org IDs
     expect(
       buildClerkOrgSeatLimitRequest({
         clerkOrgId: "org_abc12345",
-        maxAllowedMemberships: 0,
-        secretKey: fakeLiveKey,
-        issuerDomain: "https://clerk.mc.hustlelaunch.com",
-      }),
-    ).toMatchObject({ ok: false, skipped: false });
-    expect(
-      buildClerkOrgSeatLimitRequest({
-        clerkOrgId: "org_abc12345",
-        maxAllowedMemberships: 501,
-        secretKey: fakeLiveKey,
-        issuerDomain: "https://clerk.mc.hustlelaunch.com",
-      }),
-    ).toMatchObject({ ok: false, skipped: false });
-    expect(
-      buildClerkOrgSeatLimitRequest({
-        clerkOrgId: "bad_org",
         maxAllowedMemberships: 15,
-        secretKey: fakeLiveKey,
+        secretKey: "   ",
+      }),
+    ).toMatchObject({ ok: false, skipped: true });
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 15,
+        secretKey: fakeTestKey,
         issuerDomain: "https://clerk.mc.hustlelaunch.com",
       }),
     ).toMatchObject({ ok: false, skipped: false });
+
+    // Reject 0 (unlimited sentinel), negative, non-integer, >500, and bad/traversal org IDs
+    for (const badSeats of [0, -1, 15.5, Number.NaN, 501]) {
+      expect(
+        buildClerkOrgSeatLimitRequest({
+          clerkOrgId: "org_abc12345",
+          maxAllowedMemberships: badSeats,
+          secretKey: fakeLiveKey,
+          issuerDomain: "https://clerk.mc.hustlelaunch.com",
+        }),
+      ).toMatchObject({ ok: false, skipped: false });
+    }
+    for (const badOrg of ["bad_org", "org_123", "org_abc/../x"]) {
+      expect(
+        buildClerkOrgSeatLimitRequest({
+          clerkOrgId: badOrg,
+          maxAllowedMemberships: 15,
+          secretKey: fakeLiveKey,
+          issuerDomain: "https://clerk.mc.hustlelaunch.com",
+        }),
+      ).toMatchObject({ ok: false, skipped: false });
+    }
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 1,
+        secretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }).ok,
+    ).toBe(true);
+    expect(
+      buildClerkOrgSeatLimitRequest({
+        clerkOrgId: "org_abc12345",
+        maxAllowedMemberships: 500,
+        secretKey: fakeLiveKey,
+        issuerDomain: "https://clerk.mc.hustlelaunch.com",
+      }).ok,
+    ).toBe(true);
 
     const req = buildClerkOrgSeatLimitRequest({
       clerkOrgId: "org_abc12345",
@@ -217,8 +312,56 @@ describe("Stripe price mapping & mode classification", () => {
     expect(req.ok).toBe(true);
     if (req.ok) {
       expect(req.url).toBe("https://api.clerk.com/v1/organizations/org_abc12345");
+      expect(req.headers).toEqual({
+        Authorization: `Bearer ${fakeLiveKey}`,
+        "Content-Type": "application/json",
+      });
       expect(JSON.parse(req.body)).toEqual({ max_allowed_memberships: 15 });
     }
+  });
+
+  test("classifyClerkSeatSyncResponse handles 200, 422, 429 (preserving force & Retry-After), 5xx, and exhausted retries", () => {
+    expect(classifyClerkSeatSyncResponse({ status: 200, attempt: 0 })).toEqual({ outcome: "ok" });
+    expect(classifyClerkSeatSyncResponse({ status: 422, attempt: 0, force: true })).toEqual({
+      outcome: "blocked_422",
+      clearSyncedSeats: false,
+    });
+    expect(
+      classifyClerkSeatSyncResponse({ status: 429, attempt: 0, force: true, retryAfterHeader: "12" }),
+    ).toEqual({
+      outcome: "retry",
+      clearSyncedSeats: true,
+      retryDelayMs: 12_000,
+      nextAttempt: 1,
+      forwardForce: true,
+    });
+    // Non-forced 429 does not clear synced seats and caps huge Retry-After at 5 minutes
+    expect(
+      classifyClerkSeatSyncResponse({ status: 429, attempt: 0, force: false, retryAfterHeader: "9999" }),
+    ).toEqual({
+      outcome: "retry",
+      clearSyncedSeats: false,
+      retryDelayMs: 300_000,
+      nextAttempt: 1,
+      forwardForce: false,
+    });
+    // Network timeout / 500 clears synced seats and schedules retry
+    expect(classifyClerkSeatSyncResponse({ status: null, attempt: 1, force: false })).toEqual({
+      outcome: "retry",
+      clearSyncedSeats: true,
+      retryDelayMs: 20_000,
+      nextAttempt: 2,
+      forwardForce: false,
+    });
+    // Exhausted retries fail cleanly while preserving ambiguous clear flag
+    expect(classifyClerkSeatSyncResponse({ status: 503, attempt: 4, force: true })).toEqual({
+      outcome: "failed",
+      clearSyncedSeats: true,
+    });
+    expect(classifyClerkSeatSyncResponse({ status: 403, attempt: 0, force: false })).toEqual({
+      outcome: "failed",
+      clearSyncedSeats: false,
+    });
   });
 });
 
@@ -551,6 +694,133 @@ describe("normalizeStripeEvent (legacy + 2025+ basil API)", () => {
       PRICE_MAP,
     );
     expect(creditInvoice.status).toBeUndefined();
+    expect(creditInvoice.plan).toBeUndefined();
+    expect(creditInvoice.currentPeriodEnd).toBeUndefined();
+    expect(shouldDispatchStripeEvent(creditInvoice)).toBe(false);
+
+    // 2025-03-31.basil parent.invoice_item_details.proration & subscription_item_details.proration exclusion
+    const basilProration = normalizeStripeEvent(
+      {
+        type: "invoice.paid",
+        created: 1750000802,
+        data: {
+          object: {
+            customer: "cus_123",
+            subscription: "sub_live",
+            amount_paid: 29900,
+            total: 29900,
+            lines: {
+              data: [
+                {
+                  amount: 5000,
+                  parent: { invoice_item_details: { proration: true } },
+                  pricing: { price_details: { price: "price_starter_123" } },
+                  period: { end: 1759999999 },
+                },
+                {
+                  amount: 10000,
+                  parent: { subscription_item_details: { proration: true } },
+                  pricing: { price_details: { price: "price_starter_123" } },
+                  period: { end: 1759999999 },
+                },
+                {
+                  amount: 29900,
+                  pricing: { price_details: { price: "price_pro_456" } },
+                  period: { end: 1753600000 },
+                },
+              ],
+            },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(basilProration.plan).toBe("pro");
+    expect(basilProration.currentPeriodEnd).toBe(1753600000 * 1000);
+
+    // Tier-3 $0 proration + negative credit selects $0 line, never negative credit line
+    const zeroAndNegative = normalizeStripeEvent(
+      {
+        type: "invoice.paid",
+        created: 1750000803,
+        data: {
+          object: {
+            customer: "cus_123",
+            subscription: "sub_live",
+            amount_paid: 0,
+            total: undefined,
+            lines: {
+              data: [
+                { proration: true, amount: -4500, price: { id: "price_starter_123" }, period: { end: 1753600000 } },
+                { proration: true, amount: 0, price: { id: "price_pro_456" }, period: { end: 1753600000 } },
+              ],
+            },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(zeroAndNegative.plan).toBe("pro");
+    expect(zeroAndNegative.status).toBeUndefined();
+
+    // Invoice with amount_paid=0 but positive total (paid via customer credit balance) still activates
+    const paidByBalance = normalizeStripeEvent(
+      {
+        type: "invoice.paid",
+        created: 1750000804,
+        data: {
+          object: {
+            customer: "cus_123",
+            subscription: "sub_live",
+            amount_paid: 0,
+            total: 29900,
+            lines: {
+              data: [
+                { amount: 29900, price: { id: "price_pro_456" }, period: { end: 1753600000 } },
+              ],
+            },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(paidByBalance.status).toBe("active");
+
+    // subscription.created falls back to metadata.plan when priceId omitted; canceled forces cancelAtPeriodEnd=false
+    const createdMetaFallback = normalizeStripeEvent(
+      {
+        type: "customer.subscription.created",
+        created: 1750000805,
+        data: {
+          object: {
+            id: "sub_new",
+            customer: "cus_123",
+            status: "active",
+            metadata: { agencyId: "ag_1", plan: "pro" },
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(createdMetaFallback.plan).toBe("pro");
+
+    const updatedCanceled = normalizeStripeEvent(
+      {
+        type: "customer.subscription.updated",
+        created: 1750000806,
+        data: {
+          object: {
+            id: "sub_new",
+            customer: "cus_123",
+            status: "incomplete_expired",
+            cancel_at_period_end: true,
+          },
+        },
+      },
+      PRICE_MAP,
+    );
+    expect(updatedCanceled.status).toBe("canceled");
+    expect(updatedCanceled.cancelAtPeriodEnd).toBe(false);
   });
 });
 

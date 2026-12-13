@@ -3,7 +3,7 @@ import { UserButton, useSession } from "@clerk/tanstack-react-start";
 import { useMcAuth } from "@/lib/clerk-auth";
 import { LogoLockup } from "@/components/mc/logo";
 import { STATIONS } from "@/components/landing/stations";
-import { CANONICAL_ORIGIN, publicPageHead } from "@/lib/seo";
+import { buildLandingJsonLd, GITHUB_REPO_URL, publicPageHead } from "@/lib/seo";
 import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
 import {
   ArrowRight,
@@ -27,61 +27,13 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
-const GITHUB_URL = "https://github.com/Hustle-Launch/mission-control-os";
+const GITHUB_URL = GITHUB_REPO_URL;
 
 const WorldStage = lazy(() =>
   import("@/components/landing/world-stage").then((m) => ({ default: m.WorldStage })),
 );
 
-const LANDING_JSON_LD = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": `${CANONICAL_ORIGIN}/#organization`,
-      name: "Hustle Launch",
-      url: CANONICAL_ORIGIN,
-      sameAs: [GITHUB_URL],
-    },
-    {
-      "@type": "WebSite",
-      "@id": `${CANONICAL_ORIGIN}/#website`,
-      name: "Mission Control OS",
-      url: CANONICAL_ORIGIN,
-      publisher: { "@id": `${CANONICAL_ORIGIN}/#organization` },
-    },
-    {
-      "@type": "SoftwareApplication",
-      "@id": `${CANONICAL_ORIGIN}/#software`,
-      name: "Mission Control OS",
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web, macOS, Linux, Windows",
-      url: CANONICAL_ORIGIN,
-      description:
-        "Local SEO and digital agency operating system combining technical site audits, local crawling, dual agency and client CRM, social approval calendars, and an isolated client portal.",
-      publisher: { "@id": `${CANONICAL_ORIGIN}/#organization` },
-      offers: PLAN_ORDER.map((id) => {
-        const plan = PLANS[id];
-        return {
-          "@type": "Offer",
-          name: `${plan.label} (${plan.seats} seats)`,
-          description: plan.summary,
-          price: plan.priceMonthly,
-          priceCurrency: "USD",
-          availability: "https://schema.org/InStock",
-          url: `${CANONICAL_ORIGIN}/#pricing`,
-          priceSpecification: {
-            "@type": "UnitPriceSpecification",
-            price: plan.priceMonthly,
-            priceCurrency: "USD",
-            billingDuration: 1,
-            unitCode: "MON",
-          },
-        };
-      }),
-    },
-  ],
-};
+const LANDING_JSON_LD = buildLandingJsonLd();
 
 export const Route = createFileRoute("/")({
   head: () =>
@@ -248,7 +200,7 @@ function Landing() {
               Audit
             </a>
             <a href="#pricing" className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white">
-              Plans
+              Pricing
             </a>
             <a
               href={GITHUB_URL}
@@ -541,7 +493,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="capabilities" className="bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="capabilities" className="scroll-mt-16 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Capabilities</SectionEyebrow>
@@ -630,7 +582,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="surfaces" className="bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="surfaces" className="scroll-mt-16 bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-2 lg:items-center">
             <div>
               <SectionEyebrow>Surfaces</SectionEyebrow>
@@ -799,7 +751,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="flight" className="bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
+        <section id="flight" className="scroll-mt-16 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Walkthrough</SectionEyebrow>
@@ -822,7 +774,7 @@ function Landing() {
         <section
           id="pricing"
           aria-labelledby="pricing-heading"
-          className="bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-16 bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-[960px] text-center">
@@ -844,7 +796,7 @@ function Landing() {
               >
                 {PLAN_TIERS.map((p) => {
                   const ctaLabel = isReadySignedIn
-                    ? `Manage ${p.label}`
+                    ? `Review ${p.label} in Billing`
                     : `Choose ${p.label}`;
                   const ctaClass = p.featured
                     ? "mt-6 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-center text-sm font-semibold text-zinc-900 transition hover:bg-zinc-100 whitespace-normal dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
@@ -1093,7 +1045,7 @@ function Landing() {
             <ul className="mt-3 space-y-2 text-zinc-500 dark:text-zinc-400">
               <li>
                 <a href="#pricing" className="hover:text-zinc-900 dark:hover:text-white">
-                  Plans
+                  Pricing
                 </a>
               </li>
               <li>

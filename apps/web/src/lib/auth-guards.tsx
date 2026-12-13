@@ -20,12 +20,12 @@ export function AgencyGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isLoaded || !sessionLoaded) return;
     if (pendingOrgTask || (isSignedIn && !orgId)) {
-      const urlPlan =
-        typeof window !== "undefined"
-          ? normalizePlanIntent(new URLSearchParams(window.location.search).get("plan"))
-          : null;
+      const params =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      const isCheckoutSuccess = params?.get("billing") === "success";
+      const urlPlan = !isCheckoutSuccess ? normalizePlanIntent(params?.get("plan")) : null;
       if (urlPlan) savePlanIntent(urlPlan);
-      const activePlan = urlPlan ?? loadPlanIntent();
+      const activePlan = isCheckoutSuccess ? null : (urlPlan ?? loadPlanIntent());
       void navigate({
         to: "/select-agency",
         search: activePlan ? { plan: activePlan } : {},
@@ -138,12 +138,15 @@ export function PortalGate({ children }: { children: React.ReactNode }) {
               Client Portal
             </h1>
             <CardDescription>
-              Sign in with the email address your agency invited to view shared reports and metrics.
+              Sign in or create an account with the email address your agency invited to view
+              shared reports and metrics.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <Button asChild className="w-full">
-              <Link to="/sign-in">Sign in</Link>
+              <Link to="/sign-in" search={{ next: "/portal" }}>
+                Sign in
+              </Link>
             </Button>
             <Link to="/" className="text-xs text-center text-[var(--color-mocha-subtext0)]">
               ← Back to home

@@ -4,12 +4,14 @@ import {
   extractValidatedAgencyId,
   generateAgentRefreshToken,
   isPrivateOrReservedIp,
+  isSyntheticStripeId,
   isValidEmail,
   normalizeEmailDomain,
   sha256Hex,
   stripCrlf,
   timingSafeEqual,
   validateOutboundWebhookUrl,
+  validateQaAgencyPurgeGuard,
   validateResendFromAddress,
   validateSameOriginUrl,
   validateWebhookIdempotencyKey,
@@ -189,25 +191,104 @@ describe("URL, email, HTML, domain, & token crypto helpers", () => {
     expect(normalizeEmailDomain("localhost").ok).toBe(false);
     expect(normalizeEmailDomain("bad domain.com").ok).toBe(false);
     expect(normalizeEmailDomain("hustlelaunch.com").ok).toBe(false);
+    expect(normalizeEmailDomain("HUSTLELAUNCH.COM.").ok).toBe(false);
     expect(normalizeEmailDomain("mc.hustlelaunch.com").ok).toBe(false);
-
-    expect(validateResendFromAddress("Mission Control <noreply@mail.agency.com>")).toEqual({
+    expect(normalizeEmailDomain("myhustlelaunch.com")).toEqual({
       ok: true,
-      from: "Mission Control <noreply@mail.agency.com>",
+      domain: "myhustlelaunch.com",
+    });
+
+    expect(validateResendFromAddress("Mission Control <noreply@hustlelaunch.com>")).toEqual({
+      ok: true,
+      from: "Mission Control <noreply@hustlelaunch.com>",
+    });
+    expect(validateResendFromAddress("  Mission Control < noreply@hustlelaunch.com >  ")).toEqual({
+      ok: true,
+      from: "Mission Control <noreply@hustlelaunch.com>",
     });
     expect(validateResendFromAddress("noreply@mail.agency.com")).toEqual({
       ok: true,
       from: "noreply@mail.agency.com",
     });
-    expect(validateResendFromAddress(undefined).ok).toBe(false);
-    expect(validateResendFromAddress("").ok).toBe(false);
-    expect(validateResendFromAddress("Bad\r\nBcc: x@y.com <a@b.com>").ok).toBe(false);
-    expect(validateResendFromAddress("not-an-email").ok).toBe(false);
+    for (const badFrom of [
+      undefined,
+      null,
+      "",
+      "   ",
+      "Bad\r\nBcc: x@y.com <a@b.com>",
+      "Bad\n <a@b.com>",
+      "Bad\r <a@b.com>",
+      "Bad\x00 <a@b.com>",
+      "not-an-email",
+      "<noreply@hustlelaunch.com>",
+      "Name <>",
+      "<a@b.com><c@d.com>",
+      "Name <a@b.com> extra",
+      "a@b.com, c@d.com",
+      "evil@attacker.com, Mission Control <noreply@hustlelaunch.com>",
+      "Mission Control <onboarding@resend.dev>",
+      "onboarding@resend.dev",
+    ]) {
+      expect(validateResendFromAddress(badFrom).ok).toBe(false);
+    }
 
     expect(isValidEmail("owner@agency.com")).toBe(true);
     expect(isValidEmail("a@b.com, evil@c.com")).toBe(false);
     expect(isValidEmail("bad\nemail@x.com")).toBe(false);
     expect(isValidEmail("")).toBe(false);
+  });
+
+  test("isSyntheticStripeId & validateQaAgencyPurgeGuard fail closed on real IDs or mismatched orgs", () => {
+    expect(isSyntheticStripeId(undefined, "sub")).toBe(true);
+    expect(isSyntheticStripeId(null, "sub")).toBe(true);
+    expect(isSyntheticStripeId("", "sub")).toBe(true);
+    expect(isSyntheticStripeId("   ", "sub")).toBe(false);
+    expect(isSyntheticStripeId("sub_qa_123", "sub")).toBe(true);
+    expect(isSyntheticStripeId("sub_mock_abc", "sub")).toBe(true);
+    expect(isSyntheticStripeId("cus_qa_123", "cus")).toBe(true);
+    expect(isSyntheticStripeId("sub_qa_", "sub")).toBe(false);
+    expect(isSyntheticStripeId("cus_qa_123", "sub")).toBe(false);
+    expect(isSyntheticStripeId("sub_1RealLive", "sub")).toBe(false);
+    expect(isSyntheticStripeId("cus_1RealLive", "cus")).toBe(false);
+
+    const validGuard = {
+      expectedClerkOrgId: "org_qa_123",
+      expectedNamePrefix: "[QA] ",
+      agency: { clerkOrgId: "org_qa_123", name: "[QA] Test Agency" },
+      subscriptions: [{ stripeSubscriptionId: "sub_qa_1", stripeCustomerId: "cus_qa_1" }],
+      emailDomains: [{ resendDomainId: "mock_example.com" }],
+    };
+    expect(validateQaAgencyPurgeGuard(validGuard)).toEqual({ ok: true });
+    expect(validateQaAgencyPurgeGuard({ ...validGuard, expectedClerkOrgId: "   " }).ok).toBe(false);
+    expect(validateQaAgencyPurgeGuard({ ...validGuard, expectedNamePrefix: "[QA]" }).ok).toBe(false);
+    expect(validateQaAgencyPurgeGuard({ ...validGuard, expectedNamePrefix: "QA " }).ok).toBe(false);
+    expect(
+      validateQaAgencyPurgeGuard({
+        ...validGuard,
+        agency: { clerkOrgId: "org_other", name: "[QA] Test Agency" },
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateQaAgencyPurgeGuard({
+        ...validGuard,
+        agency: { clerkOrgId: "org_qa_123", name: "Real Agency" },
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateQaAgencyPurgeGuard({
+        ...validGuard,
+        subscriptions: [
+          { stripeSubscriptionId: "sub_qa_1", stripeCustomerId: "cus_qa_1" },
+          { stripeSubscriptionId: "sub_1Real", stripeCustomerId: "cus_qa_2" },
+        ],
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateQaAgencyPurgeGuard({
+        ...validGuard,
+        emailDomains: [{ resendDomainId: "d1234567-live-resend-id" }],
+      }).ok,
+    ).toBe(false);
   });
 
   test("generateAgentRefreshToken & sha256Hex produce 256-bit tokens and deterministic hashes", async () => {

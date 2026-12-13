@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { handleApi } from "../src/server/api";
 import {
   applySecurityHeaders,
+  buildPricingRedirectResponse,
   isPrivatePath,
   resolveRequestHost,
 } from "../src/server/security-headers";
@@ -73,6 +74,8 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/api/health")).toBe(true);
 
     expect(isPrivatePath("/")).toBe(false);
+    expect(isPrivatePath("/pricing")).toBe(false);
+    expect(isPrivatePath("/pricing/")).toBe(false);
     expect(isPrivatePath("/terms")).toBe(false);
     expect(isPrivatePath("/apple")).toBe(false);
     expect(isPrivatePath("/application-guide")).toBe(false);
@@ -137,5 +140,47 @@ describe("security-headers middleware helpers", () => {
     expect(withCookies.headers.get("Cache-Control")).toBe("private, no-store");
     const rawCookies = withCookies.headers.getSetCookie?.() ?? [];
     expect(rawCookies).toHaveLength(2);
+  });
+
+  test("/pricing 302 redirect emits Location /#pricing, bounded cache, and host-aware X-Robots-Tag", () => {
+    const getCanonical = applySecurityHeaders(
+      buildPricingRedirectResponse("GET"),
+      new Request("https://mc.hustlelaunch.com/pricing?plan=pro&evil=1"),
+    );
+    expect(getCanonical.status).toBe(302);
+    expect(getCanonical.headers.get("Location")).toBe("/#pricing");
+    expect(getCanonical.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
+    expect(getCanonical.headers.get("X-Robots-Tag")).toBe("index, follow");
+    expect(getCanonical.headers.get("Strict-Transport-Security")).toContain("max-age=31536000");
+
+    const headTrailingSlash = applySecurityHeaders(
+      buildPricingRedirectResponse("HEAD"),
+      new Request("https://mc.hustlelaunch.com/pricing/", { method: "HEAD" }),
+    );
+    expect(headTrailingSlash.status).toBe(302);
+    expect(headTrailingSlash.headers.get("Location")).toBe("/#pricing");
+
+    const previewHost = applySecurityHeaders(
+      buildPricingRedirectResponse("GET"),
+      new Request("https://mission-control-os-preview.vercel.app/pricing"),
+    );
+    expect(previewHost.status).toBe(302);
+    expect(previewHost.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+
+    // Route-supplied explicit noindex on canonical host is preserved, while Set-Cookie overrides Cache-Control
+    const explicitNoindex = applySecurityHeaders(
+      new Response(null, {
+        status: 302,
+        headers: {
+          Location: "/#pricing",
+          "X-Robots-Tag": "noindex, follow",
+          "Cache-Control": "public, max-age=300",
+          "Set-Cookie": "sid=1; Path=/; HttpOnly",
+        },
+      }),
+      new Request("https://mc.hustlelaunch.com/pricing"),
+    );
+    expect(explicitNoindex.headers.get("X-Robots-Tag")).toBe("noindex, follow");
+    expect(explicitNoindex.headers.get("Cache-Control")).toBe("private, no-store");
   });
 });

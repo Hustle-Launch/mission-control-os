@@ -286,17 +286,21 @@ export function validateClerkSecretForIssuer(opts: {
     return { ok: true, mode };
   }
 
-  let host = "";
+  let parsedIssuer: URL;
   try {
-    host = new URL(issuerRaw).hostname.toLowerCase();
+    parsedIssuer = new URL(issuerRaw);
   } catch {
     return { ok: false, error: "CLERK_JWT_ISSUER_DOMAIN is invalid" };
   }
+  const host = parsedIssuer.hostname.toLowerCase();
   const isDevIssuer =
     host.endsWith(".clerk.accounts.dev") ||
     host === "localhost" ||
     host.endsWith(".localhost") ||
     host === "127.0.0.1";
+  if (mode === "live" && parsedIssuer.protocol !== "https:") {
+    return { ok: false, error: "Live CLERK_SECRET_KEY requires an https:// CLERK_JWT_ISSUER_DOMAIN" };
+  }
   if (isDevIssuer && mode === "live") {
     return { ok: false, error: "Live CLERK_SECRET_KEY cannot target a dev Clerk issuer" };
   }
@@ -304,6 +308,70 @@ export function validateClerkSecretForIssuer(opts: {
     return { ok: false, error: "Test CLERK_SECRET_KEY cannot target a production Clerk issuer" };
   }
   return { ok: true, mode };
+}
+
+export const CLERK_SEAT_SYNC_RETRY_DELAYS_MS = [5_000, 20_000, 60_000, 180_000] as const;
+const MAX_CLERK_RETRY_DELAY_MS = 300_000;
+
+export type ClerkSeatSyncClassification =
+  | { outcome: "ok" }
+  | { outcome: "blocked_422"; clearSyncedSeats: false }
+  | {
+      outcome: "retry";
+      clearSyncedSeats: boolean;
+      retryDelayMs: number;
+      nextAttempt: number;
+      forwardForce: boolean;
+    }
+  | { outcome: "failed"; clearSyncedSeats: boolean };
+
+/**
+ * Pure response classifier for Clerk `PATCH /v1/organizations/{id}` seat-limit sync.
+ * Preserves `force: true` across retries, clears cached `clerkSyncedSeats` on ambiguous
+ * outcomes (timeout/5xx) or forced 429s, and respects numeric `Retry-After` up to 5 min.
+ */
+export function classifyClerkSeatSyncResponse(opts: {
+  status: number | null;
+  attempt: number;
+  force?: boolean;
+  retryAfterHeader?: string | null;
+  retryDelaysMs?: readonly number[];
+}): ClerkSeatSyncClassification {
+  const { status, attempt } = opts;
+  const force = Boolean(opts.force);
+  const delays = opts.retryDelaysMs ?? CLERK_SEAT_SYNC_RETRY_DELAYS_MS;
+
+  if (status !== null && status >= 200 && status < 300) {
+    return { outcome: "ok" };
+  }
+  if (status === 422) {
+    return { outcome: "blocked_422", clearSyncedSeats: false };
+  }
+
+  const isAmbiguous = status === null || status >= 500;
+  const isTransient = status === null || status === 429 || status >= 500;
+  const clearSyncedSeats = isAmbiguous || (status === 429 && force);
+
+  if (isTransient && attempt >= 0 && attempt < delays.length) {
+    const baseDelay = delays[attempt]!;
+    let retryDelayMs = baseDelay;
+    const rawRetryAfter = opts.retryAfterHeader?.trim();
+    if (rawRetryAfter && /^\d+$/.test(rawRetryAfter)) {
+      const secs = Number(rawRetryAfter);
+      if (Number.isFinite(secs) && secs > 0) {
+        retryDelayMs = Math.min(Math.max(baseDelay, secs * 1000), MAX_CLERK_RETRY_DELAY_MS);
+      }
+    }
+    return {
+      outcome: "retry",
+      clearSyncedSeats,
+      retryDelayMs,
+      nextAttempt: attempt + 1,
+      forwardForce: force,
+    };
+  }
+
+  return { outcome: "failed", clearSyncedSeats };
 }
 
 export type ClerkOrgSeatLimitRequestResult =
@@ -484,7 +552,10 @@ export function normalizeStripeEvent(
       price?: { id?: string };
       plan?: { id?: string };
       pricing?: { price_details?: { price?: string } };
-      parent?: { subscription_item_details?: { proration?: boolean } };
+      parent?: {
+        subscription_item_details?: { proration?: boolean };
+        invoice_item_details?: { proration?: boolean };
+      };
       period?: { end?: number };
     };
     const lines = obj.lines as { data?: InvoiceLine[] } | undefined;
@@ -493,37 +564,36 @@ export function normalizeStripeEvent(
       (line) =>
         line.proration !== true &&
         line.parent?.subscription_item_details?.proration !== true &&
+        line.parent?.invoice_item_details?.proration !== true &&
         (typeof line.amount !== "number" || line.amount >= 0),
     );
     const positiveAmountLines = allLines.filter(
       (line) => typeof line.amount === "number" && line.amount > 0,
     );
-    const nonNegativeAmountLines = allLines.filter(
-      (line) => typeof line.amount === "number" && line.amount >= 0,
+    const nonNegativeOrUnpricedLines = allLines.filter(
+      (line) => typeof line.amount !== "number" || line.amount >= 0,
     );
     // 3-tier selection handles both renewal invoices and mid-cycle all-proration Portal switches
     // (where unused-time credit is negative and the new tier charge is positive with equal period.end).
+    // Never fall back to pure negative unused-time credit lines (those must not overwrite plan/period).
     const candidateLines =
       nonProrationLines.length > 0
         ? nonProrationLines
         : positiveAmountLines.length > 0
           ? positiveAmountLines
-          : nonNegativeAmountLines.length > 0
-            ? nonNegativeAmountLines
-            : allLines;
+          : nonNegativeOrUnpricedLines;
     // Prefer line with the latest period.end, breaking ties by descending amount.
-    const primaryLine =
-      candidateLines
-        .slice()
-        .sort((a, b) => {
-          const endDiff = (b.period?.end ?? 0) - (a.period?.end ?? 0);
-          if (endDiff !== 0) return endDiff;
-          return (b.amount ?? 0) - (a.amount ?? 0);
-        })[0] ?? allLines[0];
+    const primaryLine = candidateLines
+      .slice()
+      .sort((a, b) => {
+        const endDiff = (b.period?.end ?? 0) - (a.period?.end ?? 0);
+        if (endDiff !== 0) return endDiff;
+        return (b.amount ?? 0) - (a.amount ?? 0);
+      })[0];
 
     const mergedMeta: Record<string, string> = {
       ...meta,
-      ...(primaryLine?.metadata ?? {}),
+      ...((primaryLine ?? allLines[0])?.metadata ?? {}),
       ...(subDetails?.metadata ?? {}),
       ...(parent?.subscription_details?.metadata ?? {}),
     };

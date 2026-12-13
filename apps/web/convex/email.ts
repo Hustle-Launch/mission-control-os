@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { action, internalMutation, internalQuery, query } from "./_generated/server";
 import {
   getAgencyByClerkOrg,
@@ -6,19 +6,44 @@ import {
   requireAgencyOrg,
 } from "./lib/auth";
 import { normalizeEmailDomain } from "./lib/security";
+import { isLiveAppUrlSafe } from "./lib/stripeWebhook";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
-const RESEND_TIMEOUT_MS = 10_000;
+const RESEND_TIMEOUT_MS = 15_000;
 
 async function fetchResend(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
+  } catch {
+    throw new ConvexError("Resend API request timed out or failed — please try again.");
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Resolve dedicated domain-provisioning Resend key.
+ * In live production (public https MC_APP_URL or configured RESEND_SYSTEM_API_KEY / RESEND_FROM),
+ * fail closed unless `RESEND_DOMAINS_API_KEY` is explicitly configured so tenant ESP never uses
+ * the platform invite-sending key or silently enters mock mode.
+ */
+function resolveResendDomainsApiKey(): string | null {
+  const dedicated = process.env["RESEND_DOMAINS_API_KEY"]?.trim();
+  if (dedicated) return dedicated;
+
+  const isLiveProd =
+    isLiveAppUrlSafe("live", process.env["MC_APP_URL"]?.trim()).ok ||
+    Boolean(process.env["RESEND_SYSTEM_API_KEY"]?.trim()) ||
+    Boolean(process.env["RESEND_FROM"]?.trim());
+  if (isLiveProd) {
+    throw new ConvexError(
+      "Custom sending domain provisioning is not enabled on this environment yet.",
+    );
+  }
+  return process.env["RESEND_API_KEY"]?.trim() || null;
 }
 
 /** List Email Domains for Agency (Agency ESP) or a Client (Client ESP). */
@@ -197,7 +222,7 @@ export const provisionDomain = action({
     }
 
     const agencyId = pre.agencyId;
-    const apiKey = process.env["RESEND_API_KEY"]?.trim();
+    const apiKey = resolveResendDomainsApiKey();
 
     let resendDomainId: string | undefined;
     let dnsRecords: unknown = null;
@@ -253,11 +278,11 @@ export const provisionDomain = action({
       };
 
       if (!createRes.ok) {
-        // Security boundary: NEVER enumerate GET /domains or adopt by name.
-        // Only refresh an existing live Resend domain ID already owned by THIS agency.
+        // Security boundary: NEVER enumerate GET /domains or adopt by name,
+        // and never forward raw upstream collision errors that could act as a domain oracle.
         if (!pre.existingLiveResendId) {
-          throw new Error(
-            createJson.message ?? `Could not register sending domain (HTTP ${createRes.status})`,
+          throw new ConvexError(
+            `Could not register sending domain (HTTP ${createRes.status}). Verify the domain is valid and not already registered.`,
           );
         }
 
@@ -269,9 +294,7 @@ export const provisionDomain = action({
           },
         );
         if (!getRes.ok) {
-          throw new Error(
-            createJson.message ?? `Could not refresh sending domain (HTTP ${getRes.status})`,
-          );
+          throw new ConvexError(`Could not refresh sending domain (HTTP ${getRes.status}).`);
         }
         const getJson = (await getRes.json().catch(() => ({}))) as {
           records?: unknown;
@@ -323,7 +346,7 @@ export const verifyDomain = action({
     });
     if (!row || row.agencyId !== agency._id) throw new Error("Domain not found");
 
-    const apiKey = process.env["RESEND_API_KEY"]?.trim();
+    const apiKey = resolveResendDomainsApiKey();
 
     if (!apiKey) {
       await ctx.runMutation(internal.email.upsertDomainRecord, {
@@ -339,7 +362,7 @@ export const verifyDomain = action({
     }
 
     if (!row.resendDomainId || row.resendDomainId.startsWith("mock_")) {
-      throw new Error(
+      throw new ConvexError(
         "This domain was provisioned in mock mode. Re-provision it with live Resend before verifying.",
       );
     }
@@ -353,16 +376,14 @@ export const verifyDomain = action({
       },
     );
     if (!verifyRes.ok) {
-      const errJson = (await verifyRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(errJson.message ?? `Resend verify failed (HTTP ${verifyRes.status})`);
+      throw new ConvexError(`Resend verify failed (HTTP ${verifyRes.status}).`);
     }
 
     const getRes = await fetchResend(`https://api.resend.com/domains/${encodedId}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
     if (!getRes.ok) {
-      const errJson = (await getRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(errJson.message ?? `Resend status lookup failed (HTTP ${getRes.status})`);
+      throw new ConvexError(`Resend status lookup failed (HTTP ${getRes.status}).`);
     }
     const getJson = (await getRes.json().catch(() => ({}))) as {
       status?: string;

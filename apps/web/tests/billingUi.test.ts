@@ -4,8 +4,10 @@ import {
   canUseDevMock,
   extractBillingRedirectUrl,
   formatPeriodLabel,
+  getEffectiveSeatLimit,
   getPlanDisplayMeta,
   hasLiveStripeSub,
+  hasSeatSyncDrift,
   hasStripeCustomer,
   isCurrentPlanStatus,
   isPaymentRecoveryStatus,
@@ -113,6 +115,87 @@ describe("hasStripeCustomer, hasLiveStripeSub, canUseDevMock & getPlanDisplayMet
         "starter",
       ),
     ).toMatchObject({ label: "Solo", priceMonthly: 49, seats: 2 });
+  });
+
+  test("getEffectiveSeatLimit & hasSeatSyncDrift handle invalid seatLimits, Clerk 0 unlimited sentinel, and mock subs", () => {
+    for (const badLimit of [0, -1, 3.5, Number.NaN, Number.POSITIVE_INFINITY, null]) {
+      expect(
+        getEffectiveSeatLimit({ seatLimit: badLimit, plan: "pro", status: "active" }),
+      ).toBe(15);
+    }
+    expect(getEffectiveSeatLimit({ seatLimit: 3, plan: "enterprise", status: "active" })).toBe(3);
+
+    // Loading, dev-mock, and padded sub_mock_ never report drift
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: false,
+        showDevMock: false,
+        billing: { plan: "pro", status: "active", stripeSubscriptionId: "sub_live_1", clerkSyncedSeats: null },
+        clerkMaxSeats: 3,
+      }),
+    ).toBe(false);
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: true,
+        billing: { plan: "pro", status: "active", stripeSubscriptionId: "sub_live_1", clerkSyncedSeats: null },
+        clerkMaxSeats: 3,
+      }),
+    ).toBe(false);
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: "pro", status: "active", stripeSubscriptionId: " sub_mock_1 ", clerkSyncedSeats: null },
+        clerkMaxSeats: 3,
+      }),
+    ).toBe(false);
+
+    // Clerk unlimited sentinel (0) MUST flag drift against 3-seat unsubscribed or 15-seat Pro
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: null, status: "none", seatLimit: 3, clerkSyncedSeats: null },
+        clerkMaxSeats: 0,
+      }),
+    ).toBe(true);
+    // Unsubscribed org properly capped at 3 has zero drift
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: null, status: "none", seatLimit: 3, clerkSyncedSeats: null },
+        clerkMaxSeats: 3,
+      }),
+    ).toBe(false);
+    // Live sub with clerkSyncedSeats null flags drift even if clerkMaxSeats is null
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: "pro", status: "active", stripeSubscriptionId: "sub_live_1", seatLimit: 15, clerkSyncedSeats: null },
+        clerkMaxSeats: null,
+      }),
+    ).toBe(true);
+    // Live sub converged at 15 in both Convex and Clerk has zero drift
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: "pro", status: "active", stripeSubscriptionId: "sub_live_1", seatLimit: 15, clerkSyncedSeats: 15 },
+        clerkMaxSeats: 15,
+      }),
+    ).toBe(false);
+    // Downgrade blocked by 422 (clerkSyncedSeats=15 vs effectiveSeatLimit=3) flags drift
+    expect(
+      hasSeatSyncDrift({
+        billingLoaded: true,
+        showDevMock: false,
+        billing: { plan: "starter", status: "active", stripeSubscriptionId: "sub_live_1", seatLimit: 3, clerkSyncedSeats: 15 },
+        clerkMaxSeats: 15,
+      }),
+    ).toBe(true);
   });
 });
 

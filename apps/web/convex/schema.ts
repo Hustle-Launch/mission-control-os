@@ -292,6 +292,7 @@ export default defineSchema({
     lastStripeEventCreated: v.optional(v.number()),
     cancelAtPeriodEnd: v.optional(v.boolean()),
     clerkSyncedSeats: v.optional(v.number()),
+    seatSyncJobId: v.optional(v.id("_scheduled_functions")),
   })
     .index("by_agency", ["agencyId"])
     .index("by_stripeSub", ["stripeSubscriptionId"]),

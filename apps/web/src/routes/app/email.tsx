@@ -52,6 +52,21 @@ const dnsColumns = dnsHelper.columns([
 ]);
 
 
+function formatEmailActionError(err: unknown, fallback: string): string {
+  if (
+    err &&
+    typeof err === "object" &&
+    "data" in err &&
+    typeof (err as { data?: unknown }).data === "string"
+  ) {
+    return (err as { data: string }).data;
+  }
+  if (err instanceof Error && err.message && !err.message.includes("[CONVEX ")) {
+    return err.message;
+  }
+  return fallback;
+}
+
 function EmailPage() {
   const isAdmin = useIsAgencyAdmin();
   const clients = useQuery(api.clients.list, {});
@@ -66,33 +81,36 @@ function EmailPage() {
   const [clientDomain, setClientDomain] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const provision = useAction(api.email.provisionDomain);
   const verify = useAction(api.email.verifyDomain);
 
   async function provisionAgency() {
-    if (!agencyDomain.trim()) return;
+    if (!agencyDomain.trim() || busy) return;
     setBusy(true);
     setNote(null);
+    setError(null);
     try {
       const res = await provision({ domain: agencyDomain.trim() });
       setNote(
         res.mock
-          ? `Mock DNS for ${res.domain} (set RESEND_API_KEY on Convex for live Resend)`
+          ? `Mock DNS for ${res.domain} (set RESEND_DOMAINS_API_KEY on Convex for live Resend)`
           : `Provisioned ${res.domain} · ${res.status}`,
       );
       setAgencyDomain("");
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Failed");
+      setError(formatEmailActionError(e, "Could not provision agency sending domain."));
     } finally {
       setBusy(false);
     }
   }
 
   async function provisionClient() {
-    if (!clientDomain.trim() || !clientId) return;
+    if (!clientDomain.trim() || !clientId || busy) return;
     setBusy(true);
     setNote(null);
+    setError(null);
     try {
       const res = await provision({
         domain: clientDomain.trim(),
@@ -105,7 +123,22 @@ function EmailPage() {
       );
       setClientDomain("");
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Failed");
+      setError(formatEmailActionError(e, "Could not provision client sending domain."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyEmailDomain(domainId: Id<"emailDomains">, domainName: string) {
+    if (!isAdmin || busy) return;
+    setBusy(true);
+    setNote(null);
+    setError(null);
+    try {
+      const r = await verify({ emailDomainId: domainId });
+      setNote(`Verify ${domainName}: ${r.status}`);
+    } catch (e) {
+      setError(formatEmailActionError(e, `Could not verify ${domainName}.`));
     } finally {
       setBusy(false);
     }
@@ -148,7 +181,7 @@ function EmailPage() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{title}</CardTitle>
+          <CardTitle as="h2" className="text-base">{title}</CardTitle>
           <CardDescription>SPF/DKIM from Resend · verify polling</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -173,15 +206,13 @@ function EmailPage() {
                 </div>
                 <DnsTable records={d.dnsRecords} />
                 <Button
+                  type="button"
                   variant="secondary"
                   disabled={!isAdmin || busy}
-                  onClick={() =>
-                    void verify({ emailDomainId: d.id as Id<"emailDomains"> }).then((r) =>
-                      setNote(`Verify ${d.domain}: ${r.status}`),
-                    )
-                  }
+                  aria-busy={busy}
+                  onClick={() => void verifyEmailDomain(d.id as Id<"emailDomains">, d.domain)}
                 >
-                  Verify / refresh
+                  {busy ? "Verifying…" : "Verify / refresh"}
                 </Button>
               </div>
             ))
@@ -198,7 +229,20 @@ function EmailPage() {
         Full ESP on Resend (ADR-0036). Agency + Client Email Domains · DNS onboarding · isolated
         workspaces. Admin-only provision.
       </p>
-      {note ? <p className="text-sm text-[var(--color-brand-sky)]">{note}</p> : null}
+      <p
+        role="status"
+        aria-live="polite"
+        className={note ? "text-sm text-[var(--color-brand-sky)]" : "sr-only"}
+      >
+        {note ?? ""}
+      </p>
+      <p
+        role="alert"
+        aria-live="assertive"
+        className={error ? "text-sm text-[var(--color-mocha-red)]" : "sr-only"}
+      >
+        {error ?? ""}
+      </p>
       {!isAdmin ? (
         <p className="text-xs text-[var(--color-mocha-subtext0)]">Admin role required to provision.</p>
       ) : null}
@@ -206,7 +250,7 @@ function EmailPage() {
       <div className="grid md:grid-cols-2 gap-4">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Agency Email Domain</CardTitle>
+            <CardTitle as="h2" className="text-base">Agency Email Domain</CardTitle>
             <CardDescription>Agency brand / system send identity</CardDescription>
           </CardHeader>
           <CardContent className="flex gap-2">
@@ -227,7 +271,7 @@ function EmailPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Client Email Domain</CardTitle>
+            <CardTitle as="h2" className="text-base">Client Email Domain</CardTitle>
             <CardDescription>Client brand send (agency often holds DNS)</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">

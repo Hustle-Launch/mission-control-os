@@ -99,10 +99,12 @@ export function applySecurityHeaders(res: Response, request: Request): Response 
 
   const shouldNoindex =
     privateRoute || res.status >= 400 || host !== CANONICAL_HOST;
-  updates.push([
-    "X-Robots-Tag",
-    shouldNoindex ? "noindex, nofollow" : "index, follow",
-  ]);
+  const existingRobots = res.headers.get("X-Robots-Tag")?.trim() ?? "";
+  if (shouldNoindex) {
+    updates.push(["X-Robots-Tag", "noindex, nofollow"]);
+  } else if (!/\bnoindex\b/i.test(existingRobots)) {
+    updates.push(["X-Robots-Tag", "index, follow"]);
+  }
 
   if (
     privateRoute ||
@@ -141,4 +143,19 @@ export function buildHealthResponse(method: string): Response {
     JSON.stringify({ ok: true, service: "mission-control", version: 1 }),
     { status: 200, headers },
   );
+}
+
+/**
+ * Single-hop HTTP 302 redirect for `/pricing` and `/pricing/` to `/#pricing`.
+ * Strips query params so `/` stays parameter-free and avoids permanent 308 lock-in
+ * while still allowing bounded CDN caching (`s-maxage=3600`).
+ */
+export function buildPricingRedirectResponse(_method?: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: "/#pricing",
+      "Cache-Control": "public, max-age=300, s-maxage=3600",
+    },
+  });
 }

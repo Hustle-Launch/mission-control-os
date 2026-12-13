@@ -24,6 +24,21 @@ function buildPortalInviteUrl(): string {
   return `${CANONICAL_ORIGIN}/portal`;
 }
 
+function formatPortalActionError(err: unknown, fallback: string): string {
+  if (
+    err &&
+    typeof err === "object" &&
+    "data" in err &&
+    typeof (err as { data?: unknown }).data === "string"
+  ) {
+    return (err as { data: string }).data;
+  }
+  if (err instanceof Error && err.message && !err.message.includes("[CONVEX ")) {
+    return err.message;
+  }
+  return fallback;
+}
+
 function PortalSetupPage() {
   const clients = useQuery(api.clients.list, {});
   const isAdmin = useIsAgencyAdmin();
@@ -49,25 +64,25 @@ function PortalSetupPage() {
     setBusy(true);
     setStatus(null);
     setError(null);
+    const portalUrl = buildPortalInviteUrl();
     try {
       const res = await invite({
         clientId: selected,
         email: email.trim(),
         role,
       });
-      const clientName = clients?.find((c) => c.id === selected)?.name;
       let mailResult: { ok: true; mock: boolean } | { ok: false; message: string };
       try {
         const mail = await sendInviteEmail({
           to: res.email,
-          clientName,
-          portalUrl: buildPortalInviteUrl(),
+          clientId: selected,
+          portalUrl,
         });
         mailResult = { ok: true, mock: Boolean("mock" in mail && mail.mock) };
       } catch (mailErr) {
         mailResult = {
           ok: false,
-          message: mailErr instanceof Error ? mailErr.message : String(mailErr),
+          message: formatPortalActionError(mailErr, "Email delivery is currently unavailable"),
         };
       }
 
@@ -82,12 +97,12 @@ function PortalSetupPage() {
       } else {
         setStatus(`Portal grant created for ${res.email} (${res.role}).`);
         setError(
-          `Invite email could not be delivered (${mailResult.message}). The client can still sign in directly at /portal.`,
+          `Invite email could not be delivered (${mailResult.message}). Share ${portalUrl} directly so the client can sign in with this email.`,
         );
       }
       setEmail("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create portal invite.");
+      setError(formatPortalActionError(err, "Could not create portal invite."));
     } finally {
       setBusy(false);
     }
@@ -105,7 +120,7 @@ function PortalSetupPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Invite portal user</CardTitle>
+          <CardTitle as="h2">Invite portal user</CardTitle>
           <CardDescription>
             Creates a client-scoped portal grant and emails a link to{" "}
             <span className="font-mono text-xs">/portal</span>.
@@ -143,6 +158,7 @@ function PortalSetupPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="client@company.com"
                 disabled={!isAdmin || busy}
+                aria-describedby={!isAdmin ? "portal-admin-note" : undefined}
               />
             </div>
 
@@ -156,6 +172,7 @@ function PortalSetupPage() {
                 value={role}
                 onChange={(e) => setRole(e.target.value as "admin" | "member")}
                 disabled={!isAdmin || busy}
+                aria-describedby={!isAdmin ? "portal-admin-note" : undefined}
               >
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
@@ -164,34 +181,40 @@ function PortalSetupPage() {
 
             <Button
               type="submit"
+              className="whitespace-normal h-auto py-2 text-center"
               disabled={!isAdmin || busy || !email.trim() || !selected}
               aria-busy={busy}
+              aria-describedby={!isAdmin ? "portal-admin-note" : undefined}
             >
               {busy ? "Inviting…" : "Send portal invite"}
             </Button>
 
             {!isAdmin ? (
-              <p className="text-xs text-[var(--color-mocha-subtext0)]">
+              <p id="portal-admin-note" className="text-xs text-[var(--color-mocha-subtext0)]">
                 Admin role required to invite Client Portal users.
               </p>
             ) : null}
-            {status ? (
-              <p role="status" aria-live="polite" className="text-sm text-[var(--color-brand-sky)]">
-                {status}
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-sm text-[var(--color-mocha-red)]">
-                {error}
-              </p>
-            ) : null}
+            <p
+              role="status"
+              aria-live="polite"
+              className={status ? "text-sm text-[var(--color-brand-sky)]" : "sr-only"}
+            >
+              {status ?? ""}
+            </p>
+            <p
+              role="alert"
+              aria-live="assertive"
+              className={error ? "text-sm text-[var(--color-mocha-red)]" : "sr-only"}
+            >
+              {error ?? ""}
+            </p>
           </form>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Active grants for selected client</CardTitle>
+          <CardTitle as="h2">Active grants for selected client</CardTitle>
         </CardHeader>
         <CardContent>
           {grants === undefined ? (
@@ -199,10 +222,13 @@ function PortalSetupPage() {
           ) : grants.length === 0 ? (
             <p className="text-sm text-[var(--color-mocha-subtext0)]">No grants yet.</p>
           ) : (
-            <ul className="space-y-2 text-sm">
+            <ul role="list" className="space-y-2 text-sm">
               {grants.map((g) => (
-                <li key={g._id} className="flex justify-between mc-glass px-3 py-2 rounded-md">
-                  <span>{g.email}</span>
+                <li
+                  key={g._id}
+                  className="flex flex-wrap items-center justify-between gap-2 mc-glass px-3 py-2 rounded-md"
+                >
+                  <span className="break-all">{g.email}</span>
                   <span className="text-[var(--color-mocha-subtext0)]">
                     {g.role}
                     {g.clerkUserId ? " · claimed" : " · pending"}

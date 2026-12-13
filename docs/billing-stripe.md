@@ -14,22 +14,24 @@ All surfaces (`/`, `/app/settings`, `convex/billing.ts`, and `/api/billing/mine`
 
 Unsubscribed, `past_due`, and `canceled` agencies default to `DEFAULT_FREE_SEATS = 3`. Paid seat caps (`3 / 15 / 100`) apply strictly to `"active"` or `"trialing"` subscriptions and are synced to the Clerk Organization's `max_allowed_memberships` via `billing.syncClerkOrgSeatLimitInternal` (with bounded retry backoff on transient Clerk errors, explicit `422` drift logging when active members + pending invites exceed a downgraded cap, and Admin-only `billing.resyncSeats` reconciliation).
 
-## Convex env
+## Convex env (production `--prod`)
 
 ```bash
 cd apps/web
-bunx convex env set STRIPE_SECRET_KEY sk_...
-bunx convex env set STRIPE_WEBHOOK_SECRET whsec_...
-bunx convex env set STRIPE_PRICE_STARTER price_1UjrK2DQtisrXovAx52LkIyr
-bunx convex env set STRIPE_PRICE_PRO price_1UjrK3DQtisrXovA2eXQOFxx
-bunx convex env set STRIPE_PRICE_ENTERPRISE price_1UjrK4DQtisrXovAOALCewNJ
-bunx convex env set STRIPE_PORTAL_CONFIGURATION_ID bpc_1UIo5RDQtisrXovAZAw50WBS
-bunx convex env set CLERK_SECRET_KEY sk_...
-bunx convex env set CLERK_JWT_ISSUER_DOMAIN https://clerk.mc.hustlelaunch.com
-bunx convex env set MC_APP_URL https://mc.hustlelaunch.com
+bunx convex env set --prod STRIPE_SECRET_KEY sk_...
+bunx convex env set --prod STRIPE_WEBHOOK_SECRET whsec_...
+bunx convex env set --prod STRIPE_PRICE_STARTER price_1UjrK2DQtisrXovAx52LkIyr
+bunx convex env set --prod STRIPE_PRICE_PRO price_1UjrK3DQtisrXovA2eXQOFxx
+bunx convex env set --prod STRIPE_PRICE_ENTERPRISE price_1UjrK4DQtisrXovAOALCewNJ
+bunx convex env set --prod STRIPE_PORTAL_CONFIGURATION_ID bpc_1UIo5RDQtisrXovAZAw50WBS
+bunx convex env set --prod CLERK_SECRET_KEY sk_...
+bunx convex env set --prod CLERK_JWT_ISSUER_DOMAIN https://clerk.mc.hustlelaunch.com
+bunx convex env set --prod MC_APP_URL https://mc.hustlelaunch.com
 ```
 
-- When `STRIPE_SECRET_KEY` is a live key (`sk_live_` / `rk_live_`), `MC_APP_URL` **must** be a non-localhost `https://` origin and `STRIPE_PORTAL_CONFIGURATION_ID` **must** be pinned (`bpc_*`) — Checkout and Billing Portal fail closed otherwise.
+> For local development deployments, omit `--prod` and use test-mode keys (`sk_test_*`, `price_*` test IDs, and your `.clerk.accounts.dev` issuer).
+
+- When `STRIPE_SECRET_KEY` is a live key (`sk_live_` / `rk_live_`), `MC_APP_URL` **must** be set to a non-localhost `https://` origin (enforced fail-closed on both Checkout and Billing Portal), and `STRIPE_PORTAL_CONFIGURATION_ID` **must** be pinned (`bpc_*`, enforced fail-closed on Billing Portal).
 - Optional `MC_ALLOWED_ORIGINS` (comma-separated origins) allows additional origins alongside `MC_APP_URL`.
 - `STRIPE_PORTAL_CONFIGURATION_ID` (`bpc_1UIo5RDQtisrXovAZAw50WBS`) is forwarded in `billing.createPortalSession` via `buildStripePortalSessionBody`, with `features.subscription_update.products` aligned to the canonical `$99 / $299 / $699` price IDs (`adjustable_quantity.enabled = false`), `features.payment_method_update.enabled = true`, and `features.subscription_cancel.mode = "at_period_end"`.
 - `CLERK_SECRET_KEY` must match `CLERK_JWT_ISSUER_DOMAIN` mode (`sk_live_*` with production issuer; `sk_test_*` with `.clerk.accounts.dev`), enforced by `validateClerkSecretForIssuer`.
@@ -51,7 +53,8 @@ Signature verified with `STRIPE_WEBHOOK_SECRET` (HMAC SHA-256, multi-`v1` rotati
 
 ## App paths & verification
 
-- `/` (`#pricing`) → per-tier `?plan=` CTAs → `/sign-up?plan=...` → `/select-agency?plan=...` → `/onboarding?plan=...` (with paid-intent billing shortcut) → `/app/settings?plan=...` (pre-highlighted without auto-launching Checkout; preserved across Checkout cancel `?billing=cancel&plan=...`).
+- `/pricing` (and `/pricing/`) → HTTP `302` redirect to `/#pricing` (strips query params, single-hop pre-Clerk short-circuit + SPA route fallback, bounded `Cache-Control: public, max-age=300, s-maxage=3600`).
+- `/` (`#pricing`) → per-tier `?plan=` CTAs → `/sign-up?plan=...` → `/select-agency?plan=...` → `/onboarding?plan=...` (with Admin paid-intent billing shortcut) → `/app/settings?plan=...` (pre-highlighted without auto-launching Checkout; preserved across Checkout cancel `?billing=cancel&plan=...`).
 - Settings → **Checkout** → `billing.createCheckoutSession` (Admin-only; UI blocks duplicate Checkout across `active | trialing | past_due | unpaid | paused | incomplete`).
 - Settings → **Open Billing Portal** / **Cancel in Billing Portal** → `billing.createPortalSession` (Admin-only; period-end cancellation aligned with `/refunds`; legacy immediate-delete `billing.cancelViaStripe` retired fail-closed).
 - Settings → **Resync team seats** → `billing.resyncSeats` (Admin-only reconciliation after resolving a Clerk `422` member-count block).

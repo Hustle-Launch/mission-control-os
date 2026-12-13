@@ -11,7 +11,7 @@ export function LegalPage({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] dark:bg-[#09090b] dark:text-zinc-100">
+    <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] dark:bg-[#09090b] dark:text-zinc-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-[#0b0b0f] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white dark:focus:bg-white dark:focus:text-zinc-900"
@@ -28,6 +28,9 @@ export function LegalPage({
             aria-label="Legal navigation"
             className="flex items-center gap-3 text-xs font-medium text-zinc-600 sm:gap-5 sm:text-sm dark:text-zinc-400"
           >
+            <Link to="/" hash="pricing" className="hover:text-zinc-900 dark:hover:text-white">
+              Pricing
+            </Link>
             <Link to="/terms" className="hover:text-zinc-900 dark:hover:text-white">
               Terms
             </Link>
@@ -73,6 +76,9 @@ export function LegalPage({
           <div className="flex flex-wrap items-center gap-4">
             <Link to="/" className="hover:text-zinc-900 dark:hover:text-white">
               Home
+            </Link>
+            <Link to="/" hash="pricing" className="hover:text-zinc-900 dark:hover:text-white">
+              Pricing
             </Link>
             <Link to="/terms" className="hover:text-zinc-900 dark:hover:text-white">
               Terms

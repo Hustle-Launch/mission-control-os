@@ -7,13 +7,12 @@ import { Button } from "@/components/mc/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import {
+  buildAuthPath,
   buildPathWithPlan,
-  clearPlanIntent,
-  loadPlanIntent,
-  reconcilePlanIntentSession,
-  savePlanIntent,
+  normalizeAuthNext,
 } from "@/lib/plan-intent";
-import { normalizePlanIntent, PLANS, type PlanId } from "../../convex/lib/plans";
+import { usePlanIntent } from "@/lib/use-plan-intent";
+import { normalizePlanIntent, PLANS } from "../../convex/lib/plans";
 
 const AUTH_CALLBACK_PARAMS = [
   "__clerk_ticket",
@@ -40,35 +39,32 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const currentPathname = (
     mounted && typeof window !== "undefined" ? window.location.pathname : location.pathname
   ).replace(/\/$/, "");
-  const currentSearch =
+  const routeSearch = (location.search ?? {}) as Record<string, unknown>;
+  const rawSearchStr =
     mounted && typeof window !== "undefined" ? window.location.search : "";
-  const searchParams = new URLSearchParams(currentSearch);
-  const urlPlan = normalizePlanIntent(searchParams.get("plan"));
-  const [planIntent, setPlanIntent] = useState<PlanId | null>(null);
+  const urlSearchParams = rawSearchStr ? new URLSearchParams(rawSearchStr) : null;
+
+  const urlPlan =
+    normalizePlanIntent(routeSearch.plan) ??
+    normalizePlanIntent(urlSearchParams?.get("plan"));
+  const portalNext =
+    normalizeAuthNext(routeSearch.next) ??
+    normalizeAuthNext(urlSearchParams?.get("next"));
+  const isPortalFlow = portalNext === "/portal";
 
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
 
-  useEffect(() => {
-    if (mounted && isLoaded && sessionLoaded) {
-      reconcilePlanIntentSession({
-        isLoaded: true,
-        isSignedIn: Boolean(isSignedIn),
-        pendingOrgTask,
-        userId,
-        orgId,
-      });
-    }
-    if (urlPlan) {
-      savePlanIntent(urlPlan);
-      setPlanIntent(urlPlan);
-    } else if (mounted && isLoaded && sessionLoaded) {
-      setPlanIntent(loadPlanIntent());
-    }
-  }, [urlPlan, mounted, isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId]);
+  const { planIntent, markSigningOut } = usePlanIntent({
+    urlPlan,
+    suppressed: isPortalFlow,
+    rehydrateDeps: [mounted, isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId],
+  });
 
-  const effectivePlan = urlPlan ?? planIntent;
+  const effectivePlan = isPortalFlow ? null : (urlPlan ?? planIntent);
   const selectedPlanMeta = effectivePlan ? PLANS[effectivePlan] : null;
-  const hasCallbackParam = AUTH_CALLBACK_PARAMS.some((key) => searchParams.has(key));
+  const hasCallbackParam = AUTH_CALLBACK_PARAMS.some(
+    (key) => key in routeSearch || Boolean(urlSearchParams?.has(key)),
+  );
   const isExactBasePath = currentPathname === basePath && !hasCallbackParam;
 
   // Latch initial loaded state so a signed-out user or callback flow finishing auth
@@ -83,7 +79,17 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     isExactBasePath &&
     (Boolean(isSignedIn) || pendingOrgTask);
 
-  const needsAgency = pendingOrgTask || !orgId;
+  const needsAgency = !isPortalFlow && (pendingOrgTask || !orgId);
+  const showFallbackH1 = !showSignedInCard && (!mounted || !isLoaded);
+
+  const signInFallbackUrl = isPortalFlow
+    ? "/portal"
+    : effectivePlan
+      ? buildPathWithPlan("/app/settings", effectivePlan)
+      : "/app";
+  const signUpFallbackUrl = isPortalFlow
+    ? "/portal"
+    : buildPathWithPlan("/onboarding", effectivePlan);
 
   return (
     <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-12 gap-8">
@@ -91,17 +97,26 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         <Link to="/" aria-label="Mission Control home">
           <LogoLockup sky />
         </Link>
-        <h1 className="sr-only">
-          {mode === "sign-in"
-            ? "Sign in to Mission Control"
-            : "Create your Mission Control agency"}
-        </h1>
-        {mode === "sign-up" && selectedPlanMeta ? (
+        {showFallbackH1 ? (
+          <h1 className="sr-only">
+            {isPortalFlow
+              ? "Sign in to Client Portal"
+              : mode === "sign-in"
+                ? "Sign in to Mission Control"
+                : "Create your Mission Control agency"}
+          </h1>
+        ) : null}
+        {isPortalFlow ? (
+          <p className="rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-1 text-xs text-[var(--color-mocha-text)]">
+            Client Portal access — sign in with the email address your agency invited
+          </p>
+        ) : selectedPlanMeta ? (
           <p className="rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-1 text-xs text-[var(--color-mocha-text)]">
             Selected: <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong>{" "}
             (<span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
             <span aria-hidden="true">/mo</span>
-            <span className="sr-only"> per month</span>) — no card required yet
+            <span className="sr-only"> per month</span>) —{" "}
+            {mode === "sign-up" ? "no card required yet" : "sign in to continue to billing"}
           </p>
         ) : null}
       </div>
@@ -109,19 +124,29 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
       {showSignedInCard ? (
         <Card className="w-full max-w-[26rem]">
           <CardHeader>
-            <h2 className="text-lg font-semibold text-[var(--color-mocha-text)]">
-              {needsAgency ? "Finish setting up your agency" : "You’re already signed in"}
-            </h2>
+            <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+              {isPortalFlow
+                ? "Continue to Client Portal"
+                : needsAgency
+                  ? "Finish setting up your agency"
+                  : "You’re already signed in"}
+            </h1>
             <CardDescription>
-              {needsAgency
-                ? "Select an existing agency or create a new workspace to enter the cockpit."
-                : selectedPlanMeta
-                  ? `Your agency workspace is active. Continue to Billing & Settings to review ${selectedPlanMeta.label}.`
-                  : "Your agency workspace is active and ready."}
+              {isPortalFlow
+                ? "You’re signed in. Open your Client Portal to view shared reports and metrics."
+                : needsAgency
+                  ? "Select an existing agency or create a new workspace to enter the cockpit."
+                  : selectedPlanMeta
+                    ? `Your agency workspace is active. Continue to Billing & Settings to review ${selectedPlanMeta.label}.`
+                    : "Your agency workspace is active and ready."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            {needsAgency ? (
+            {isPortalFlow ? (
+              <Button asChild className="w-full whitespace-normal h-auto py-2 text-center">
+                <Link to="/portal">Open Client Portal</Link>
+              </Button>
+            ) : needsAgency ? (
               <Button asChild className="w-full whitespace-normal h-auto py-2 text-center">
                 <Link
                   to="/select-agency"
@@ -147,9 +172,10 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
               className="w-full whitespace-normal h-auto py-2 text-center"
               onClick={() => {
                 allowSignedInCardRef.current = false;
-                clearPlanIntent();
-                setPlanIntent(null);
-                void clerk.signOut({ redirectUrl: basePath });
+                markSigningOut(true);
+                void clerk.signOut({ redirectUrl: basePath }).catch(() => {
+                  markSigningOut(false);
+                });
               }}
             >
               Sign out &amp; switch account
@@ -160,17 +186,17 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         <SignIn
           routing="path"
           path="/sign-in"
-          signUpUrl={buildPathWithPlan("/sign-up", effectivePlan)}
+          signUpUrl={buildAuthPath("/sign-up", { plan: effectivePlan, next: portalNext })}
           // fallback (not force): session tasks like choose-organization can run
-          fallbackRedirectUrl={effectivePlan ? buildPathWithPlan("/app/settings", effectivePlan) : "/app"}
+          fallbackRedirectUrl={signInFallbackUrl}
           appearance={clerkAppearance}
         />
       ) : (
         <SignUp
           routing="path"
           path="/sign-up"
-          signInUrl={buildPathWithPlan("/sign-in", effectivePlan)}
-          fallbackRedirectUrl={buildPathWithPlan("/onboarding", effectivePlan)}
+          signInUrl={buildAuthPath("/sign-in", { plan: effectivePlan, next: portalNext })}
+          fallbackRedirectUrl={signUpFallbackUrl}
           appearance={clerkAppearance}
         />
       )}

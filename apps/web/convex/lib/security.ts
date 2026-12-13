@@ -420,7 +420,8 @@ export function normalizeEmailDomain(
 
 /**
  * Validate configured Resend `From` header (supports `Name <addr@domain>` or `addr@domain`).
- * Rejects CRLF injection and malformed addresses so live email sends fail closed.
+ * Rejects control characters, sandbox `@resend.dev`, multi-address spoofing, and malformed
+ * addresses so live email sends fail closed with normalized output.
  */
 export function validateResendFromAddress(
   raw: string | null | undefined,
@@ -428,19 +429,108 @@ export function validateResendFromAddress(
   if (typeof raw !== "string") {
     return { ok: false, error: "RESEND_FROM is not configured" };
   }
-  if (/[\r\n]/.test(raw)) {
-    return { ok: false, error: "RESEND_FROM must not contain newline characters" };
+  if (/[\x00-\x1f\x7f]/.test(raw)) {
+    return { ok: false, error: "RESEND_FROM must not contain control or newline characters" };
   }
   const trimmed = raw.trim();
   if (!trimmed) {
     return { ok: false, error: "RESEND_FROM is not configured" };
   }
-  const angleMatch = trimmed.match(/^[^<>]*<([^<>]+)>$/);
-  const email = angleMatch ? angleMatch[1]!.trim() : trimmed;
+
+  let displayName = "";
+  let email = trimmed;
+  if (trimmed.includes("<") || trimmed.includes(">")) {
+    const angleMatch = trimmed.match(/^([^<>]+)<([^<>]+)>$/);
+    if (!angleMatch) {
+      return { ok: false, error: "RESEND_FROM must use `Name <email>` or `email` format" };
+    }
+    displayName = angleMatch[1]!.trim();
+    email = angleMatch[2]!.trim();
+    if (!displayName || /[,;@<>]/.test(displayName)) {
+      return { ok: false, error: "RESEND_FROM display name is missing or contains invalid characters" };
+    }
+  }
+
   if (!isValidEmail(email)) {
     return { ok: false, error: "RESEND_FROM must contain a valid sender email address" };
   }
-  return { ok: true, from: trimmed };
+  const lowerEmail = email.toLowerCase();
+  if (lowerEmail.endsWith("@resend.dev")) {
+    return { ok: false, error: "RESEND_FROM cannot use Resend's sandbox resend.dev domain in live sends" };
+  }
+
+  return {
+    ok: true,
+    from: displayName ? `${displayName} <${email}>` : email,
+  };
+}
+
+export const QA_AGENCY_NAME_PREFIX = "[QA] ";
+
+/**
+ * Strict synthetic Stripe ID allowlist for QA cleanup guards.
+ * Missing/empty `""` is allowed; whitespace-only or bare prefix (`sub_qa_`) is rejected.
+ */
+export function isSyntheticStripeId(
+  id: string | undefined | null,
+  kind: "sub" | "cus",
+): boolean {
+  if (id === undefined || id === null || id === "") return true;
+  if (typeof id !== "string") return false;
+  const trimmed = id.trim();
+  if (!trimmed) return false;
+  const pattern = kind === "sub" ? /^sub_(?:mock|qa)_[A-Za-z0-9_-]+$/ : /^cus_(?:mock|qa)_[A-Za-z0-9_-]+$/;
+  return pattern.test(trimmed);
+}
+
+/**
+ * Pure safety guard validator for `agencies.purgeQaAgencyInternal`.
+ * Refuses any purge unless prefix, Clerk org ID, subscriptions, and live email domains are all strictly synthetic.
+ */
+export function validateQaAgencyPurgeGuard(opts: {
+  expectedClerkOrgId: string;
+  expectedNamePrefix: string;
+  agency: { clerkOrgId: string; name: string };
+  subscriptions: ReadonlyArray<{
+    stripeSubscriptionId?: string | null;
+    stripeCustomerId?: string | null;
+  }>;
+  emailDomains?: ReadonlyArray<{ resendDomainId?: string | null }>;
+}): { ok: true } | { ok: false; error: string } {
+  const expectedOrgId = opts.expectedClerkOrgId.trim();
+  if (!expectedOrgId) {
+    return { ok: false, error: "expectedClerkOrgId must be non-empty" };
+  }
+  if (!opts.expectedNamePrefix.startsWith(QA_AGENCY_NAME_PREFIX)) {
+    return { ok: false, error: `expectedNamePrefix must start with "${QA_AGENCY_NAME_PREFIX}"` };
+  }
+  if (opts.agency.clerkOrgId !== expectedOrgId) {
+    return { ok: false, error: "clerkOrgId mismatch — refusing to purge agency" };
+  }
+  if (!opts.agency.name.startsWith(opts.expectedNamePrefix)) {
+    return { ok: false, error: "Agency name does not match QA prefix — refusing to purge" };
+  }
+  for (const sub of opts.subscriptions) {
+    if (
+      !isSyntheticStripeId(sub.stripeSubscriptionId, "sub") ||
+      !isSyntheticStripeId(sub.stripeCustomerId, "cus")
+    ) {
+      return {
+        ok: false,
+        error: "Refusing to purge agency with a real Stripe customer or subscription ID",
+      };
+    }
+  }
+  for (const dom of opts.emailDomains ?? []) {
+    const resendId = dom.resendDomainId?.trim();
+    if (resendId && !resendId.startsWith("mock_")) {
+      return {
+        ok: false,
+        error: "Refusing to purge agency with a live Resend sending domain ID",
+      };
+    }
+  }
+  return { ok: true };
 }
 
 export function isValidEmail(raw: string): boolean {

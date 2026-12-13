@@ -23,6 +23,10 @@
     color: var(--color-brand-sky);
     text-decoration: none;
   }
+
+  .mc-light-surface a {
+    color: inherit;
+  }
 }
 
 /* Accessible keyboard focus ring across both Mocha cockpit & light landing surfaces */

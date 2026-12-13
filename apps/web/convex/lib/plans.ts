@@ -83,3 +83,20 @@ export function resolvePlanSeats(plan: unknown, status: unknown): number {
   }
   return DEFAULT_FREE_SEATS;
 }
+
+/**
+ * Resolve authoritative team seats for a subscription row given whether Stripe is configured.
+ * Whenever Stripe is configured (`test`, `live`, or `invalid` — anything other than unconfigured dev),
+ * leftover `sub_mock_*` rows never grant paid tier seats and always fall back to `DEFAULT_FREE_SEATS`.
+ */
+export function computeAuthoritativeSeats(
+  sub: { plan?: string | null; status?: string | null; stripeSubscriptionId?: string | null } | null | undefined,
+  stripeConfigured: boolean,
+): number {
+  if (!sub) return DEFAULT_FREE_SEATS;
+  const trimmedSubId = sub.stripeSubscriptionId?.trim() ?? "";
+  if (stripeConfigured && trimmedSubId.startsWith("sub_mock_")) {
+    return DEFAULT_FREE_SEATS;
+  }
+  return resolvePlanSeats(sub.plan, sub.status);
+}

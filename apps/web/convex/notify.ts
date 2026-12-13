@@ -1,6 +1,7 @@
-import { v } from "convex/values";
-import { action, internalAction, internalQuery } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { getAgencyByClerkOrg, requireActionAgencyAdmin } from "./lib/auth";
 import {
   escapeHtml,
@@ -14,14 +15,19 @@ import {
 import { isLiveAppUrlSafe } from "./lib/stripeWebhook";
 
 const RESEND_TIMEOUT_MS = 10_000;
+const PORTAL_INVITE_HOURLY_CAP = 20;
+const PORTAL_INVITE_HOURLY_WINDOW_MS = 3_600_000;
+const PORTAL_INVITE_RECIPIENT_COOLDOWN_MS = 300_000;
 
 /**
- * Verify agency exists and `to` has an active portal grant under one of this agency's clients.
+ * Verify agency exists, `to` has an active portal grant under this agency (preferring `clientId`
+ * when specified), and rate-limit caps have not been exceeded.
  */
 export const checkPortalInviteTarget = internalQuery({
   args: {
     clerkOrgId: v.string(),
     to: v.string(),
+    clientId: v.optional(v.id("clients")),
   },
   handler: async (ctx, args) => {
     const agency = await getAgencyByClerkOrg(ctx, args.clerkOrgId);
@@ -32,30 +38,79 @@ export const checkPortalInviteTarget = internalQuery({
       .withIndex("by_email", (q) => q.eq("email", args.to))
       .collect();
 
+    let matchedClientName: string | undefined;
+    let hasGrant = false;
     for (const g of grants) {
+      if (args.clientId && g.clientId !== args.clientId) continue;
       const client = await ctx.db.get(g.clientId);
       if (client && client.agencyId === agency._id) {
-        return {
-          agencyId: agency._id,
-          agencyName: agency.name,
-          hasGrant: true,
-          clientName: client.name,
-        };
+        hasGrant = true;
+        matchedClientName = client.name;
+        break;
       }
+    }
+
+    const now = Date.now();
+    const hourCutoff = now - PORTAL_INVITE_HOURLY_WINDOW_MS;
+    const recipientCutoff = now - PORTAL_INVITE_RECIPIENT_COOLDOWN_MS;
+    const recentEvents = await ctx.db
+      .query("activityEvents")
+      .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
+      .order("desc")
+      .take(100);
+
+    let sentLastHour = 0;
+    let sentToRecipientRecently = false;
+    for (const ev of recentEvents) {
+      if (ev.kind !== "portal.invite_email_sent") continue;
+      if (ev.createdAt >= hourCutoff) {
+        sentLastHour++;
+      }
+      if (ev.entityId === args.to && ev.createdAt >= recipientCutoff) {
+        sentToRecipientRecently = true;
+      }
+    }
+
+    let rateLimitError: string | undefined;
+    if (sentToRecipientRecently) {
+      rateLimitError =
+        "An invite email was already sent to this address within the last 5 minutes.";
+    } else if (sentLastHour >= PORTAL_INVITE_HOURLY_CAP) {
+      rateLimitError =
+        "Hourly portal invite email limit (20/hour) reached. Share the /portal link directly or try again shortly.";
     }
 
     return {
       agencyId: agency._id,
       agencyName: agency.name,
-      hasGrant: false,
-      clientName: undefined as string | undefined,
+      hasGrant,
+      clientName: matchedClientName,
+      rateLimitError,
     };
+  },
+});
+
+export const recordPortalInviteEmailSent = internalMutation({
+  args: {
+    agencyId: v.id("agencies"),
+    to: v.string(),
+    resendId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("activityEvents", {
+      agencyId: args.agencyId,
+      kind: "portal.invite_email_sent",
+      message: `Sent Client Portal invite email to ${args.to}${args.resendId ? ` (${args.resendId})` : ""}`,
+      entityType: "portalGrants",
+      entityId: args.to,
+      createdAt: Date.now(),
+    });
   },
 });
 
 /**
  * System mail via Resend (ADR-0036) — portal invites, product mail.
- * Admin-only, verified against agency portal grants, HTML-escaped, and same-origin locked.
+ * Admin-only, verified against agency portal grants, rate-limited, HTML-escaped, and same-origin locked.
  */
 export type PortalInviteEmailResult =
   | { ok: true; mock: true; to: string; subject: string; note: string }
@@ -64,7 +119,10 @@ export type PortalInviteEmailResult =
 export const sendPortalInviteEmail = action({
   args: {
     to: v.string(),
+    clientId: v.optional(v.id("clients")),
+    /** @deprecated Ignored (derived from DB); retained for deploy-skew compatibility. */
     agencyName: v.optional(v.string()),
+    /** @deprecated Ignored (derived from DB); retained for deploy-skew compatibility. */
     clientName: v.optional(v.string()),
     portalUrl: v.optional(v.string()),
   },
@@ -73,28 +131,32 @@ export const sendPortalInviteEmail = action({
 
     const to = args.to.trim().toLowerCase();
     if (!isValidEmail(to)) {
-      throw new Error("Valid recipient email address is required");
+      throw new ConvexError("Valid recipient email address is required");
     }
 
     const target: {
+      agencyId: Id<"agencies">;
       agencyName: string;
       hasGrant: boolean;
       clientName?: string;
+      rateLimitError?: string;
     } | null = await ctx.runQuery(internal.notify.checkPortalInviteTarget, {
       clerkOrgId,
       to,
+      clientId: args.clientId,
     });
-    if (!target) throw new Error("Agency not found");
+    if (!target) throw new ConvexError("Agency not found");
     if (!target.hasGrant) {
-      throw new Error("Create a portal grant for this email before sending an invite email");
+      throw new ConvexError("Create a portal grant for this email before sending an invite email");
     }
 
-    const apiKey = process.env["RESEND_API_KEY"]?.trim();
+    const apiKey =
+      process.env["RESEND_SYSTEM_API_KEY"]?.trim() || process.env["RESEND_API_KEY"]?.trim();
     const configuredAppUrl = process.env["MC_APP_URL"]?.trim();
     if (apiKey) {
       const liveCheck = isLiveAppUrlSafe("live", configuredAppUrl);
       if (!liveCheck.ok) {
-        throw new Error(
+        throw new ConvexError(
           "MC_APP_URL must be configured as a public https:// origin before sending live portal invite emails",
         );
       }
@@ -110,15 +172,16 @@ export const sendPortalInviteEmail = action({
       exactPathname: "/portal",
     });
     if (!checked.ok) {
-      throw new Error(`Invalid portalUrl: ${checked.error}`);
+      throw new ConvexError(`Invalid portalUrl: ${checked.error}`);
     }
     if (apiKey) {
       const urlSafety = isLiveAppUrlSafe("live", checked.url);
       if (!urlSafety.ok) {
-        throw new Error("Live portal invite URLs must use a public https:// origin");
+        throw new ConvexError("Live portal invite URLs must use a public https:// origin");
       }
     }
-    const portalUrl = checked.url;
+    // Canonicalize strictly to `${origin}/portal` so query strings or fragments are never reflected in emails.
+    const portalUrl = `${new URL(checked.url).origin}/portal`;
 
     // Derive both agencyName and clientName strictly from DB (never untrusted caller overrides)
     const safeAgencyName = stripCrlf(target.agencyName || "Your agency").slice(0, 120);
@@ -142,9 +205,13 @@ export const sendPortalInviteEmail = action({
       };
     }
 
+    if (target.rateLimitError) {
+      throw new ConvexError(target.rateLimitError);
+    }
+
     const fromCheck = validateResendFromAddress(process.env["RESEND_FROM"]);
     if (!fromCheck.ok) {
-      throw new Error(
+      throw new ConvexError(
         `Email sender not ready (${fromCheck.error}) — set RESEND_FROM to a verified sender domain`,
       );
     }
@@ -167,14 +234,23 @@ export const sendPortalInviteEmail = action({
         }),
         signal: controller.signal,
       });
+    } catch {
+      throw new ConvexError(
+        "Email service timed out or could not be reached — please try again shortly.",
+      );
     } finally {
       clearTimeout(timer);
     }
 
     const json = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
     if (!res.ok) {
-      throw new Error(json.message ?? `Resend error ${res.status}`);
+      throw new ConvexError(json.message ?? `Email delivery failed (HTTP ${res.status})`);
     }
+    await ctx.runMutation(internal.notify.recordPortalInviteEmailSent, {
+      agencyId: target.agencyId,
+      to,
+      resendId: json.id,
+    });
     return { ok: true, mock: false, id: json.id, to };
   },
 });

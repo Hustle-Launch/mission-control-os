@@ -6,7 +6,9 @@ import {
   requireAgencyAdmin,
   requireAgencyOrg,
 } from "./lib/auth";
-import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import { validateQaAgencyPurgeGuard } from "./lib/security";
+import type { Id, TableNames } from "./_generated/dataModel";
 
 /** Current Agency row for active Clerk org (creates nothing). */
 export const getMine = query({
@@ -149,12 +151,7 @@ export const whoami = query({
   },
 });
 
-const QA_NAME_PREFIX = "[QA] ";
-
-function isSyntheticStripeId(id: string | undefined | null, kind: "sub" | "cus"): boolean {
-  if (!id) return true;
-  return id.startsWith(`${kind}_mock_`) || id.startsWith(`${kind}_qa_`);
-}
+const MAX_QA_FINDINGS_DELETE_PER_RUN = 500;
 
 /**
  * Strictly-guarded internal cleanup for synthetic `[QA] ` agencies created during live E2E checks.
@@ -168,40 +165,42 @@ export const purgeQaAgencyInternal = internalMutation({
     expectedNamePrefix: v.string(),
   },
   handler: async (ctx, args) => {
-    if (!args.expectedNamePrefix.startsWith(QA_NAME_PREFIX)) {
-      throw new Error(`expectedNamePrefix must start with "${QA_NAME_PREFIX}"`);
-    }
     const agency = await ctx.db.get(args.agencyId);
     if (!agency) {
       return { ok: false as const, reason: "agency_not_found" as const };
     }
-    if (agency.clerkOrgId !== args.expectedClerkOrgId) {
-      throw new Error("clerkOrgId mismatch — refusing to purge agency");
-    }
-    if (!agency.name.startsWith(args.expectedNamePrefix)) {
-      throw new Error("Agency name does not match QA prefix — refusing to purge");
-    }
 
-    const subs = await ctx.db
-      .query("subscriptions")
-      .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
-      .collect();
-    for (const sub of subs) {
-      if (
-        !isSyntheticStripeId(sub.stripeSubscriptionId, "sub") ||
-        !isSyntheticStripeId(sub.stripeCustomerId, "cus")
-      ) {
-        throw new Error(
-          "Refusing to purge agency with a real Stripe customer or subscription ID",
-        );
-      }
+    const [subs, emailDomains] = await Promise.all([
+      ctx.db
+        .query("subscriptions")
+        .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
+        .collect(),
+      ctx.db
+        .query("emailDomains")
+        .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
+        .collect(),
+    ]);
+
+    const guard = validateQaAgencyPurgeGuard({
+      expectedClerkOrgId: args.expectedClerkOrgId,
+      expectedNamePrefix: args.expectedNamePrefix,
+      agency: { clerkOrgId: agency.clerkOrgId, name: agency.name },
+      subscriptions: subs,
+      emailDomains,
+    });
+    if (!guard.ok) {
+      throw new Error(guard.error);
     }
 
     const deletedTasks = new Set<Id<"tasks">>();
     let deletedCount = 0;
-    const del = async (id: Id<any>) => {
+    const del = async <T extends TableNames>(id: Id<T>) => {
       await ctx.db.delete(id);
       deletedCount++;
+    };
+    const delMany = async <T extends TableNames>(ids: ReadonlyArray<Id<T>>) => {
+      await Promise.all(ids.map((id) => ctx.db.delete(id)));
+      deletedCount += ids.length;
     };
 
     // 1. Clients and all client-owned trees
@@ -220,42 +219,67 @@ export const purgeQaAgencyInternal = internalMutation({
           .withIndex("by_location", (q) => q.eq("locationId", loc._id))
           .collect();
         for (const site of sites) {
-          const runs = await ctx.db
-            .query("crawlRuns")
-            .withIndex("by_site", (q) => q.eq("siteId", site._id))
-            .collect();
+          const [runs, openIssues, metrics, structures] = await Promise.all([
+            ctx.db
+              .query("crawlRuns")
+              .withIndex("by_site", (q) => q.eq("siteId", site._id))
+              .collect(),
+            ctx.db
+              .query("openIssues")
+              .withIndex("by_site", (q) => q.eq("siteId", site._id))
+              .collect(),
+            ctx.db
+              .query("metricsSnapshots")
+              .withIndex("by_site", (q) => q.eq("siteId", site._id))
+              .collect(),
+            ctx.db
+              .query("siteStructures")
+              .withIndex("by_site", (q) => q.eq("siteId", site._id))
+              .collect(),
+          ]);
           for (const run of runs) {
             const findings = await ctx.db
               .query("auditFindings")
               .withIndex("by_run", (q) => q.eq("crawlRunId", run._id))
-              .collect();
-            for (const f of findings) await del(f._id);
+              .take(MAX_QA_FINDINGS_DELETE_PER_RUN);
+            await delMany(findings.map((f) => f._id));
+            if (findings.length === MAX_QA_FINDINGS_DELETE_PER_RUN) {
+              await ctx.scheduler.runAfter(0, internal.clients.purgeRunFindingsBatch, {
+                crawlRunId: run._id,
+              });
+            }
             await del(run._id);
           }
-          const openIssues = await ctx.db
-            .query("openIssues")
-            .withIndex("by_site", (q) => q.eq("siteId", site._id))
-            .collect();
-          for (const oi of openIssues) await del(oi._id);
-          const metrics = await ctx.db
-            .query("metricsSnapshots")
-            .withIndex("by_site", (q) => q.eq("siteId", site._id))
-            .collect();
-          for (const m of metrics) await del(m._id);
-          const structures = await ctx.db
-            .query("siteStructures")
-            .withIndex("by_site", (q) => q.eq("siteId", site._id))
-            .collect();
-          for (const st of structures) await del(st._id);
+          await delMany(openIssues.map((oi) => oi._id));
+          await delMany(metrics.map((m) => m._id));
+          await delMany(structures.map((st) => st._id));
           await del(site._id);
         }
         await del(loc._id);
       }
 
-      const projects = await ctx.db
-        .query("projects")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
+      const [projects, cTasks, posts, grants, allowlist] = await Promise.all([
+        ctx.db
+          .query("projects")
+          .withIndex("by_client", (q) => q.eq("clientId", client._id))
+          .collect(),
+        ctx.db
+          .query("tasks")
+          .withIndex("by_client", (q) => q.eq("clientId", client._id))
+          .collect(),
+        ctx.db
+          .query("socialPosts")
+          .withIndex("by_client", (q) => q.eq("clientId", client._id))
+          .collect(),
+        ctx.db
+          .query("portalGrants")
+          .withIndex("by_client", (q) => q.eq("clientId", client._id))
+          .collect(),
+        ctx.db
+          .query("portalAllowlist")
+          .withIndex("by_client", (q) => q.eq("clientId", client._id))
+          .collect(),
+      ]);
       for (const p of projects) {
         const pTasks = await ctx.db
           .query("tasks")
@@ -264,31 +288,10 @@ export const purgeQaAgencyInternal = internalMutation({
         for (const t of pTasks) deletedTasks.add(t._id);
         await del(p._id);
       }
-
-      const cTasks = await ctx.db
-        .query("tasks")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
       for (const t of cTasks) deletedTasks.add(t._id);
-
-      const posts = await ctx.db
-        .query("socialPosts")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
-      for (const post of posts) await del(post._id);
-
-      const grants = await ctx.db
-        .query("portalGrants")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
-      for (const g of grants) await del(g._id);
-
-      const allowlist = await ctx.db
-        .query("portalAllowlist")
-        .withIndex("by_client", (q) => q.eq("clientId", client._id))
-        .collect();
-      for (const a of allowlist) await del(a._id);
-
+      await delMany(posts.map((post) => post._id));
+      await delMany(grants.map((g) => g._id));
+      await delMany(allowlist.map((a) => a._id));
       await del(client._id);
     }
 
@@ -298,65 +301,59 @@ export const purgeQaAgencyInternal = internalMutation({
       .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
       .collect();
     for (const ws of workspaces) {
-      const contacts = await ctx.db
-        .query("contacts")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
-      for (const c of contacts) await del(c._id);
-
-      const companies = await ctx.db
-        .query("companies")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
-      for (const co of companies) await del(co._id);
-
-      const opps = await ctx.db
-        .query("opportunities")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
-      for (const o of opps) await del(o._id);
-
-      const convs = await ctx.db
-        .query("conversations")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
+      const [contacts, companies, opps, convs, autos, templates, wTasks] = await Promise.all([
+        ctx.db
+          .query("contacts")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("companies")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("opportunities")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("conversations")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("automations")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("templates")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+        ctx.db
+          .query("tasks")
+          .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
+          .collect(),
+      ]);
+      await delMany(contacts.map((c) => c._id));
+      await delMany(companies.map((co) => co._id));
+      await delMany(opps.map((o) => o._id));
       for (const conv of convs) {
         const msgs = await ctx.db
           .query("messages")
           .withIndex("by_conversation", (q) => q.eq("conversationId", conv._id))
           .collect();
-        for (const m of msgs) await del(m._id);
+        await delMany(msgs.map((m) => m._id));
         await del(conv._id);
       }
-
-      const autos = await ctx.db
-        .query("automations")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
-      for (const a of autos) await del(a._id);
-
-      const templates = await ctx.db
-        .query("templates")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
-      for (const tpl of templates) await del(tpl._id);
-
-      const wTasks = await ctx.db
-        .query("tasks")
-        .withIndex("by_workspace", (q) => q.eq("workspaceId", ws._id))
-        .collect();
+      await delMany(autos.map((a) => a._id));
+      await delMany(templates.map((tpl) => tpl._id));
       for (const t of wTasks) deletedTasks.add(t._id);
-
       await del(ws._id);
     }
 
     // Deduplicated task deletion across client / project / workspace references
-    for (const taskId of deletedTasks) {
-      await del(taskId);
-    }
+    await delMany(Array.from(deletedTasks));
 
     // 3. Direct agency-scoped tables
-    for (const sub of subs) await del(sub._id);
+    await delMany(subs.map((sub) => sub._id));
+    await delMany(emailDomains.map((dom) => dom._id));
 
     const directTables = [
       "agentTokens",
@@ -365,7 +362,6 @@ export const purgeQaAgencyInternal = internalMutation({
       "activityEvents",
       "auditReports",
       "connectedAccounts",
-      "emailDomains",
       "automationHandoffs",
     ] as const;
     for (const table of directTables) {
@@ -373,7 +369,7 @@ export const purgeQaAgencyInternal = internalMutation({
         .query(table)
         .withIndex("by_agency", (q) => q.eq("agencyId", agency._id))
         .collect();
-      for (const row of rows) await del(row._id);
+      await delMany(rows.map((row) => row._id));
     }
 
     await del(agency._id);
