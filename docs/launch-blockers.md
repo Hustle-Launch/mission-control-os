@@ -22,6 +22,19 @@
 
 ---
 
+## Live First-Customer E2E Verification (`2026-12-12`, `https://mc.hustlelaunch.com`)
+
+- **Verified end-to-end on production (`precise-anteater-354` + live Clerk `clerk.mc.hustlelaunch.com` + live Vercel `mc.hustlelaunch.com`):**
+  1. `/` `#pricing` renders `$99 / $299 / $699` + `"Most popular"` + matching `SoftwareApplication.offers` JSON-LD; clicking `"Choose Agency Pro"` routes to `/sign-up?plan=pro` with selected-plan pill & `sessionStorage` persistence.
+  2. Live Clerk sign-in → `/select-agency?plan=pro` → created `[QA] First Customer Agency` org (`max_allowed_memberships: 3`) → bootstrapped Convex agency + Self Client + dual CRM via patched `convex` JWT org claims → `/onboarding?plan=pro` shortcut → `/app/settings?plan=pro` (`$99/$299/$699`, `Selected` + `Most popular` badges, `Up to 3 seats`).
+  3. Clicking `"Checkout Agency Pro"` redirected to live `checkout.stripe.com` showing `$299.00 per month` (`price_1UjrK3DQtisrXovA2eXQOFxx`); clicking Back returned to `/app/settings?billing=cancel&plan=pro` preserving plan intent.
+  4. Applying synthetic `sub_qa_*` Pro subscription via `billing:applyStripeEvent` triggered `syncClerkOrgSeatLimitInternal` and updated live Clerk org `max_allowed_memberships` (`3 → 15`), reactively updating `/app/settings` to `Agency Pro` (`Up to 15 seats`); Admin `"Resync team seats"` verified `organization.reload()`.
+  5. Created and revoked a Clerk teammate invitation (`org:member`) on the 15-seat org.
+  6. Ran first core workflow: `/app/clients` (added location `Main` + site `https://example.com`) → `/app/audit` (sample audit → saved report snapshot → promoted finding to delivery task → queued crawl run).
+  7. Closed preview tab first, ran `agencies:purgeQaAgencyInternal` (`deletedCount: 20`), deleted the `[QA]` Clerk org and QA user, and asserted 0 residual QA rows across Convex prod and 0 remaining QA orgs in Clerk prod.
+
+---
+
 ## Verified & Completed Launch Readiness Areas
 
 ### 1. Canonical Pricing Parity ($99 / $299 / $699) & Stripe Billing + Clerk Seat Sync
