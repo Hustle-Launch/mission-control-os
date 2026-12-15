@@ -58,4 +58,5 @@ Signature verified with `STRIPE_WEBHOOK_SECRET` (HMAC SHA-256, multi-`v1` rotati
 - Settings → **Checkout** → `billing.createCheckoutSession` (Admin-only; UI blocks duplicate Checkout across `active | trialing | past_due | unpaid | paused | incomplete`).
 - Settings → **Open Billing Portal** / **Cancel in Billing Portal** → `billing.createPortalSession` (Admin-only; period-end cancellation aligned with `/refunds`; legacy immediate-delete `billing.cancelViaStripe` retired fail-closed).
 - Settings → **Resync team seats** → `billing.resyncSeats` (Admin-only reconciliation after resolving a Clerk `422` member-count block).
-- Deterministic offline verification: `bun run test` (`plansParity.test.ts`, `stripeWebhook.test.ts`, `billingUi.test.ts`, `authSecurity.test.ts`).
+- Deterministic offline verification: `bun run test` (`plansParity.test.ts`, `stripeWebhook.test.ts`, `billingUi.test.ts`, `billingE2eTestMode.test.ts`, `authSecurity.test.ts`).
+- Repeatable Stripe test-mode E2E harness (run before every billing change; never touches live Stripe or prod `precise-anteater-354`): `bun run billing:e2e:dry-run` (offline 13-step harness) and `bun run billing:e2e:test-mode` (real Stripe test-mode Checkout → webhook → Billing Portal plan switch/cancel with card 4242). See [`docs/billing-e2e-test-mode.md`](./billing-e2e-test-mode.md).

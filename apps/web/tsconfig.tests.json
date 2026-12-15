@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["tests"]
+  "include": [
+    "tests",
+    "../../scripts/billing-e2e-test-mode.ts",
+    "../../scripts/billing-e2e-test-mode-lib.ts"
+  ]
 }

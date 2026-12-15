@@ -20,6 +20,8 @@
     "desktop": "bun run --filter @mc/desktop dev",
     "desktop:dist": "bun run --filter @mc/desktop dist",
     "check:auth-pending": "node scripts/check-auth-pending-pattern.mjs",
+    "billing:e2e:dry-run": "bun scripts/billing-e2e-test-mode.ts --dry-run",
+    "billing:e2e:test-mode": "bun scripts/billing-e2e-test-mode.ts",
     "deploy:prod": "node scripts/deploy-production.mjs"
   }
 }
