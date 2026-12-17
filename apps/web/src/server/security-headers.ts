@@ -1,5 +1,5 @@
 /**
- * Pure HTTP security, caching, and crawl-directive headers middleware helpers.
+ * Pure HTTP security, caching, public-route middleware, and crawl-directive helpers.
  * Zero framework imports — directly unit-testable.
  */
 
@@ -16,6 +16,24 @@ const PRIVATE_PREFIXES = [
 ] as const;
 
 /**
+ * Exact canonical public marketing & legal paths served as public SSR HTML.
+ * GET/HEAD requests to these paths (without `__clerk*` callback params or `Authorization`
+ * headers) bypass `clerkMiddleware()` so signed-out visitors never hit Clerk 307 handshakes
+ * and public SSR HTML never embeds user/org session state.
+ */
+export const PUBLIC_MARKETING_PATHS: ReadonlySet<string> = new Set([
+  "/",
+  "/pricing",
+  "/for-agencies",
+  "/terms",
+  "/privacy",
+  "/refunds",
+]);
+
+const CLERK_COOKIE_RE =
+  /(?:^|;\s*)(?:__session|__client_uat|__clerk_db_jwt)(?:_[A-Za-z0-9_-]+)?=/;
+
+/**
  * Segment-boundary check for private, auth, portal, and API routes.
  * Matches `/app` and `/app/settings`, but NOT `/apple`.
  */
@@ -24,6 +42,79 @@ export function isPrivatePath(pathname: string): boolean {
   return PRIVATE_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
+}
+
+/**
+ * Detect Clerk session/client cookies (`__session`, `__client_uat`, and suffixed variants)
+ * on an incoming request so responses carrying auth context are never publicly cached.
+ */
+export function hasClerkSessionCookie(reqHeaders: Headers): boolean {
+  const cookie = reqHeaders.get("cookie");
+  return Boolean(cookie && CLERK_COOKIE_RE.test(cookie));
+}
+
+/**
+ * Determine whether `clerkMiddleware()` can safely be skipped for a public marketing
+ * GET/HEAD request. Fails closed (returns `false`, running Clerk) for non-GET/HEAD methods,
+ * any `Authorization` header, any `__clerk*` callback query parameter, or non-public routes.
+ */
+export function shouldSkipClerkMiddleware(request: Request): boolean {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (request.headers.has("authorization")) return false;
+
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return false;
+  }
+
+  for (const key of url.searchParams.keys()) {
+    if (key.toLowerCase().startsWith("__clerk")) return false;
+  }
+
+  const rawPathname = url.pathname;
+  if (rawPathname.startsWith("//")) return false;
+  const normalized = rawPathname.replace(/\/+$/, "").toLowerCase() || "/";
+  return PUBLIC_MARKETING_PATHS.has(normalized);
+}
+
+/**
+ * Build a single-hop HTTP 301 canonicalization redirect when a GET/HEAD request hits a
+ * non-root public marketing path with trailing slash(es) (e.g. `/pricing/` -> `/pricing`).
+ * Preserves query string safely while rejecting protocol-relative (`//evil.com/`) paths.
+ */
+export function buildTrailingSlashRedirectResponse(request: Request): Response | null {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return null;
+
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return null;
+  }
+
+  const rawPathname = url.pathname;
+  if (rawPathname.length <= 1 || !rawPathname.endsWith("/") || rawPathname.startsWith("//")) {
+    return null;
+  }
+
+  const stripped = rawPathname.replace(/\/+$/, "");
+  if (!stripped || stripped.startsWith("//")) return null;
+  const canonicalPath = stripped.toLowerCase();
+  if (canonicalPath === "/" || !PUBLIC_MARKETING_PATHS.has(canonicalPath)) {
+    return null;
+  }
+
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: `${canonicalPath}${url.search}`,
+      "Cache-Control": "public, max-age=300",
+    },
+  });
 }
 
 /**
@@ -75,6 +166,7 @@ export function applySecurityHeaders(res: Response, request: Request): Response 
   const host = resolveRequestHost(request.headers, url);
   const privateRoute = isPrivatePath(url.pathname);
   const https = isHttpsRequest(request.headers, url);
+  const hasAuthCookie = hasClerkSessionCookie(request.headers);
 
   const updates: Array<readonly [string, string]> = [
     ["X-Content-Type-Options", "nosniff"],
@@ -108,6 +200,7 @@ export function applySecurityHeaders(res: Response, request: Request): Response 
 
   if (
     privateRoute ||
+    hasAuthCookie ||
     res.headers.has("set-cookie") ||
     res.status === 307
   ) {
@@ -143,19 +236,4 @@ export function buildHealthResponse(method: string): Response {
     JSON.stringify({ ok: true, service: "mission-control", version: 1 }),
     { status: 200, headers },
   );
-}
-
-/**
- * Single-hop HTTP 302 redirect for `/pricing` and `/pricing/` to `/#pricing`.
- * Strips query params so `/` stays parameter-free and avoids permanent 308 lock-in
- * while still allowing bounded CDN caching (`s-maxage=3600`).
- */
-export function buildPricingRedirectResponse(_method?: string): Response {
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: "/#pricing",
-      "Cache-Control": "public, max-age=300, s-maxage=3600",
-    },
-  });
 }

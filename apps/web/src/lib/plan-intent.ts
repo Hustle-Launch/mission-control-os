@@ -49,8 +49,8 @@ export function validatePlanSearch(
 }
 
 /**
- * Strict search validator for marketing redirect routes like `/pricing`:
- * discards all unknown query parameters instead of passing them through.
+ * Strict search validator for public marketing routes like `/pricing` and `/for-agencies`:
+ * discards unknown query parameters instead of passing them through into validated search state.
  */
 export function validateStrictPlanSearch(
   search: Record<string, unknown>,

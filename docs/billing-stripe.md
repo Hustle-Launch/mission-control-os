@@ -53,8 +53,9 @@ Signature verified with `STRIPE_WEBHOOK_SECRET` (HMAC SHA-256, multi-`v1` rotati
 
 ## App paths & verification
 
-- `/pricing` (and `/pricing/`) → HTTP `302` redirect to `/#pricing` (strips query params, single-hop pre-Clerk short-circuit + SPA route fallback, bounded `Cache-Control: public, max-age=300, s-maxage=3600`).
-- `/` (`#pricing`) → per-tier `?plan=` CTAs → `/sign-up?plan=...` → `/select-agency?plan=...` → `/onboarding?plan=...` (with Admin paid-intent billing shortcut) → `/app/settings?plan=...` (pre-highlighted without auto-launching Checkout; preserved across Checkout cancel `?billing=cancel&plan=...`).
+- `/pricing` → dedicated crawlable SSR pricing page (HTTP `200`, canonical `https://mc.hustlelaunch.com/pricing`, comparison matrix, agency FAQ, and direct `/sign-up?plan=...` CTAs; `/pricing/` normalizes via single-hop `301` -> `/pricing`; GET/HEAD marketing routes bypass `clerkMiddleware()` when no `__clerk*` callback params are present so zero Clerk 307 handshakes occur).
+- `/for-agencies` → dedicated crawlable SSR agency acquisition page (HTTP `200`, canonical `https://mc.hustlelaunch.com/for-agencies`, stack consolidation, Rust `mc-agent` check breakdown, and direct plan-intent CTAs).
+- `/`, `/pricing`, `/for-agencies` → per-tier `?plan=` CTAs → `/sign-up?plan=...` → `/select-agency?plan=...` → `/onboarding?plan=...` (with Admin paid-intent billing shortcut) → `/app/settings?plan=...` (pre-highlighted without auto-launching Checkout; preserved across Checkout cancel `?billing=cancel&plan=...`).
 - Settings → **Checkout** → `billing.createCheckoutSession` (Admin-only; UI blocks duplicate Checkout across `active | trialing | past_due | unpaid | paused | incomplete`).
 - Settings → **Open Billing Portal** / **Cancel in Billing Portal** → `billing.createPortalSession` (Admin-only; period-end cancellation aligned with `/refunds`; legacy immediate-delete `billing.cancelViaStripe` retired fail-closed).
 - Settings → **Resync team seats** → `billing.resyncSeats` (Admin-only reconciliation after resolving a Clerk `422` member-count block).

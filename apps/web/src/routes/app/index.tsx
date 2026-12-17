@@ -50,52 +50,54 @@ function CockpitHome() {
           ["Approved posts", summary?.approvedPosts],
           ["Handoffs", summary?.queuedHandoffs],
         ].map(([label, value]) => (
-          <Card key={String(label)} className="mc-elev-1">
-            <CardContent className="pt-4 pb-3">
-              <div className="text-2xl font-semibold text-[var(--color-brand-sky)]">
+          <Card key={String(label)} className="mc-elev-1 min-w-0">
+            <CardContent className="px-3 pt-4 pb-3 sm:px-5">
+              <div className="text-[22px] sm:text-[26px] font-semibold tabular-nums text-[var(--color-brand-sky)]">
                 {value === undefined ? "—" : value}
               </div>
-              <div className="text-xs text-[var(--color-mocha-subtext0)]">{label}</div>
+              <div className="text-[12px] leading-snug text-[var(--color-mocha-subtext0)]">
+                {label}
+              </div>
             </CardContent>
           </Card>
         ))}
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6 mb-8">
-        <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4">
+        <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4 min-w-0">
           {modules.map((m) => (
-            <Link key={m.to} to={m.to} className="block group">
+            <Link key={m.to} to={m.to} className="block group min-w-0">
               <Card className="h-full mc-transition group-hover:mc-elev-2">
                 <CardHeader>
-                  <CardTitle className="text-lg group-hover:text-[var(--color-brand-sky)]">
+                  <CardTitle as="h2" className="text-[17px] group-hover:text-[var(--color-brand-sky)]">
                     {m.title}
                   </CardTitle>
-                  <CardDescription>{m.desc}</CardDescription>
+                  <CardDescription className="text-[13px]">{m.desc}</CardDescription>
                 </CardHeader>
               </Card>
             </Link>
           ))}
         </div>
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="text-base">Activity</CardTitle>
-            <CardDescription>Recent agency events</CardDescription>
+            <CardTitle as="h2" className="text-[16px]">Activity</CardTitle>
+            <CardDescription className="text-[13px]">Recent agency events</CardDescription>
           </CardHeader>
           <CardContent>
             <ScrollArea className="h-72 pr-3">
               {(activity ?? []).length === 0 ? (
-                <p className="text-sm text-[var(--color-mocha-subtext0)]">No events yet.</p>
+                <p className="text-[14px] text-[var(--color-mocha-subtext0)]">No events yet.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
+                <ul className="space-y-2 text-[13px]">
                   {(activity ?? []).map((e) => (
                     <li key={e.id} className="border-b border-[var(--color-mocha-surface1)] pb-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="secondary">{e.kind}</Badge>
-                        <span className="text-[10px] text-[var(--color-mocha-subtext0)]">
+                        <span className="text-[11px] text-[var(--color-mocha-subtext0)]">
                           {new Date(e.createdAt).toLocaleString()}
                         </span>
                       </div>
-                      <p className="mt-1 text-[var(--color-mocha-text)]">{e.message}</p>
+                      <p className="mt-1 break-words text-[var(--color-mocha-text)]">{e.message}</p>
                     </li>
                   ))}
                 </ul>
@@ -107,14 +109,14 @@ function CockpitHome() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Keyboard shortcuts</CardTitle>
-          <CardDescription>Quick navigation with ⌘K command palette</CardDescription>
+          <CardTitle as="h2" className="text-[16px]">Keyboard shortcuts</CardTitle>
+          <CardDescription className="text-[13px]">Quick navigation with ⌘K command palette</CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="grid sm:grid-cols-2 gap-1 text-xs font-mono text-[var(--color-mocha-subtext0)]">
+          <ul className="grid sm:grid-cols-2 gap-1.5 text-[12px] font-mono text-[var(--color-mocha-subtext0)]">
             {KEYMAP.map((k) => (
-              <li key={k.keys} className="flex gap-2">
-                <span className="text-[var(--color-brand-sky)] min-w-[7rem]">{k.keys}</span>
+              <li key={k.keys} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span className="text-[var(--color-brand-sky)] sm:min-w-[6.5rem]">{k.keys}</span>
                 <span>{k.action}</span>
               </li>
             ))}

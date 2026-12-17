@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as ForAgenciesRouteImport } from './routes/for-agencies'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as PricingRouteImport } from './routes/pricing'
@@ -48,6 +49,11 @@ const IndexRoute = IndexRouteImport.update({
 const AppRoute = AppRouteImport.update({
   id: '/app',
   path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForAgenciesRoute = ForAgenciesRouteImport.update({
+  id: '/for-agencies',
+  path: '/for-agencies',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -194,6 +200,7 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
@@ -225,6 +232,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
@@ -292,6 +301,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/app'
+    | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
@@ -323,6 +333,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
@@ -355,6 +366,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/app'
+    | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
@@ -388,6 +400,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  ForAgenciesRoute: typeof ForAgenciesRoute
   OnboardingRoute: typeof OnboardingRoute
   PortalRoute: typeof PortalRoute
   PricingRoute: typeof PricingRoute
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/for-agencies': {
+      id: '/for-agencies'
+      path: '/for-agencies'
+      fullPath: '/for-agencies'
+      preLoaderRoute: typeof ForAgenciesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding': {
@@ -679,6 +699,7 @@ const SignUpRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  ForAgenciesRoute: ForAgenciesRoute,
   OnboardingRoute: OnboardingRoute,
   PortalRoute: PortalRoute,
   PricingRoute: PricingRoute,

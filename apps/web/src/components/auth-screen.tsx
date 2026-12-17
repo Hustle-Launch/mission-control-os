@@ -92,10 +92,15 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     : buildPathWithPlan("/onboarding", effectivePlan);
 
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-12 gap-8">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <Link to="/" aria-label="Mission Control home">
-          <LogoLockup sky />
+    <main className="min-h-dvh flex flex-col items-center justify-center px-3 py-8 sm:px-4 sm:py-12 gap-6 sm:gap-8">
+      <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
+        <Link
+          to="/"
+          activeOptions={{ exact: true }}
+          aria-label="Mission Control home"
+          className="inline-flex min-h-[44px] items-center"
+        >
+          <LogoLockup sky size="sm" />
         </Link>
         {showFallbackH1 ? (
           <h1 className="sr-only">
@@ -107,11 +112,11 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </h1>
         ) : null}
         {isPortalFlow ? (
-          <p className="rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-1 text-xs text-[var(--color-mocha-text)]">
+          <p className="w-full max-w-[26rem] rounded-2xl border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-4 py-2 text-[13px] leading-snug text-[var(--color-mocha-text)] sm:w-auto sm:rounded-full">
             Client Portal access — sign in with the email address your agency invited
           </p>
         ) : selectedPlanMeta ? (
-          <p className="rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-1 text-xs text-[var(--color-mocha-text)]">
+          <p className="w-full max-w-[26rem] rounded-2xl border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-4 py-2 text-[13px] leading-snug text-[var(--color-mocha-text)] sm:w-auto sm:rounded-full">
             Selected: <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong>{" "}
             (<span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
             <span aria-hidden="true">/mo</span>
@@ -122,16 +127,16 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
       </div>
 
       {showSignedInCard ? (
-        <Card className="w-full max-w-[26rem]">
+        <Card className="w-full max-w-[400px] min-w-0">
           <CardHeader>
-            <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
+            <h1 className="text-[19px] font-semibold text-[var(--color-mocha-text)]">
               {isPortalFlow
                 ? "Continue to Client Portal"
                 : needsAgency
                   ? "Finish setting up your agency"
                   : "You’re already signed in"}
             </h1>
-            <CardDescription>
+            <CardDescription className="text-[14px]">
               {isPortalFlow
                 ? "You’re signed in. Open your Client Portal to view shared reports and metrics."
                 : needsAgency
@@ -143,11 +148,11 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {isPortalFlow ? (
-              <Button asChild className="w-full whitespace-normal h-auto py-2 text-center">
+              <Button asChild className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center">
                 <Link to="/portal">Open Client Portal</Link>
               </Button>
             ) : needsAgency ? (
-              <Button asChild className="w-full whitespace-normal h-auto py-2 text-center">
+              <Button asChild className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center">
                 <Link
                   to="/select-agency"
                   search={effectivePlan ? { plan: effectivePlan } : {}}
@@ -156,20 +161,20 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
                 </Link>
               </Button>
             ) : effectivePlan ? (
-              <Button asChild className="w-full whitespace-normal h-auto py-2 text-center">
+              <Button asChild className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center">
                 <Link to="/app/settings" search={{ plan: effectivePlan }}>
                   Continue to {PLANS[effectivePlan].label} billing
                 </Link>
               </Button>
             ) : (
-              <Button asChild className="w-full">
+              <Button asChild className="min-h-[44px] w-full">
                 <Link to="/app">Open Cockpit</Link>
               </Button>
             )}
             <Button
               type="button"
               variant="secondary"
-              className="w-full whitespace-normal h-auto py-2 text-center"
+              className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center"
               onClick={() => {
                 allowSignedInCardRef.current = false;
                 markSigningOut(true);
@@ -182,31 +187,47 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             </Button>
           </CardContent>
         </Card>
-      ) : mode === "sign-in" ? (
-        <SignIn
-          routing="path"
-          path="/sign-in"
-          signUpUrl={buildAuthPath("/sign-up", { plan: effectivePlan, next: portalNext })}
-          // fallback (not force): session tasks like choose-organization can run
-          fallbackRedirectUrl={signInFallbackUrl}
-          appearance={clerkAppearance}
-        />
       ) : (
-        <SignUp
-          routing="path"
-          path="/sign-up"
-          signInUrl={buildAuthPath("/sign-in", { plan: effectivePlan, next: portalNext })}
-          fallbackRedirectUrl={signUpFallbackUrl}
-          appearance={clerkAppearance}
-        />
+        <div className="flex w-full max-w-[400px] min-w-0 justify-center">
+          {mode === "sign-in" ? (
+            <SignIn
+              routing="path"
+              path="/sign-in"
+              signUpUrl={buildAuthPath("/sign-up", { plan: effectivePlan, next: portalNext })}
+              // fallback (not force): session tasks like choose-organization can run
+              fallbackRedirectUrl={signInFallbackUrl}
+              appearance={clerkAppearance}
+            />
+          ) : (
+            <SignUp
+              routing="path"
+              path="/sign-up"
+              signInUrl={buildAuthPath("/sign-in", { plan: effectivePlan, next: portalNext })}
+              fallbackRedirectUrl={signUpFallbackUrl}
+              appearance={clerkAppearance}
+            />
+          )}
+        </div>
       )}
 
-      <Link
-        to="/"
-        className="text-xs text-[var(--color-mocha-subtext0)] hover:text-[var(--color-mocha-text)]"
-      >
-        ← Back to home
-      </Link>
+      <div className="flex flex-wrap items-center justify-center gap-4 text-[13px]">
+        <Link
+          to="/"
+          activeOptions={{ exact: true }}
+          className="inline-flex min-h-[44px] items-center px-3 text-[var(--color-mocha-subtext0)] hover:text-[var(--color-mocha-text)]"
+        >
+          ← Back to home
+        </Link>
+        {!isPortalFlow ? (
+          <Link
+            to="/pricing"
+            search={effectivePlan ? { plan: effectivePlan } : {}}
+            className="inline-flex min-h-[44px] items-center px-3 text-[var(--color-brand-sky)] underline underline-offset-4 hover:text-[var(--color-mocha-text)]"
+          >
+            Compare plans
+          </Link>
+        ) : null}
+      </div>
     </main>
   );
 }

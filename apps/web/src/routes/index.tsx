@@ -1,10 +1,11 @@
 import { createFileRoute, Link, ClientOnly } from "@tanstack/react-router";
-import { UserButton, useSession } from "@clerk/tanstack-react-start";
-import { useMcAuth } from "@/lib/clerk-auth";
-import { LogoLockup } from "@/components/mc/logo";
 import { STATIONS } from "@/components/landing/stations";
+import { PublicFooter, PublicHeader } from "@/components/marketing/public-chrome";
+import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
+import { FaqSection } from "@/components/marketing/faq-section";
+import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
+import { LANDING_FAQS } from "@/lib/marketing-content";
 import { buildLandingJsonLd, GITHUB_REPO_URL, publicPageHead } from "@/lib/seo";
-import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
 import {
   ArrowRight,
   Search,
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/")({
     publicPageHead({
       title: "Mission Control OS — Local SEO & Digital Agency Operating System",
       description:
-        "Run technical SEO audits on your own machine, separate agency and client CRM workspaces, manage social approval calendars, and share a branded client portal.",
+        "Run local technical SEO and AEO audits without per-page metering, separate agency and client CRM workspaces, manage social approval calendars, and share an isolated Client Portal.",
       path: "/",
       jsonLd: LANDING_JSON_LD,
     }),
@@ -49,15 +50,15 @@ export const Route = createFileRoute("/")({
 
 function StaticStationsList() {
   return (
-    <div className="relative bg-[#11111b] px-6 py-14 sm:py-16">
-      <div className="mx-auto max-w-[48rem] space-y-10">
+    <div className="relative bg-[#11111b] px-5 py-12 sm:px-6 sm:py-16">
+      <div className="mx-auto max-w-[48rem] space-y-8 sm:space-y-10">
         {STATIONS.map((s) => (
           <article key={s.id} className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: s.accent }}>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.2em]" style={{ color: s.accent }}>
               {s.eyebrow}
             </p>
-            <h3 className="text-xl font-semibold text-[#cdd6f4] sm:text-2xl">{s.title}</h3>
-            <p className="text-sm leading-relaxed text-[#a6adc8] sm:text-base">{s.body}</p>
+            <h3 className="text-[20px] font-semibold text-[#cdd6f4] sm:text-[24px]">{s.title}</h3>
+            <p className="text-[14px] leading-relaxed text-[#a6adc8] sm:text-[15px]">{s.body}</p>
           </article>
         ))}
       </div>
@@ -127,7 +128,7 @@ function DeferredFlightSection() {
 
 function SectionEyebrow({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">
+    <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
       {children}
     </p>
   );
@@ -135,133 +136,37 @@ function SectionEyebrow({ children }: { children: React.ReactNode }) {
 
 const WORKFLOW_PROOF = [
   {
-    title: "Technical SEO Audits Without Per-Page Metering",
-    body: "Queue rendered crawls across every client location, cluster recurring technical defects, and turn high-impact findings into delivery tasks in one click.",
+    title: "Technical SEO & AEO Audits Without Per-Page Metering",
+    body: "Queue crawls with configurable page caps through the companion local Rust mc-agent (rendered + Core Web Vitals with local Playwright, or fast HTTP fallback), cluster defects, and turn findings into delivery tasks in one click.",
     meta: "Local Agent + Issue Clustering",
   },
   {
     title: "True Multi-Tenant Separation for Agency & Clients",
-    body: "Keep your agency sales pipeline separate from each client's contacts and conversations — no spreadsheet syncs, no cross-client data bleed.",
+    body: "Keep your agency sales pipeline separate from each client's contacts and conversations — and convert won agency deals into delivery Client workspaces without cross-client bleed.",
     meta: "Agency CRM + Client CRM",
   },
   {
-    title: "Client Approvals Without Back-and-Forth Email",
-    body: "Share only approved findings, health trend snapshots, and upcoming social posts inside a permission-scoped portal outside your staff organization.",
+    title: "Isolated Client Portal Outside Staff Seats",
+    body: "Share approved audit findings, health trend snapshots, client contacts, and CSV exports inside a permission-scoped portal outside your Clerk staff organization.",
     meta: "Isolated Client Portal",
   },
 ];
 
-const PLAN_TIERS = PLAN_ORDER.map((id) => PLANS[id]);
-
 function Landing() {
-  const [mounted, setMounted] = useState(false);
-  const { isLoaded, isSignedIn, orgId } = useMcAuth();
-  const { session } = useSession();
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const hasChooseOrgTask =
-    mounted &&
-    isLoaded &&
-    Boolean(session?.currentTask && session.currentTask.key === "choose-organization");
-  const isReadySignedIn = mounted && isLoaded && isSignedIn && Boolean(orgId) && !hasChooseOrgTask;
-  const needsAgencySetup =
-    mounted && isLoaded && (hasChooseOrgTask || (isSignedIn && !orgId));
-  const cockpitDest = needsAgencySetup ? "/select-agency" : isReadySignedIn ? "/app" : "/sign-up";
+  const auth = useMarketingAuth();
+  const { isReadySignedIn, needsAgencySetup, cockpitDest } = auth;
+  const { activePlan, hasActiveSubscription } = useMarketingActivePlan(isReadySignedIn);
 
   return (
     <div className="mc-light-surface bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-[#0b0b0f] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white dark:focus:bg-white dark:focus:text-zinc-900"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-[#0b0b0f] focus:px-4 focus:py-2 focus:text-[14px] focus:font-semibold focus:text-white dark:focus:bg-white dark:focus:text-zinc-900"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#FCFCF9]/80 backdrop-blur-xl supports-[backdrop-filter]:bg-[#FCFCF9]/70 dark:border-white/10 dark:bg-[#09090b]/80 dark:supports-[backdrop-filter]:bg-[#09090b]/70">
-        <div className="mx-auto flex h-[52px] max-w-[1200px] items-center justify-between gap-3 px-4 sm:h-[56px] sm:gap-6 sm:px-6 lg:px-8">
-          <Link to="/" className="shrink-0">
-            <LogoLockup className="scale-[0.70] origin-left sm:scale-[0.78] [&_span]:!text-[#0b0b0f] dark:[&_span]:!text-white" />
-          </Link>
-
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-1 text-[13px] font-medium text-zinc-500 md:flex dark:text-zinc-400"
-          >
-            <a href="#capabilities" className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white">
-              Capabilities
-            </a>
-            <a href="#surfaces" className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white">
-              Surfaces
-            </a>
-            <a href="#flight" className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white">
-              Audit
-            </a>
-            <a href="#pricing" className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white">
-              Pricing
-            </a>
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              GitHub
-            </a>
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {needsAgencySetup ? (
-              <>
-                <Link
-                  to="/select-agency"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                >
-                  Finish agency setup <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-                <span className="ml-1">
-                  <UserButton />
-                </span>
-              </>
-            ) : isReadySignedIn ? (
-              <>
-                <Link
-                  to="/app"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                >
-                  Open Cockpit <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-                <span className="ml-1">
-                  <UserButton />
-                </span>
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/sign-in"
-                  className="hidden rounded-full px-4 py-2 text-[13px] font-medium text-zinc-600 transition hover:bg-black/[0.06] hover:text-zinc-900 sm:inline-flex dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  Log in
-                </Link>
-                <Link
-                  to="/sign-up"
-                  className="hidden items-center gap-1.5 rounded-full bg-[#0b0b0f] px-4 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:inline-flex dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                >
-                  Create agency <ChevronRight className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-                </Link>
-                <Link
-                  to="/sign-up"
-                  className="inline-flex items-center rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white sm:hidden dark:bg-white dark:text-zinc-900"
-                >
-                  Create agency
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
+      <PublicHeader auth={auth} />
 
       <main id="main-content" tabIndex={-1} className="focus:outline-none">
         <section className="relative overflow-hidden px-4 pb-8 pt-10 sm:px-6 sm:pb-8 sm:pt-14 lg:px-8 lg:pt-20">
@@ -271,32 +176,32 @@ function Landing() {
           </div>
 
           <div className="mx-auto max-w-[1200px] text-center">
-            <h1 className="mx-auto max-w-[780px] text-[32px] font-[700] leading-[0.95] tracking-[-0.04em] text-[#0b0b0f] sm:text-[56px] lg:text-[72px] dark:text-white">
+            <h1 className="mx-auto max-w-[780px] text-[34px] font-[700] leading-[0.98] tracking-[-0.04em] text-[#0b0b0f] sm:text-[56px] lg:text-[72px] dark:text-white">
               Your shortcut to
               <br />
-              <span className="bg-gradient-to-r from-[#ff4d4d] via-[#ff8a5b] to-[#0ea5e9] bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-[#dc2626] via-[#c2410c] to-[#0369a1] bg-clip-text text-transparent dark:from-[#ff4d4d] dark:via-[#ff8a5b] dark:to-[#38bdf8]">
                 every client.
               </span>
             </h1>
 
-            <p className="mx-auto mt-4 max-w-[560px] px-2 text-[15px] leading-6 text-zinc-500 sm:mt-6 sm:px-0 sm:text-[17px] dark:text-zinc-400">
-              A collection of agency superpowers — technical SEO audits, dual CRM, social
-              approvals, email domains, automations, and a real client portal — inside one
-              extendable cockpit.
+            <p className="mx-auto mt-4 max-w-[580px] px-1 text-[15px] leading-6 text-zinc-600 sm:mt-6 sm:px-0 sm:text-[17px] dark:text-zinc-300">
+              A collection of agency superpowers — local technical SEO audits, dual CRM, social
+              approvals, automations, and an isolated client portal — inside one keyboard-first
+              cockpit.
             </p>
 
-            <div className="mx-auto mt-6 flex max-w-[420px] flex-col items-stretch gap-3 px-2 sm:mt-8 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:px-0">
+            <div className="mx-auto mt-6 flex max-w-[420px] flex-col items-stretch gap-3 px-1 sm:mt-8 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:px-0">
               {needsAgencySetup ? (
                 <Link
                   to="/select-agency"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               ) : isReadySignedIn ? (
                 <Link
                   to="/app"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Open Cockpit <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
@@ -304,21 +209,21 @@ function Landing() {
                 <>
                   <Link
                     to="/sign-up"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     Create agency — free <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                   <Link
-                    to="/sign-in"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3.5 text-[15px] font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 sm:w-auto sm:py-3 sm:text-[14px] dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    to="/pricing"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3.5 text-[15px] font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 sm:w-auto sm:py-3 sm:text-[14px] dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
-                    <Command className="h-4 w-4" aria-hidden="true" /> Log in
+                    <Command className="h-4 w-4" aria-hidden="true" /> View pricing
                   </Link>
                 </>
               )}
             </div>
-            <p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">
-              No credit card required to explore. Self Client workspace auto-created on signup.
+            <p className="mt-3 text-[13px] text-zinc-600 dark:text-zinc-400">
+              Explore free with no credit card. Self Client workspace auto-created on signup.
             </p>
 
             <div className="relative mx-auto mt-8 max-w-[860px] sm:mt-12">
@@ -327,23 +232,20 @@ function Landing() {
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ff5f57] ring-1 ring-black/10 sm:h-3 sm:w-3 dark:ring-white/10" />
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ffbd2e] ring-1 ring-black/10 sm:h-3 sm:w-3 dark:ring-white/10" />
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#28c940] ring-1 ring-black/10 sm:h-3 sm:w-3 dark:ring-white/10" />
-                  <span className="ml-2 truncate text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <span className="ml-2 truncate text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
                     Mission Control — ⌘K
                   </span>
                   <span className="ml-auto hidden shrink-0 items-center gap-1 rounded-full bg-black px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white sm:inline-flex dark:bg-white dark:text-zinc-900">
-                    Local Agent · live
+                    Local Agent · companion
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 border-b border-black/[0.06] px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3 dark:border-white/10">
-                  <Search className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
-                  <input
-                    readOnly
-                    aria-label="Sample command preview"
-                    value="crawl acme — rendered, respect robots.txt"
-                    className="min-w-0 flex-1 truncate bg-transparent text-[13px] font-medium text-zinc-700 placeholder:text-zinc-400 sm:text-[14px] dark:text-zinc-200"
-                  />
-                  <span className="hidden shrink-0 items-center gap-1 rounded-md border border-black/10 bg-white px-1.5 py-1 text-[10px] font-medium text-zinc-500 sm:inline-flex dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-400">
+                  <Search className="h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+                  <p className="min-w-0 flex-1 truncate text-left font-mono text-[13px] font-medium text-zinc-700 sm:text-[14px] dark:text-zinc-200">
+                    crawl acme — rendered, respect robots.txt
+                  </p>
+                  <span className="hidden shrink-0 items-center gap-1 rounded-md border border-black/10 bg-white px-1.5 py-1 text-[10px] font-medium text-zinc-600 sm:inline-flex dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-400">
                     ↵ run
                   </span>
                 </div>
@@ -351,7 +253,7 @@ function Landing() {
                 <div className="grid grid-cols-1 gap-0 sm:grid-cols-[1.4fr_0.9fr]">
                   <div className="divide-y divide-black/[0.05] text-left dark:divide-white/5">
                     {[
-                      { icon: Globe, label: "Start Crawl Run", desc: "acme.example · Rendered · 2.4k URLs", hotkey: "↵", active: true },
+                      { icon: Globe, label: "Start Crawl Run", desc: "acme.example · Rendered · configurable cap", hotkey: "↵", active: true },
                       { icon: Layers, label: "Open Issue Cluster", desc: "12× Missing canonical — /blog/*", hotkey: "⌘ ↵" },
                       { icon: UsersRound, label: "Find Contact", desc: "Maya Patel — Acme Co · Owner", hotkey: "⌘ C" },
                       { icon: Megaphone, label: "Schedule Social Post", desc: "Queue for approval — 2 wk look-ahead", hotkey: "⌘ S" },
@@ -363,7 +265,7 @@ function Landing() {
                       >
                         <span
                           aria-hidden="true"
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${r.active ? "border-black/10 bg-white text-[#0b0b0f] dark:border-white/10 dark:bg-zinc-700 dark:text-white" : "border-black/5 bg-zinc-50 text-zinc-500 dark:border-white/5 dark:bg-zinc-800 dark:text-zinc-400"}`}
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${r.active ? "border-black/10 bg-white text-[#0b0b0f] dark:border-white/10 dark:bg-zinc-700 dark:text-white" : "border-black/5 bg-zinc-50 text-zinc-600 dark:border-white/5 dark:bg-zinc-800 dark:text-zinc-400"}`}
                         >
                           <r.icon className="h-4 w-4" />
                         </span>
@@ -371,11 +273,11 @@ function Landing() {
                           <p className="truncate text-[13px] font-medium leading-none text-zinc-900 dark:text-zinc-100">
                             {r.label}
                           </p>
-                          <p className="mt-1 truncate text-xs text-zinc-500 dark:text-zinc-400">
+                          <p className="mt-1 truncate text-[12px] text-zinc-600 dark:text-zinc-400">
                             {r.desc}
                           </p>
                         </div>
-                        <span className="hidden shrink-0 rounded-md bg-white px-1.5 py-1 text-[10px] font-medium text-zinc-500 ring-1 ring-black/10 sm:inline-flex dark:bg-zinc-700 dark:text-zinc-300 dark:ring-white/10">
+                        <span className="hidden shrink-0 rounded-md bg-white px-1.5 py-1 text-[10px] font-medium text-zinc-600 ring-1 ring-black/10 sm:inline-flex dark:bg-zinc-700 dark:text-zinc-300 dark:ring-white/10">
                           {r.hotkey}
                         </span>
                       </div>
@@ -383,12 +285,12 @@ function Landing() {
                   </div>
 
                   <div className="hidden border-l border-black/[0.06] bg-[#fafaf8] p-4 text-left sm:block dark:border-white/10 dark:bg-zinc-900/50">
-                    <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+                    <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-600 dark:text-zinc-400">
                       Crawl preview
                     </p>
                     <div className="mt-3 overflow-hidden rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-zinc-800">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        <span className="text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">
                           acme.example
                         </span>
                         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800">
@@ -408,13 +310,13 @@ function Landing() {
                             <p className="text-[11px] font-semibold text-zinc-900 dark:text-zinc-100">
                               {s.v}
                             </p>
-                            <p className="text-[10px] uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                            <p className="text-[10px] uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
                               {s.k}
                             </p>
                           </div>
                         ))}
                       </div>
-                      <div className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                      <div className="mt-3 flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-400">
                         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sky-500" />
                         Streaming findings live
                       </div>
@@ -422,9 +324,9 @@ function Landing() {
                         <div className="h-full w-[68%] rounded-full bg-gradient-to-r from-[#89dceb] to-[#f2cdcd]" />
                       </div>
                     </div>
-                    <p className="mt-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-                      Agent runs on your machine. Crawl artifacts stay local while structured
-                      findings sync to your agency workspace — no per-page billing.
+                    <p className="mt-3 text-[12px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+                      Companion agent runs on your machine. Crawl artifacts stay local while
+                      structured findings sync to your workspace — no per-page billing.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 ring-1 ring-black/10 dark:bg-zinc-800 dark:text-zinc-400 dark:ring-white/10">
@@ -437,7 +339,7 @@ function Landing() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-black/[0.06] bg-[#fafaf8] px-3 py-2 text-[11px] text-zinc-500 sm:px-4 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
+                <div className="flex items-center justify-between border-t border-black/[0.06] bg-[#fafaf8] px-3 py-2 text-[11px] text-zinc-600 sm:px-4 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
                   <span className="hidden sm:inline">
                     Press{" "}
                     <kbd className="rounded border border-black/10 bg-white px-1 py-0.5 dark:border-white/10 dark:bg-zinc-800">
@@ -464,10 +366,10 @@ function Landing() {
 
         <section className="border-y border-black/[0.06] bg-white px-4 py-4 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-6 lg:px-8">
           <div className="mx-auto flex max-w-[1200px] flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
               Built for agencies who ship
             </p>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-zinc-600 sm:gap-6 sm:text-sm dark:text-zinc-300">
+            <div className="flex flex-wrap items-center gap-3 text-[13px] font-medium text-zinc-700 sm:gap-6 sm:text-[14px] dark:text-zinc-300">
               <span className="inline-flex items-center gap-1.5 sm:gap-2">
                 <span aria-hidden="true" className="h-5 w-5 rounded-full bg-zinc-900 sm:h-6 sm:w-6 dark:bg-white" />
                 Local SEO
@@ -480,27 +382,30 @@ function Landing() {
                 <span aria-hidden="true" className="h-5 w-5 rounded-lg bg-gradient-to-br from-sky-400 to-fuchsia-400 sm:h-6 sm:w-6" />
                 Client Portal
               </span>
-              <span className="hidden items-center gap-2 text-zinc-500 sm:inline-flex dark:text-zinc-400">
-                + CRM · Email · Social
+              <span className="hidden items-center gap-2 text-zinc-600 sm:inline-flex dark:text-zinc-400">
+                + CRM · Social · Automations
               </span>
             </div>
-            <div className="hidden items-center gap-2 text-xs text-zinc-500 lg:flex dark:text-zinc-400">
-              <span className="rounded-full bg-zinc-900 px-2.5 py-1 font-medium text-white dark:bg-white dark:text-zinc-900">
-                Flat plans
-              </span>
+            <div className="hidden items-center gap-2 text-[12px] text-zinc-600 lg:flex dark:text-zinc-400">
+              <Link
+                to="/for-agencies"
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-3 py-1 font-medium text-white transition hover:bg-black dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+              >
+                For Agencies <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
               <span>Starter · Agency Pro · Enterprise</span>
             </div>
           </div>
         </section>
 
-        <section id="capabilities" className="scroll-mt-16 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="capabilities" className="scroll-mt-28 md:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Capabilities</SectionEyebrow>
-              <h2 className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-[#0b0b0f] sm:text-3xl lg:text-4xl dark:text-white">
+              <h2 className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-[#0b0b0f] sm:text-[32px] lg:text-[36px] dark:text-white">
                 There&apos;s a cockpit for that.
               </h2>
-              <p className="mx-auto mt-3 max-w-[560px] px-2 text-[13px] leading-6 text-zinc-500 sm:px-0 sm:text-sm dark:text-zinc-400">
+              <p className="mx-auto mt-3 max-w-[560px] px-1 text-[14px] leading-6 text-zinc-600 sm:px-0 dark:text-zinc-300">
                 Run your agency&apos;s core workflows without opening twelve tools. Audit,
                 pipeline, inbox, and social calendar — unified under one workspace.
               </p>
@@ -508,12 +413,12 @@ function Landing() {
 
             <div className="mt-8 grid grid-cols-1 gap-3 sm:mt-10 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
               {[
-                { title: "Technical Audit", desc: "Rendered crawl, open issue tracking, duplicate clusters, and accessibility checks — streamed live.", icon: Search, accent: "#89dceb" },
-                { title: "Local Agent", desc: "Lightweight daemon on your machine. No per-page bills. Raw crawl artifacts stay local.", icon: Bot, accent: "#74c7ec" },
-                { title: "Dual CRM", desc: "Agency CRM + Client CRM. Same workflow primitive with cleanly partitioned workspaces.", icon: UsersRound, accent: "#cba6f7" },
-                { title: "Social Calendar", desc: "Schedule once, approve in a configurable look-ahead window, and recycle evergreen posts.", icon: Megaphone, accent: "#f2cdcd" },
-                { title: "Email & Automations", desc: "Custom sending domains, reusable templates, and reliable trigger-to-action workflows.", icon: Inbox, accent: "#a6e3a1" },
-                { title: "Client Portal", desc: "Permission-scoped, branded workspace for shared findings, trend charts, and approvals.", icon: LayoutGrid, accent: "#fab387" },
+                { title: "Technical Audit", desc: "Local crawls with issue clustering, duplicate detection, structured data, and accessibility checks — plus a browser sample audit demo.", icon: Search, accent: "#89dceb" },
+                { title: "Local Agent", desc: "Rust companion daemon on your machine with configurable page caps. No per-page bills; raw crawl artifacts stay local.", icon: Bot, accent: "#74c7ec" },
+                { title: "Dual CRM", desc: "Agency CRM + Client CRM. Same workflow primitive with cleanly partitioned workspaces and won-deal to Client conversion.", icon: UsersRound, accent: "#cba6f7" },
+                { title: "Social Calendar", desc: "Schedule posts, approve in a configurable look-ahead window, and recycle evergreen posts for each client.", icon: Megaphone, accent: "#f2cdcd" },
+                { title: "Email & Automations", desc: "Transactional alerts, reusable email/SMS templates, trigger-to-action workflows with durable recovery, and HTTPS-only outbound webhooks.", icon: Inbox, accent: "#a6e3a1" },
+                { title: "Client Portal", desc: "Isolated, permission-scoped portal outside staff seats for shared audit findings, health trends, contacts, and CSV exports.", icon: LayoutGrid, accent: "#fab387" },
               ].map((c) => (
                 <div
                   key={c.title}
@@ -526,10 +431,10 @@ function Landing() {
                   >
                     <c.icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </div>
-                  <h3 className="mt-3 text-[14px] font-semibold tracking-tight text-zinc-900 sm:mt-4 sm:text-[15px] dark:text-zinc-100">
+                  <h3 className="mt-3 text-[15px] font-semibold tracking-tight text-zinc-900 sm:mt-4 dark:text-zinc-100">
                     {c.title}
                   </h3>
-                  <p className="mt-1.5 text-[13px] leading-5 text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-1.5 text-[13px] leading-5 text-zinc-600 dark:text-zinc-400">
                     {c.desc}
                   </p>
                   <div
@@ -541,10 +446,10 @@ function Landing() {
               ))}
             </div>
 
-            <div className="mt-6 flex justify-center">
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link
                 to={cockpitDest}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-4 py-3 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 sm:w-auto sm:py-2 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 {needsAgencySetup
                   ? "Finish agency setup"
@@ -553,6 +458,12 @@ function Landing() {
                     : "Explore the cockpit"}{" "}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
+              <Link
+                to="/for-agencies"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-semibold text-zinc-800 underline-offset-4 transition hover:underline sm:w-auto dark:text-zinc-200"
+              >
+                See how agencies replace 6 tools <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </section>
@@ -560,9 +471,9 @@ function Landing() {
         <section className="border-y border-black/[0.06] bg-white px-4 py-8 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-12 lg:px-8">
           <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-8 sm:grid-cols-3">
             {[
-              { k: "Fast.", v: "Rendered crawls by default. Findings stream live into your workspace as pages complete.", icon: Zap },
+              { k: "Fast.", v: "Rendered crawls with local Playwright (or automatic HTTP fallback). Findings stream live into your workspace.", icon: Zap },
               { k: "Ergonomic.", v: "⌘K command palette everywhere. Sparse cockpit and progressive disclosure — not widget walls.", icon: Command },
-              { k: "Reliable.", v: "Immediate inline automations with background retry recovery and resilient publishing.", icon: ShieldCheck },
+              { k: "Reliable.", v: "Immediate inline automations with durable Trigger.dev background retry recovery.", icon: ShieldCheck },
             ].map((s) => (
               <div key={s.k} className="text-center sm:text-left">
                 <div
@@ -574,7 +485,7 @@ function Landing() {
                 <p className="mt-3 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
                   {s.k}
                 </p>
-                <p className="mt-1.5 text-sm leading-6 text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-400">
                   {s.v}
                 </p>
               </div>
@@ -582,35 +493,35 @@ function Landing() {
           </div>
         </section>
 
-        <section id="surfaces" className="scroll-mt-16 bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="surfaces" className="scroll-mt-28 md:scroll-mt-20 bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-2 lg:items-center">
-            <div>
+            <div className="min-w-0">
               <SectionEyebrow>Surfaces</SectionEyebrow>
-              <h2 className="mt-3 max-w-[520px] text-[26px] font-semibold leading-[1.05] tracking-[-0.03em] text-zinc-900 sm:text-3xl lg:text-4xl dark:text-white">
+              <h2 className="mt-3 max-w-[520px] text-[26px] font-semibold leading-[1.05] tracking-[-0.03em] text-zinc-900 sm:text-[32px] lg:text-[36px] dark:text-white">
                 Web. Desktop. Terminal. Phone. Equal.
               </h2>
-              <p className="mt-3 max-w-[520px] text-[13px] leading-6 text-zinc-600 sm:mt-4 sm:text-sm dark:text-zinc-400">
-                One real-time sync fabric across your browser cockpit, desktop agent companion,
-                terminal operator workflows, and mobile approvals — no second-class viewers.
+              <p className="mt-3 max-w-[520px] text-[14px] leading-6 text-zinc-600 sm:mt-4 dark:text-zinc-300">
+                One real-time sync fabric across your browser cockpit, local agent companion,
+                terminal operator workflows, and mobile triage — no second-class viewers.
               </p>
-              <ul className="mt-5 space-y-2.5 text-[13px] text-zinc-600 sm:mt-6 sm:space-y-3 sm:text-sm dark:text-zinc-400">
+              <ul className="mt-5 space-y-2.5 text-[14px] text-zinc-700 sm:mt-6 sm:space-y-3 dark:text-zinc-300">
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
-                  Desktop app installs and monitors your local crawler daemon cleanly.
+                  <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
+                  Companion desktop app pairs and monitors your local crawler daemon cleanly.
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
+                  <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
                   Per-agency agent tokens stored locally for secure job pickup and live presence.
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
-                  Terminal and mobile surfaces share the same audit and approval loop.
+                  <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-900 dark:bg-white" />
+                  Responsive browser cockpit keeps audits, tasks, and approvals usable on mobile.
                 </li>
               </ul>
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:gap-3">
                 <Link
                   to={cockpitDest}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-4 py-3 text-sm font-medium text-white hover:bg-black sm:w-auto sm:py-2 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   {needsAgencySetup
                     ? "Finish agency setup"
@@ -623,36 +534,37 @@ function Landing() {
                   href={GITHUB_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-4 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto sm:py-2 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   GitHub <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  <span className="sr-only"> (opens in a new tab)</span>
                 </a>
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-[16px] border border-black/10 bg-white p-2 shadow-[0_20px_60px_rgba(0,0,0,0.10)] sm:rounded-[20px] dark:border-white/10 dark:bg-zinc-900 dark:shadow-[0_20px_60px_rgba(0,0,0,0.35)]">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
-                  <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
+            <div className="min-w-0 overflow-hidden rounded-[16px] border border-black/10 bg-white p-2 shadow-[0_20px_60px_rgba(0,0,0,0.10)] sm:rounded-[20px] dark:border-white/10 dark:bg-zinc-900 dark:shadow-[0_20px_60px_rgba(0,0,0,0.35)]">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="min-w-0 rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
                       <Monitor className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                     </span>
-                    <div>
-                      <p className="text-xs font-semibold leading-none text-zinc-900 dark:text-zinc-100">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold leading-none text-zinc-900 dark:text-zinc-100">
                         Web — Cockpit
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Audit loop · live</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">Audit loop · live</p>
                     </div>
                   </div>
                   <div className="mt-3 space-y-1.5">
                     <div className="flex items-center gap-1.5 rounded-md bg-white px-2 py-1.5 ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/5">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      <span className="text-[10px] font-medium text-zinc-700 dark:text-zinc-300">200 OK</span>
-                      <span className="ml-auto text-[10px] text-zinc-500 dark:text-zinc-400">/services</span>
+                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                      <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">200 OK</span>
+                      <span className="ml-auto truncate text-[11px] text-zinc-600 dark:text-zinc-400">/services</span>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-md bg-white px-2 py-1.5 ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/5">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      <span className="text-[10px] font-medium text-zinc-700 dark:text-zinc-300">Issues: 12</span>
+                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                      <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">Issues: 12</span>
                       <span aria-hidden="true" className="ml-auto h-1 rounded bg-zinc-200 dark:bg-zinc-600" style={{ width: 36 }} />
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
@@ -661,24 +573,24 @@ function Landing() {
                   </div>
                 </div>
 
-                <div className="rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
-                  <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
+                <div className="min-w-0 rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
                       <Activity className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     </span>
-                    <div>
-                      <p className="text-xs font-semibold leading-none text-zinc-900 dark:text-zinc-100">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold leading-none text-zinc-900 dark:text-zinc-100">
                         Desktop — Agent
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Background service</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">Background service</p>
                     </div>
                   </div>
                   <div className="mt-3 rounded-lg bg-white p-2 ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
                         Local Agent
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800">
                         <span aria-hidden="true" className="h-1 w-1 rounded-full bg-emerald-500" />
                         running
                       </span>
@@ -688,24 +600,24 @@ function Landing() {
                       <span className="h-1.5 flex-1 rounded-full bg-emerald-500" />
                       <span className="h-1.5 flex-1 rounded-full bg-zinc-200 dark:bg-zinc-600" />
                     </div>
-                    <p className="mt-1.5 text-[9px] leading-none text-zinc-500 dark:text-zinc-400">
+                    <p className="mt-1.5 text-[10px] leading-none text-zinc-600 dark:text-zinc-400">
                       2.4k urls · 0.8s avg
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-[12px] border border-black/5 bg-[#0a0a0a] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5">
-                  <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md bg-zinc-800 ring-1 ring-white/10">
+                <div className="min-w-0 rounded-[12px] border border-black/5 bg-[#0a0a0a] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-zinc-800 ring-1 ring-white/10">
                       <Terminal className="h-3.5 w-3.5 text-zinc-300" />
                     </span>
-                    <div>
-                      <p className="text-xs font-semibold leading-none text-white">TUI — Ops</p>
-                      <p className="text-[11px] text-zinc-400">Keyboard-first</p>
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold leading-none text-white">TUI — Ops</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">Keyboard-first</p>
                     </div>
                   </div>
-                  <div className="mt-3 rounded-lg bg-black p-2 font-mono text-[9px] leading-relaxed text-zinc-300 ring-1 ring-white/10">
-                    <p className="text-zinc-400">&gt; mc crawl run --rendered</p>
+                  <div className="mt-3 rounded-lg bg-black p-2 font-mono text-[10px] leading-relaxed text-zinc-300 ring-1 ring-white/10">
+                    <p className="break-words text-zinc-400">&gt; mc crawl run --rendered</p>
                     <p>
                       <span className="text-emerald-400">✓</span> 2,431 pages
                     </p>
@@ -716,16 +628,16 @@ function Landing() {
                   </div>
                 </div>
 
-                <div className="rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
-                  <div className="flex items-center gap-2">
-                    <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
+                <div className="min-w-0 rounded-[12px] border border-black/5 bg-[#fafaf8] p-3 sm:rounded-[14px] sm:p-4 dark:border-white/5 dark:bg-zinc-800">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white ring-1 ring-black/5 dark:bg-zinc-700 dark:ring-white/10">
                       <Smartphone className="h-3.5 w-3.5 text-fuchsia-600 dark:text-fuchsia-400" />
                     </span>
-                    <div>
-                      <p className="text-xs font-semibold leading-none text-zinc-900 dark:text-zinc-100">
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-semibold leading-none text-zinc-900 dark:text-zinc-100">
                         Mobile — Triage
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">On-call</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">On-call</p>
                     </div>
                   </div>
                   <div className="mx-auto mt-3 w-[92px] rounded-[10px] border-[3px] border-zinc-900 bg-white p-1.5 shadow-sm dark:border-zinc-700 dark:bg-zinc-900" aria-hidden="true">
@@ -751,14 +663,14 @@ function Landing() {
           </div>
         </section>
 
-        <section id="flight" className="scroll-mt-16 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
+        <section id="flight" className="scroll-mt-28 md:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Walkthrough</SectionEyebrow>
-              <h2 className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-3xl lg:text-4xl dark:text-white">
+              <h2 className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] lg:text-[36px] dark:text-white">
                 Scroll to fly the agency.
               </h2>
-              <p className="mt-3 px-2 text-[13px] leading-6 text-zinc-500 sm:px-0 sm:text-sm dark:text-zinc-400">
+              <p className="mt-3 px-1 text-[14px] leading-6 text-zinc-600 sm:px-0 dark:text-zinc-300">
                 Five stations — Command, Local Agent, Dual CRM, Surfaces, and Client Portal.
                 Reduced-motion devices render a clean, accessible overview automatically.
               </p>
@@ -774,130 +686,43 @@ function Landing() {
         <section
           id="pricing"
           aria-labelledby="pricing-heading"
-          className="scroll-mt-16 bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 md:scroll-mt-20 bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-[960px] text-center">
               <SectionEyebrow>Pricing</SectionEyebrow>
               <h2
                 id="pricing-heading"
-                className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-3xl dark:text-white"
+                className="mt-3 text-[26px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
               >
                 Stop renting crawlers. Own the loop.
               </h2>
-              <p className="mx-auto mt-3 max-w-[600px] text-[13px] leading-6 text-zinc-600 sm:text-sm dark:text-zinc-300">
-                Deep technical audits, prioritized fix lists, dual CRM, and a branded client
+              <p className="mx-auto mt-3 max-w-[600px] text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                Local technical audits, prioritized fix lists, dual CRM, and an isolated client
                 portal. Flat monthly agency plans with zero per-page crawl metering.
               </p>
 
-              <ul
-                role="list"
-                className="mx-auto mt-8 grid max-w-[960px] grid-cols-1 gap-4 md:grid-cols-3"
-              >
-                {PLAN_TIERS.map((p) => {
-                  const ctaLabel = isReadySignedIn
-                    ? `Review ${p.label} in Billing`
-                    : `Choose ${p.label}`;
-                  const ctaClass = p.featured
-                    ? "mt-6 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-center text-sm font-semibold text-zinc-900 transition hover:bg-zinc-100 whitespace-normal dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                    : "mt-6 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-black whitespace-normal dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100";
+              <div className="mt-8">
+                <PricingTierCards
+                  auth={auth}
+                  activePlan={activePlan}
+                  hasActiveSubscription={hasActiveSubscription}
+                />
+              </div>
 
-                  return (
-                    <li
-                      key={p.id}
-                      className={`flex min-w-0 flex-col justify-between rounded-2xl border p-6 text-left ${
-                        p.featured
-                          ? "border-zinc-900 bg-zinc-900 text-white shadow-lg dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-black/10 bg-[#FCFCF9] text-zinc-900 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100"
-                      }`}
-                    >
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3
-                            className={`text-sm font-semibold uppercase tracking-[0.14em] ${
-                              p.featured
-                                ? "text-zinc-200 dark:text-zinc-700"
-                                : "text-zinc-700 dark:text-zinc-200"
-                            }`}
-                          >
-                            {p.label}
-                          </h3>
-                          {p.featured ? (
-                            <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white ring-1 ring-white/25 dark:bg-zinc-900/10 dark:text-zinc-900 dark:ring-zinc-900/20">
-                              Most popular
-                            </span>
-                          ) : null}
-                        </div>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[14px]">
+                <Link
+                  to="/pricing"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                >
+                  Compare full feature matrix &amp; billing FAQ{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
 
-                        <p className="text-3xl font-bold tracking-tight tabular-nums">
-                          ${p.priceMonthly}
-                          <span
-                            aria-hidden="true"
-                            className={`text-sm font-medium ${
-                              p.featured
-                                ? "text-zinc-200 dark:text-zinc-700"
-                                : "text-zinc-600 dark:text-zinc-300"
-                            }`}
-                          >
-                            /mo
-                          </span>
-                          <span className="sr-only"> per month</span>
-                        </p>
-
-                        <p
-                          className={`text-sm font-medium ${
-                            p.featured
-                              ? "text-white dark:text-zinc-900"
-                              : "text-zinc-800 dark:text-zinc-100"
-                          }`}
-                        >
-                          Up to {p.seats} team seats
-                        </p>
-
-                        <p
-                          className={`text-xs leading-relaxed ${
-                            p.featured
-                              ? "text-zinc-200 dark:text-zinc-700"
-                              : "text-zinc-600 dark:text-zinc-300"
-                          }`}
-                        >
-                          {p.summary}
-                        </p>
-                      </div>
-
-                      {needsAgencySetup ? (
-                        <Link
-                          to="/select-agency"
-                          search={{ plan: p.id }}
-                          className={ctaClass}
-                        >
-                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        </Link>
-                      ) : isReadySignedIn ? (
-                        <Link
-                          to="/app/settings"
-                          search={{ plan: p.id }}
-                          className={ctaClass}
-                        >
-                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        </Link>
-                      ) : (
-                        <Link
-                          to="/sign-up"
-                          search={{ plan: p.id }}
-                          className={ctaClass}
-                        >
-                          {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        </Link>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <p className="mt-6 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
-                No credit card required to explore your workspace. Upgrade, switch tiers, or cancel
-                renewal anytime in the Stripe Billing Portal.{" "}
+              <p className="mt-3 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-300">
+                Explore free with no credit card required. Upgrade, switch tiers, or cancel renewal
+                anytime in the Stripe Billing Portal.{" "}
                 <Link
                   to="/refunds"
                   className="font-medium text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-zinc-100 dark:hover:text-zinc-300"
@@ -909,9 +734,9 @@ function Landing() {
             </div>
 
             <div className="mx-auto mt-12 max-w-[960px]">
-              <p className="text-center text-xs font-semibold uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+              <h2 className="text-center text-[13px] font-semibold uppercase tracking-widest text-zinc-600 dark:text-zinc-400">
                 Agency Workflow Proof
-              </p>
+              </h2>
               <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
                 {WORKFLOW_PROOF.map((item) => (
                   <article
@@ -924,7 +749,7 @@ function Landing() {
                     <h3 className="mt-2 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-xs leading-6 text-zinc-600 dark:text-zinc-400">
+                    <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
                       {item.body}
                     </p>
                   </article>
@@ -934,21 +759,29 @@ function Landing() {
           </div>
         </section>
 
+        <FaqSection
+          id="landing-faq"
+          eyebrow="FAQ"
+          heading="Common questions about Mission Control OS"
+          items={LANDING_FAQS}
+          className="bg-[#FCFCF9] dark:bg-[#09090b]"
+        />
+
         <section className="border-y border-black/[0.06] bg-[#f6f6f3] px-4 py-8 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-14 lg:px-8">
           <div className="mx-auto flex max-w-[1200px] flex-col items-center gap-6 text-center lg:flex-row lg:justify-between lg:text-left">
             <div>
-              <h2 className="text-[22px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-2xl lg:text-3xl dark:text-white">
+              <h2 className="text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[28px] lg:text-[32px] dark:text-white">
                 Take the short way.
               </h2>
-              <p className="mt-2 text-[13px] text-zinc-500 sm:text-sm dark:text-zinc-400">
-                Launch your agency cockpit in the browser today — add the local crawler daemon
-                whenever you&apos;re ready.
+              <p className="mt-2 text-[14px] text-zinc-600 dark:text-zinc-300">
+                Launch your agency cockpit in the browser today — add the companion local crawler
+                daemon whenever you&apos;re ready.
               </p>
             </div>
             <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
               <Link
                 to={cockpitDest}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
               >
                 {needsAgencySetup
                   ? "Finish agency setup"
@@ -957,143 +790,18 @@ function Landing() {
                     : "Create agency"}{" "}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-              <a
-                href={GITHUB_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              <Link
+                to="/for-agencies"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
-                View on GitHub
-              </a>
+                For Agencies
+              </Link>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="bg-white px-4 py-8 dark:bg-zinc-900 sm:px-6 sm:py-12 lg:px-8">
-        <div className="mx-auto grid max-w-[1200px] grid-cols-2 gap-6 text-sm sm:gap-8 lg:grid-cols-5">
-          <div className="col-span-2 lg:col-span-1">
-            <LogoLockup className="scale-[0.68] origin-left sm:scale-[0.72] [&_span]:!text-zinc-900 dark:[&_span]:!text-white" />
-            <p className="mt-3 max-w-[220px] text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-              Mission Control OS — the operating system for local SEO and digital agencies.
-            </p>
-            <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">© 2026 Hustle Launch</p>
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-zinc-900 dark:text-white">
-              Product
-            </p>
-            <ul className="mt-3 space-y-2 text-zinc-500 dark:text-zinc-400">
-              <li>
-                <a href="#capabilities" className="hover:text-zinc-900 dark:hover:text-white">
-                  Capabilities
-                </a>
-              </li>
-              <li>
-                <a href="#surfaces" className="hover:text-zinc-900 dark:hover:text-white">
-                  Surfaces
-                </a>
-              </li>
-              <li>
-                <a href="#flight" className="hover:text-zinc-900 dark:hover:text-white">
-                  Audit Walkthrough
-                </a>
-              </li>
-              <li>
-                <Link to="/portal" className="hover:text-zinc-900 dark:hover:text-white">
-                  Client Portal
-                </Link>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-zinc-900 dark:text-white">
-              Platform
-            </p>
-            <ul className="mt-3 space-y-2 text-zinc-500 dark:text-zinc-400">
-              <li>
-                <Link to={cockpitDest} className="hover:text-zinc-900 dark:hover:text-white">
-                  Cockpit
-                </Link>
-              </li>
-              <li>
-                <a
-                  href={GITHUB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-900 dark:hover:text-white"
-                >
-                  Desktop Agent
-                </a>
-              </li>
-              <li>
-                <a
-                  href={GITHUB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-900 dark:hover:text-white"
-                >
-                  GitHub
-                </a>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-zinc-900 dark:text-white">
-              Company &amp; Legal
-            </p>
-            <ul className="mt-3 space-y-2 text-zinc-500 dark:text-zinc-400">
-              <li>
-                <a href="#pricing" className="hover:text-zinc-900 dark:hover:text-white">
-                  Pricing
-                </a>
-              </li>
-              <li>
-                <a href="mailto:sales@hustlelaunch.com" className="hover:text-zinc-900 dark:hover:text-white">
-                  Contact
-                </a>
-              </li>
-              <li>
-                <Link to="/terms" className="hover:text-zinc-900 dark:hover:text-white">
-                  Terms of Service
-                </Link>
-              </li>
-              <li>
-                <Link to="/privacy" className="hover:text-zinc-900 dark:hover:text-white">
-                  Privacy Policy
-                </Link>
-              </li>
-              <li>
-                <Link to="/refunds" className="hover:text-zinc-900 dark:hover:text-white">
-                  Refund Policy
-                </Link>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-zinc-900 dark:text-white">
-              Get started
-            </p>
-            <ul className="mt-3 space-y-2 text-zinc-500 dark:text-zinc-400">
-              <li>
-                <Link to="/sign-up" className="hover:text-zinc-900 dark:hover:text-white">
-                  Create agency
-                </Link>
-              </li>
-              <li>
-                <Link to="/sign-in" className="hover:text-zinc-900 dark:hover:text-white">
-                  Log in
-                </Link>
-              </li>
-              <li>
-                <Link to="/select-agency" className="hover:text-zinc-900 dark:hover:text-white">
-                  Select agency
-                </Link>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter auth={auth} />
     </div>
   );
 }

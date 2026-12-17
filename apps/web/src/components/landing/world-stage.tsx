@@ -422,14 +422,14 @@ export function WorldStage() {
 
         {/* Route rail */}
         <nav
-          className="absolute right-4 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2 md:right-8"
+          className="absolute right-2 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-0.5 md:right-6"
           aria-label="World stations"
         >
           {STATIONS.map((s, i) => (
             <button
               key={s.id}
               type="button"
-              className="group flex items-center justify-end gap-2"
+              className="group flex min-h-[44px] min-w-[44px] items-center justify-end gap-2 px-2"
               onClick={() => {
                 const track = trackRef.current;
                 if (!track) return;
@@ -441,23 +441,23 @@ export function WorldStage() {
               aria-current={i === active ? "true" : undefined}
               aria-label={s.eyebrow}
             >
-              <span className="hidden text-[10px] uppercase tracking-wider text-[#6c7086] opacity-0 transition group-hover:opacity-100 md:inline">
+              <span className="hidden text-[11px] uppercase tracking-wider text-[#a6adc8] opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100 md:inline">
                 {s.eyebrow}
               </span>
               <span
-                className="block h-2 w-2 rounded-full transition-all"
+                className="block h-2.5 w-2.5 rounded-full transition-all"
                 aria-hidden="true"
                 style={{
-                  background: i === active ? s.accent : "#45475a",
+                  background: i === active ? s.accent : "#6c7086",
                   boxShadow: i === active ? `0 0 12px ${s.accent}` : "none",
-                  transform: i === active ? "scale(1.35)" : "scale(1)",
+                  transform: i === active ? "scale(1.3)" : "scale(1)",
                 }}
               />
             </button>
           ))}
         </nav>
 
-        <p className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 text-[10px] uppercase tracking-[0.25em] text-[#6c7086]">
+        <p className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 text-[11px] uppercase tracking-[0.25em] text-[#a6adc8]">
           Scroll to fly
         </p>
       </div>

@@ -15,7 +15,7 @@ import { useMcAuth } from "@/lib/clerk-auth";
 import { validatePlanSearch } from "@/lib/plan-intent";
 import { usePlanIntent } from "@/lib/use-plan-intent";
 import { privatePageHead } from "@/lib/seo";
-import { PLANS } from "../../convex/lib/plans";
+import { PLANS, resolvePlanSeats } from "../../convex/lib/plans";
 import {
   clampOnboardingStep,
   ONBOARDING_DONE_STEP,
@@ -80,7 +80,12 @@ function Onboarding() {
 
   const canQuery = isAuthenticated && Boolean(orgId);
   const agency = useQuery(api.agencies.getMine, canQuery ? {} : "skip");
+  const billing = useQuery(api.billing.getMine, canQuery ? {} : "skip");
   const clients = useQuery(api.clients.list, canQuery ? {} : "skip");
+  const currentSeatLimit = resolvePlanSeats(billing?.plan, billing?.status);
+  const hasPaidPlan = Boolean(
+    billing?.plan && (billing.status === "active" || billing.status === "trialing"),
+  );
   const selfClient = clients?.find((c) => c.isSelf);
   const selfLocations = useQuery(
     api.hierarchy.listLocations,
@@ -323,27 +328,23 @@ function Onboarding() {
 
   return (
     <CockpitShell title="Agency Onboarding">
-      <p className="mb-6 max-w-[44rem] text-sm text-[var(--color-mocha-subtext0)]">
+      <p className="mb-4 max-w-[44rem] text-[14px] leading-relaxed text-[var(--color-mocha-subtext0)] sm:mb-6">
         Set up your workspace in a few quick steps.{" "}
         <strong className="text-[var(--color-brand-sky)]">Your agency is your first Client</strong>{" "}
-        so you can test technical SEO audits, CRM pipelines, and delivery projects on your own site
-        right away.
+        so you can explore technical SEO audits, CRM pipelines, and delivery projects right away.
       </p>
 
       {selectedPlanMeta && isAdmin ? (
-        <div className="mb-6 max-w-[44rem] flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-4 py-3 text-xs text-[var(--color-mocha-text)]">
-          <p>
-            Selected plan:{" "}
+        <div className="mb-4 max-w-[44rem] flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-2.5 text-[13px] text-[var(--color-mocha-text)] sm:mb-6">
+          <p className="min-w-0">
+            Selected:{" "}
             <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong> (
             <span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
             <span aria-hidden="true">/mo</span>
-            <span className="sr-only"> per month</span> · up to {selectedPlanMeta.seats} seats).
+            <span className="sr-only"> per month</span> · up to {selectedPlanMeta.seats} seats)
           </p>
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant="secondary"
-            className="whitespace-normal h-auto py-1.5 text-center"
             disabled={saving}
             aria-busy={saving}
             onClick={() =>
@@ -352,9 +353,10 @@ function Onboarding() {
                 search: planIntent ? { plan: planIntent } : {},
               })
             }
+            className="inline-flex min-h-[44px] items-center text-[13px] font-medium text-[var(--color-brand-sky)] underline underline-offset-4 hover:text-[var(--color-mocha-text)] disabled:opacity-50 sm:min-h-[36px]"
           >
-            Skip setup &amp; continue to {selectedPlanMeta.label} billing
-          </Button>
+            Skip setup → {selectedPlanMeta.label} billing
+          </button>
         </div>
       ) : null}
 
@@ -362,7 +364,7 @@ function Onboarding() {
         <div
           role="status"
           aria-live="polite"
-          className="mb-6 max-w-[36rem] rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-4 py-3 text-xs text-[var(--color-mocha-subtext1)]"
+          className="mb-5 max-w-[36rem] rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-4 py-3 text-[13px] text-[var(--color-mocha-subtext1)]"
         >
           You are signed in as an Agency Member. Agency profile, sending domains, and shared
           onboarding progress are managed by Admins — you can still walk through every step and
@@ -370,14 +372,39 @@ function Onboarding() {
         </div>
       ) : null}
 
-      <ol aria-label="Onboarding steps" className="mb-8 flex flex-wrap gap-2">
+      {/* Compact mobile progress indicator so the step card & primary CTA sit above the fold on 375px */}
+      <div className="mb-5 space-y-2 sm:hidden">
+        <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--color-mocha-subtext1)]">
+          <p className="font-medium">
+            Step {step + 1} of {STEPS.length}: {STEPS[step]}
+          </p>
+          <span className="tabular-nums text-[12px] text-[var(--color-brand-sky)]">
+            {Math.round(((step + 1) / STEPS.length) * 100)}%
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Onboarding progress"
+          aria-valuenow={step + 1}
+          aria-valuemin={1}
+          aria-valuemax={STEPS.length}
+          className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-mocha-surface0)]"
+        >
+          <div
+            className="h-full rounded-full bg-[var(--color-brand-sky)] transition-all"
+            style={{ width: `${Math.round(((step + 1) / STEPS.length) * 100)}%` }}
+          />
+        </div>
+      </div>
+
+      <ol aria-label="Onboarding steps" className="mb-8 hidden flex-wrap gap-2 sm:flex">
         {STEPS.map((label, i) => {
           const state = i === step ? "current" : i < step ? "completed" : "upcoming";
           return (
             <li
               key={label}
               aria-current={state === "current" ? "step" : undefined}
-              className={`rounded-full border px-3 py-1.5 text-xs ${
+              className={`rounded-full border px-3 py-1.5 text-[13px] ${
                 state === "current"
                   ? "mc-neon-border text-[var(--color-brand-sky)]"
                   : state === "completed"
@@ -455,15 +482,44 @@ function Onboarding() {
             )}
 
             {step === 2 && (
-              <p className="text-sm leading-relaxed text-[var(--color-mocha-subtext1)]">
-                Open the organization switcher in the header → <strong>Manage</strong> →{" "}
-                <strong>Members</strong> to invite teammates. External client contacts are invited
-                separately from{" "}
-                <Link to="/app/portal" className="underline">
-                  Portal
-                </Link>{" "}
-                and stay outside your staff organization.
-              </p>
+              <div className="space-y-3 text-[14px] leading-relaxed text-[var(--color-mocha-subtext1)]">
+                <p>
+                  Open the organization switcher in the header → <strong>Manage</strong> →{" "}
+                  <strong>Members</strong> to invite teammates. External client contacts are invited
+                  separately from{" "}
+                  <Link to="/app/portal" className="underline">
+                    Portal
+                  </Link>{" "}
+                  and stay outside your staff organization.
+                </p>
+                <p className="rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)]/70 px-3 py-2 text-[13px] text-[var(--color-mocha-subtext0)]">
+                  Your workspace includes up to {currentSeatLimit} seats (active staff + pending
+                  invites). External Client Portal users do not count toward staff seats.
+                  {isAdmin && !hasPaidPlan && selectedPlanMeta && selectedPlanMeta.seats > currentSeatLimit && planIntent ? (
+                    <>
+                      {" "}
+                      <Link
+                        to="/app/settings"
+                        search={{ plan: planIntent }}
+                        className="text-[var(--color-brand-sky)] underline underline-offset-2"
+                      >
+                        {selectedPlanMeta.label} includes {selectedPlanMeta.seats} seats →
+                      </Link>
+                    </>
+                  ) : isAdmin && !hasPaidPlan && !selectedPlanMeta ? (
+                    <>
+                      {" "}
+                      <Link
+                        to="/app/settings"
+                        search={{ plan: "pro" }}
+                        className="text-[var(--color-brand-sky)] underline underline-offset-2"
+                      >
+                        {PLANS.pro.label} includes {PLANS.pro.seats} seats →
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              </div>
             )}
 
             {step === 3 && (
@@ -517,7 +573,7 @@ function Onboarding() {
                   Connect Google Business Profile, social accounts, or webhooks to automate client
                   reporting and social publishing. You can configure these at any time.
                 </p>
-                <Button asChild variant="secondary" size="sm">
+                <Button asChild variant="secondary" size="sm" className="min-h-[44px]">
                   <Link to="/app/connections">Open Connections</Link>
                 </Button>
               </div>
@@ -546,7 +602,7 @@ function Onboarding() {
             )}
 
             {step === 7 && (
-              <div className="space-y-3 text-sm text-[var(--color-mocha-subtext1)]">
+              <div className="space-y-3 text-[14px] text-[var(--color-mocha-subtext1)]">
                 <p className="leading-relaxed">
                   Local Crawler Agent status:{" "}
                   <strong
@@ -558,12 +614,13 @@ function Onboarding() {
                   >
                     {presence?.online ? "Online" : "Not paired yet"}
                   </strong>
-                  . You can queue a crawl or run a sample audit from the Audit workspace, or pick
-                  your agency plan in Billing &amp; Settings.
+                  . You can preview issue clusters right away with{" "}
+                  <strong>Run sample audit (demo)</strong> in the Audit workspace, or pair the
+                  companion desktop agent later for live local site crawls.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button asChild variant="secondary" size="sm">
-                    <Link to="/app/audit">Open Audit workspace</Link>
+                  <Button asChild variant="secondary" size="sm" className="min-h-[44px]">
+                    <Link to="/app/audit">Open Audit &amp; run sample demo</Link>
                   </Button>
                 </div>
               </div>
@@ -589,6 +646,7 @@ function Onboarding() {
               <Button
                 type="button"
                 variant="secondary"
+                className="min-h-[44px]"
                 disabled={step === 0 || saving}
                 onClick={() => {
                   setError(null);
@@ -603,7 +661,7 @@ function Onboarding() {
                 <>
                   <Button
                     type="submit"
-                    className="whitespace-normal h-auto py-2 text-center"
+                    className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                     disabled={saving}
                     aria-busy={saving}
                   >
@@ -612,6 +670,7 @@ function Onboarding() {
                   <Button
                     type="button"
                     variant="ghost"
+                    className="min-h-[44px]"
                     disabled={saving}
                     onClick={() => void runStep("skip")}
                   >
@@ -622,7 +681,7 @@ function Onboarding() {
                 <>
                   <Button
                     type="submit"
-                    className="whitespace-normal h-auto py-2 text-center"
+                    className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                     disabled={saving}
                     aria-busy={saving}
                   >
@@ -633,7 +692,7 @@ function Onboarding() {
                   <Button
                     type="button"
                     variant="secondary"
-                    className="whitespace-normal h-auto py-2 text-center"
+                    className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                     disabled={saving}
                     onClick={() => void finishOnboarding("/app")}
                   >
@@ -644,7 +703,7 @@ function Onboarding() {
                 <>
                   <Button
                     type="submit"
-                    className="whitespace-normal h-auto py-2 text-center"
+                    className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                     disabled={saving}
                     aria-busy={saving}
                   >
@@ -653,7 +712,7 @@ function Onboarding() {
                   <Button
                     type="button"
                     variant="secondary"
-                    className="whitespace-normal h-auto py-2 text-center"
+                    className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                     disabled={saving}
                     onClick={() => void finishOnboarding("/app/settings")}
                   >

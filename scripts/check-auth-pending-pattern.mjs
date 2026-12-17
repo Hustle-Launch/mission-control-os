@@ -69,10 +69,23 @@ for (const needle of [
   }
 }
 
-const landing = read("apps/web/src/routes/index.tsx");
-for (const needle of ["useMcAuth", "choose-organization"]) {
-  if (!landing.includes(needle)) {
-    failures.push(`routes/index.tsx missing: ${needle}`);
+const marketingAuth = read("apps/web/src/lib/marketing-auth.ts");
+for (const needle of ["useMcAuth", "choose-organization", "export function useMarketingAuth"]) {
+  if (!marketingAuth.includes(needle)) {
+    failures.push(`lib/marketing-auth.ts missing: ${needle}`);
+  }
+}
+
+for (const rel of [
+  "apps/web/src/routes/index.tsx",
+  "apps/web/src/routes/pricing.tsx",
+  "apps/web/src/routes/for-agencies.tsx",
+  "apps/web/src/components/marketing/public-chrome.tsx",
+  "apps/web/src/components/legal-page.tsx",
+]) {
+  const src = read(rel);
+  if (!src.includes("useMarketingAuth")) {
+    failures.push(`${rel} must consume useMarketingAuth() for pending-org-safe CTAs`);
   }
 }
 
@@ -91,6 +104,9 @@ if (/publishableKey\s*[:=]\s*["']{2}/.test(rootCodeOnly)) {
 const start = read("apps/web/src/start.ts");
 if (!start.includes("clerkMiddleware")) {
   failures.push("start.ts must register clerkMiddleware for session cookies");
+}
+if (!start.includes("createConditionalClerkMiddleware")) {
+  failures.push("start.ts must use createConditionalClerkMiddleware to keep public marketing SSR cookie-free");
 }
 
 const docs = read("docs/auth-start-clerk.md");

@@ -10,9 +10,9 @@ export const clerkAppearance = {
     borderRadius: "0.75rem",
   },
   elements: {
-    rootBox: "mx-auto w-full",
-    cardBox: "mx-auto w-full shadow-none",
-    card: "mx-auto w-full",
+    rootBox: "mx-auto w-full max-w-full",
+    cardBox: "mx-auto w-full max-w-full shadow-none",
+    card: "mx-auto w-full max-w-full",
     // Logo upload control — keep slot centered; thumbnail preview is Clerk-hosted
     // and may not render a live preview in development mode (Clerk limitation).
     formFieldRow__organizationLogo: "items-center",

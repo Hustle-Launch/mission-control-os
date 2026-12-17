@@ -373,19 +373,19 @@ function SettingsPage() {
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle as="h2" className="text-base">Account</CardTitle>
             <CardDescription>Signed-in operator and role</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div>
+          <CardContent className="space-y-2 text-[14px]">
+            <div className="break-all">
               Email:{" "}
               <span className="text-[var(--color-brand-sky)]">
                 {user?.primaryEmailAddress?.emailAddress ?? "—"}
               </span>
             </div>
-            <div>
+            <div className="break-words">
               Workspace: {organization?.name ?? "—"}{" "}
               <Badge variant="secondary">
                 {isAdmin ? "Admin" : orgRole === "org:member" ? "Member" : "Staff"}
@@ -394,7 +394,7 @@ function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle as="h2" className="text-base">Agency Workspace</CardTitle>
             <CardDescription>Active agency record</CardDescription>
@@ -453,7 +453,7 @@ function SettingsPage() {
                 <Button
                   type="button"
                   size="sm"
-                  className="whitespace-normal h-auto py-1.5 text-center"
+                  className="min-h-[44px] whitespace-normal h-auto py-2 text-center"
                   disabled={!isAdmin || billBusy || !billingLoaded}
                   aria-busy={billBusyAction === "portal:recovery"}
                   aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -468,7 +468,7 @@ function SettingsPage() {
               ) : (
                 <a
                   href="mailto:billing@hustlelaunch.com"
-                  className="text-xs text-[var(--color-brand-sky)] underline underline-offset-2"
+                  className="inline-flex min-h-[44px] items-center text-[13px] text-[var(--color-brand-sky)] underline underline-offset-2"
                 >
                   Contact billing@hustlelaunch.com
                 </a>
@@ -568,7 +568,7 @@ function SettingsPage() {
                 type="button"
                 size="sm"
                 variant="secondary"
-                className="whitespace-normal h-auto py-1.5 text-center"
+                className="min-h-[44px] whitespace-normal h-auto py-2 text-center"
                 disabled={billBusy || !billingLoaded}
                 aria-busy={billBusyAction === "resync"}
                 onClick={() => void resyncSeats()}
@@ -672,7 +672,7 @@ function SettingsPage() {
                       <Button
                         type="button"
                         variant={isCurrent || isSelected ? "default" : "secondary"}
-                        className="whitespace-normal h-auto py-2 text-center"
+                        className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                         disabled={!isAdmin || billBusy || !billingLoaded}
                         aria-busy={billBusyAction === portalCardAction}
                         aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -691,7 +691,7 @@ function SettingsPage() {
                     ) : planCardMode === "support" ? (
                       <a
                         href="mailto:billing@hustlelaunch.com"
-                        className="text-xs text-[var(--color-brand-sky)] underline underline-offset-2"
+                        className="inline-flex min-h-[44px] items-center text-[13px] text-[var(--color-brand-sky)] underline underline-offset-2"
                       >
                         Contact billing@hustlelaunch.com to manage {label}
                       </a>
@@ -699,7 +699,7 @@ function SettingsPage() {
                       <Button
                         type="button"
                         variant={isSelected || (!highlightedPlan && featured) ? "default" : "secondary"}
-                        className="whitespace-normal h-auto py-2 text-center"
+                        className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                         disabled={!isAdmin || billBusy || !billingLoaded}
                         aria-busy={billBusyAction === checkoutAction}
                         aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -713,7 +713,7 @@ function SettingsPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        className="whitespace-normal h-auto py-2 text-center"
+                        className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                         disabled={!isAdmin || billBusy || !billingLoaded}
                         aria-busy={billBusyAction === mockAction}
                         aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -742,7 +742,7 @@ function SettingsPage() {
               <Button
                 type="button"
                 variant="secondary"
-                className="whitespace-normal h-auto py-2 text-center"
+                className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                 disabled={!isAdmin || billBusy || !billingLoaded}
                 aria-busy={billBusyAction === "portal:open"}
                 aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -758,7 +758,7 @@ function SettingsPage() {
               <Button
                 type="button"
                 variant="ghost"
-                className="whitespace-normal h-auto py-2 text-center"
+                className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                 disabled={!isAdmin || billBusy || !billingLoaded}
                 aria-busy={billBusyAction === "portal:cancel"}
                 aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -774,7 +774,7 @@ function SettingsPage() {
               <Button
                 type="button"
                 variant="secondary"
-                className="whitespace-normal h-auto py-2 text-center"
+                className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                 disabled={!isAdmin || billBusy || !billingLoaded}
                 aria-busy={billBusyAction === "portal:scheduled"}
                 aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -791,7 +791,7 @@ function SettingsPage() {
                 ref={cancelTriggerRef}
                 type="button"
                 variant="ghost"
-                className="whitespace-normal h-auto py-2 text-center"
+                className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
                 disabled={!isAdmin || billBusy || !billingLoaded}
                 aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
                 onClick={() => {
@@ -808,9 +808,9 @@ function SettingsPage() {
               <div
                 role="group"
                 aria-label="Confirm mock subscription cancellation"
-                className="flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-mocha-peach)] px-3 py-1.5"
+                className="flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-mocha-peach)] px-3 py-2"
               >
-                <span className="text-xs text-[var(--color-mocha-peach)]">
+                <span className="text-[13px] text-[var(--color-mocha-peach)]">
                   Cancel this local mock subscription now?
                 </span>
                 <Button
@@ -818,7 +818,7 @@ function SettingsPage() {
                   type="button"
                   size="sm"
                   variant="destructive"
-                  className="whitespace-normal h-auto py-1.5 text-center"
+                  className="min-h-[44px] whitespace-normal h-auto py-2 text-center"
                   disabled={!isAdmin || billBusy || !billingLoaded}
                   aria-busy={billBusyAction === "cancel"}
                   aria-describedby={!isAdmin ? "billing-admin-note" : undefined}
@@ -830,7 +830,7 @@ function SettingsPage() {
                   type="button"
                   size="sm"
                   variant="secondary"
-                  className="whitespace-normal h-auto py-1.5 text-center"
+                  className="min-h-[44px] whitespace-normal h-auto py-2 text-center"
                   disabled={billBusy}
                   onClick={() => setConfirmCancel(false)}
                 >
@@ -926,7 +926,7 @@ function SettingsPage() {
           </div>
           <Button
             type="button"
-            className="whitespace-normal h-auto py-2 text-center"
+            className="min-h-[44px] whitespace-normal h-auto py-2.5 text-center"
             onClick={() => void testWebhook()}
             disabled={!isAdmin || hookBusy || !hookUrl.trim()}
             aria-busy={hookBusy}

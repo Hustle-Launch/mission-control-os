@@ -34,19 +34,24 @@ function AgencyShell({
   subtitle?: string;
 }) {
   return (
-    <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-10 sm:py-14">
-      <div className="flex w-full max-w-[26rem] flex-col items-center gap-6">
+    <main className="min-h-dvh flex flex-col items-center justify-center px-3 py-8 sm:px-4 sm:py-14">
+      <div className="flex w-full max-w-[400px] min-w-0 flex-col items-center gap-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <Link to="/" aria-label="Mission Control home">
-            <LogoLockup sky className="origin-center scale-[0.95]" />
+          <Link
+            to="/"
+            activeOptions={{ exact: true }}
+            aria-label="Mission Control home"
+            className="inline-flex min-h-[44px] items-center"
+          >
+            <LogoLockup sky size="sm" />
           </Link>
           {subtitle ? (
-            <p className="max-w-[22rem] text-sm leading-relaxed text-[var(--color-mocha-subtext0)]">
+            <p className="max-w-[22rem] text-[14px] leading-relaxed text-[var(--color-mocha-subtext0)]">
               {subtitle}
             </p>
           ) : null}
         </div>
-        <div className="w-full">{children}</div>
+        <div className="w-full min-w-0">{children}</div>
       </div>
     </main>
   );
@@ -242,14 +247,15 @@ function SelectAgencyPage() {
           <h1 className="text-center text-lg font-semibold text-[var(--color-mocha-text)]">
             Sign in to continue
           </h1>
-          <Button asChild className="w-full">
+          <Button asChild className="min-h-[44px] w-full">
             <Link to="/sign-in" search={planIntent ? { plan: planIntent } : {}}>
               Sign in
             </Link>
           </Button>
           <Link
             to="/"
-            className="text-center text-xs text-[var(--color-mocha-subtext0)]"
+            activeOptions={{ exact: true }}
+            className="inline-flex min-h-[44px] items-center justify-center text-[13px] text-[var(--color-mocha-subtext0)]"
           >
             ← Back to home
           </Link>
@@ -266,7 +272,7 @@ function SelectAgencyPage() {
             Agency ready
           </h1>
           <Button
-            className="w-full whitespace-normal h-auto py-2 text-center"
+            className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center"
             onClick={() =>
               navigateOnce(pendingDestRef.current ?? (planIntent ? "/app/settings" : "/app"))
             }
@@ -286,7 +292,7 @@ function SelectAgencyPage() {
           <h1 className="text-lg font-semibold text-[var(--color-mocha-text)]">
             Continue to Mission Control
           </h1>
-          <Button className="w-full" onClick={() => void navigate({ to: "/app" })}>
+          <Button className="min-h-[44px] w-full" onClick={() => void navigate({ to: "/app" })}>
             Continue
           </Button>
         </div>
@@ -307,7 +313,7 @@ function SelectAgencyPage() {
             Enter a name for your workspace
           </p>
           {selectedPlanMeta ? (
-            <p className="inline-block rounded-full border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3 py-1 text-xs text-[var(--color-mocha-text)]">
+            <p className="inline-block w-full rounded-2xl border border-[var(--color-brand-sky)]/40 bg-[var(--color-mocha-surface0)] px-3.5 py-2 text-[13px] leading-snug text-[var(--color-mocha-text)] sm:w-auto sm:rounded-full">
               Selected:{" "}
               <strong className="text-[var(--color-brand-sky)]">{selectedPlanMeta.label}</strong> (
               <span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
@@ -334,7 +340,7 @@ function SelectAgencyPage() {
                         planIntentRef.current ? "/app/settings" : "/app",
                       )
                     }
-                    className="w-full rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2.5 text-left text-sm hover:border-[var(--color-brand-sky)] disabled:opacity-50"
+                    className="min-h-[44px] w-full break-words rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)] px-3 py-2.5 text-left text-[14px] hover:border-[var(--color-brand-sky)] disabled:opacity-50"
                   >
                     {m.organization.name}
                   </button>
@@ -383,7 +389,7 @@ function SelectAgencyPage() {
 
           <Button
             type="submit"
-            className="w-full whitespace-normal h-auto py-2 text-center"
+            className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center"
             disabled={busy || !name.trim()}
             aria-busy={busy}
           >
@@ -391,20 +397,23 @@ function SelectAgencyPage() {
           </Button>
         </form>
 
-        <div className="space-y-2 text-center text-xs text-[var(--color-mocha-subtext0)]">
+        <div className="space-y-1 text-center text-[13px] text-[var(--color-mocha-subtext0)]">
           <p>
             Invited to a Client Portal?{" "}
-            <Link to="/portal" className="text-[var(--color-brand-sky)] underline">
+            <Link
+              to="/portal"
+              className="inline-flex min-h-[44px] items-center text-[var(--color-brand-sky)] underline sm:min-h-0"
+            >
               Open Client Portal
             </Link>
           </p>
           {user ? (
-            <p>
+            <p className="break-all">
               Signed in as {user.primaryEmailAddress?.emailAddress}
               {" · "}
               <button
                 type="button"
-                className="text-[var(--color-brand-sky)] underline"
+                className="inline-flex min-h-[44px] items-center text-[var(--color-brand-sky)] underline sm:min-h-0"
                 onClick={() => {
                   markSigningOut(true);
                   void clerk.signOut({ redirectUrl: "/" }).catch(() => {

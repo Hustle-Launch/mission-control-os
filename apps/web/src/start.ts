@@ -3,12 +3,13 @@ import { createMiddleware, createStart } from "@tanstack/react-start";
 import {
   applySecurityHeaders,
   buildHealthResponse,
-  buildPricingRedirectResponse,
+  buildTrailingSlashRedirectResponse,
+  shouldSkipClerkMiddleware,
 } from "./server/security-headers";
 
 /**
  * Outer security + robots + cache-control headers middleware.
- * Tags normal responses AND thrown special responses (e.g. Clerk 307 handshakes).
+ * Tags normal responses AND thrown special responses (e.g. Clerk 307 handshakes or 301 canonical redirects).
  */
 const securityHeadersMiddleware = createMiddleware({ type: "request" }).server(
   async ({ request, next }) => {
@@ -31,9 +32,9 @@ const securityHeadersMiddleware = createMiddleware({ type: "request" }).server(
 );
 
 /**
- * Short-circuit GET/HEAD `/api/health` and `/pricing` (and `/pricing/`) before Clerk
- * middleware so uptime checks and marketing pricing aliases never incur Clerk handshake
- * overhead, 307 double-redirects, or `Set-Cookie` cache busting.
+ * Short-circuit GET/HEAD `/api/health` and trailing-slash canonical redirects on public
+ * marketing paths (`/pricing/`, `/for-agencies/`, `/terms/`, `/privacy/`, `/refunds/`)
+ * before Clerk middleware runs.
  */
 const publicShortCircuitMiddleware = createMiddleware({ type: "request" }).server(
   async ({ request, next }) => {
@@ -42,8 +43,9 @@ const publicShortCircuitMiddleware = createMiddleware({ type: "request" }).serve
     if (isReadMethod && pathname === "/api/health") {
       throw buildHealthResponse(request.method);
     }
-    if (isReadMethod && pathname === "/pricing") {
-      throw buildPricingRedirectResponse(request.method);
+    const trailingRedirect = buildTrailingSlashRedirectResponse(request);
+    if (trailingRedirect) {
+      throw trailingRedirect;
     }
     return next();
   },
@@ -55,14 +57,42 @@ function hasClerkSecretKey(): boolean {
 }
 
 /**
+ * Wrap `clerkMiddleware()` so GET/HEAD requests to public marketing pages (`/`, `/pricing`,
+ * `/for-agencies`, `/terms`, `/privacy`, `/refunds`) without `__clerk*` callback params or
+ * `Authorization` headers never incur Clerk 307 handshakes or embed session IDs into public
+ * SSR HTML. Fails closed to full `clerkMiddleware()` if the SDK middleware shape changes.
+ */
+function createConditionalClerkMiddleware() {
+  const baseClerk = clerkMiddleware();
+  const baseServer = (
+    baseClerk as { options?: { server?: (ctx: unknown) => Promise<unknown> } }
+  )?.options?.server;
+
+  if (typeof baseServer !== "function") {
+    return baseClerk;
+  }
+
+  return createMiddleware({ type: "request" }).server(async (ctx) => {
+    if (shouldSkipClerkMiddleware(ctx.request)) {
+      return ctx.next();
+    }
+    return baseServer(ctx) as ReturnType<typeof ctx.next>;
+  });
+}
+
+/**
  * TanStack Start request middleware.
- * Order: security headers -> public short-circuits (/api/health, /pricing) -> Clerk session middleware.
+ * Order: security headers -> public short-circuits (/api/health, trailing-slash 301s) -> conditional Clerk session middleware.
  * Guard clerkMiddleware() on CLERK_SECRET_KEY so deployments where only
  * VITE_CLERK_PUBLISHABLE_KEY is configured in Vercel env still SSR 200 OK
  * instead of throwing "Clerk: no secret key provided" on every route.
  */
 export const startInstance = createStart(() => ({
   requestMiddleware: hasClerkSecretKey()
-    ? [securityHeadersMiddleware, publicShortCircuitMiddleware, clerkMiddleware()]
+    ? [
+        securityHeadersMiddleware,
+        publicShortCircuitMiddleware,
+        createConditionalClerkMiddleware(),
+      ]
     : [securityHeadersMiddleware, publicShortCircuitMiddleware],
 }));
