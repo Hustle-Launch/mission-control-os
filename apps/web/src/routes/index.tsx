@@ -5,7 +5,13 @@ import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { LANDING_FAQS } from "@/lib/marketing-content";
-import { buildLandingJsonLd, GITHUB_REPO_URL, publicPageHead } from "@/lib/seo";
+import {
+  buildLandingJsonLd,
+  DEFAULT_OG_IMAGE_ALT,
+  GITHUB_REPO_URL,
+  OG_IMAGES,
+  publicPageHead,
+} from "@/lib/seo";
 import {
   ArrowRight,
   Search,
@@ -43,6 +49,8 @@ export const Route = createFileRoute("/")({
       description:
         "Run local technical SEO and AEO audits without per-page metering, separate agency and client CRM workspaces, manage social approval calendars, and share an isolated Client Portal.",
       path: "/",
+      ogImage: OG_IMAGES.home,
+      ogImageAlt: DEFAULT_OG_IMAGE_ALT,
       jsonLd: LANDING_JSON_LD,
     }),
   component: Landing,
@@ -139,16 +147,22 @@ const WORKFLOW_PROOF = [
     title: "Technical SEO & AEO Audits Without Per-Page Metering",
     body: "Queue crawls with configurable page caps through the companion local Rust mc-agent (rendered + Core Web Vitals with local Playwright, or fast HTTP fallback), cluster defects, and turn findings into delivery tasks in one click.",
     meta: "Local Agent + Issue Clustering",
+    to: "/use-cases/local-seo-audits" as const,
+    linkLabel: "Explore Local SEO Audits",
   },
   {
     title: "True Multi-Tenant Separation for Agency & Clients",
     body: "Keep your agency sales pipeline separate from each client's contacts and conversations — and convert won agency deals into delivery Client workspaces without cross-client bleed.",
     meta: "Agency CRM + Client CRM",
+    to: "/use-cases/agency-client-portal" as const,
+    linkLabel: "Explore Client Portal & CRM",
   },
   {
-    title: "Isolated Client Portal Outside Staff Seats",
-    body: "Share approved audit findings, health trend snapshots, client contacts, and CSV exports inside a permission-scoped portal outside your Clerk staff organization.",
-    meta: "Isolated Client Portal",
+    title: "Social Approvals, Reporting & Durable Automations",
+    body: "Run a look-ahead social approval calendar, promote findings into client tasks, archive audit snapshots with CSV exports, and trigger HTTPS-only outbound webhooks.",
+    meta: "Social Calendar + Reports",
+    to: "/use-cases/social-approvals-and-reporting" as const,
+    linkLabel: "Explore Social & Reporting",
   },
 ];
 
@@ -398,7 +412,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="capabilities" className="scroll-mt-28 md:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="capabilities" className="scroll-mt-28 lg:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Capabilities</SectionEyebrow>
@@ -493,7 +507,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="surfaces" className="scroll-mt-28 md:scroll-mt-20 bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
+        <section id="surfaces" className="scroll-mt-28 lg:scroll-mt-20 bg-[#f6f6f3] px-4 py-10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8 lg:py-20">
           <div className="mx-auto grid max-w-[1200px] grid-cols-1 gap-8 sm:gap-10 lg:grid-cols-2 lg:items-center">
             <div className="min-w-0">
               <SectionEyebrow>Surfaces</SectionEyebrow>
@@ -663,7 +677,7 @@ function Landing() {
           </div>
         </section>
 
-        <section id="flight" className="scroll-mt-28 md:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
+        <section id="flight" className="scroll-mt-28 lg:scroll-mt-20 bg-[#FCFCF9] px-4 py-10 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8">
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-2xl text-center">
               <SectionEyebrow>Walkthrough</SectionEyebrow>
@@ -686,7 +700,7 @@ function Landing() {
         <section
           id="pricing"
           aria-labelledby="pricing-heading"
-          className="scroll-mt-28 md:scroll-mt-20 bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 bg-white px-4 py-10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1200px]">
             <div className="mx-auto max-w-[960px] text-center">
@@ -741,19 +755,39 @@ function Landing() {
                 {WORKFLOW_PROOF.map((item) => (
                   <article
                     key={item.title}
-                    className="rounded-2xl border border-black/[0.07] bg-[#FCFCF9] p-5 text-left dark:border-white/10 dark:bg-zinc-800/60"
+                    className="flex flex-col justify-between rounded-2xl border border-black/[0.07] bg-[#FCFCF9] p-5 text-left dark:border-white/10 dark:bg-zinc-800/60"
                   >
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                      {item.meta}
-                    </p>
-                    <h3 className="mt-2 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-                      {item.title}
-                    </h3>
-                    <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
-                      {item.body}
-                    </p>
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        {item.meta}
+                      </p>
+                      <h3 className="mt-2 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
+                        {item.title}
+                      </h3>
+                      <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
+                        {item.body}
+                      </p>
+                    </div>
+                    <div className="mt-4">
+                      <Link
+                        to={item.to}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                      >
+                        {item.linkLabel}{" "}
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </Link>
+                    </div>
                   </article>
                 ))}
+              </div>
+              <div className="mt-5 text-center">
+                <Link
+                  to="/use-cases"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                >
+                  Browse all agency use cases{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
               </div>
             </div>
           </div>
@@ -789,6 +823,12 @@ function Landing() {
                     ? "Open Cockpit"
                     : "Create agency"}{" "}
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/use-cases"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                Use Cases
               </Link>
               <Link
                 to="/for-agencies"

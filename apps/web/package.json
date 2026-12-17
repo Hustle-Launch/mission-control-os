@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node .output/server/index.mjs",
+    "og:generate": "bun scripts/generate-og-cards.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "convex:dev": "convex dev",
     "convex:deploy": "convex deploy"
@@ -50,6 +51,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.1.0",
     "@tanstack/router-plugin": "^1.120.0",
     "@types/node": "^26.1.2",

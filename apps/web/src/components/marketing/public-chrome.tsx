@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { UserButton } from "@clerk/tanstack-react-start";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { LogoLockup } from "@/components/mc/logo";
@@ -7,13 +7,16 @@ import { useMarketingAuth, type MarketingAuthState } from "@/lib/marketing-auth"
 
 export type BreadcrumbEntry = {
   readonly label: string;
-  readonly to?: "/";
+  readonly to?: "/" | "/use-cases";
 };
 
 export function MarketingBreadcrumb({ items }: { items: ReadonlyArray<BreadcrumbEntry> }) {
   return (
-    <nav aria-label="Breadcrumb" className="mb-4 text-[13px] text-zinc-600 dark:text-zinc-400">
-      <ol className="flex flex-wrap items-center gap-1.5">
+    <nav
+      aria-label="Breadcrumb"
+      className="mb-2 text-[13px] text-zinc-600 sm:mb-4 dark:text-zinc-400"
+    >
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-0">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
           return (
@@ -50,10 +53,22 @@ export function MarketingBreadcrumb({ items }: { items: ReadonlyArray<Breadcrumb
 export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
   const internalAuth = useMarketingAuth();
   const { isReadySignedIn, needsAgencySetup } = auth ?? internalAuth;
+  const pathname = useLocation({ select: (loc) => loc.pathname });
+  const isUseCasesChild = pathname.startsWith("/use-cases/");
+
+  const desktopLinkBase =
+    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full px-[10px] py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white";
+  const desktopLinkActive =
+    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-[10px] py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white";
+
+  const mobileLinkBase =
+    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[6px] transition hover:text-zinc-900 dark:hover:text-white";
+  const mobileLinkActive =
+    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[6px] font-semibold text-zinc-900 underline underline-offset-4 dark:text-white";
 
   return (
     <header className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#FCFCF9]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#FCFCF9]/80 dark:border-white/10 dark:bg-[#09090b]/90 dark:supports-[backdrop-filter]:bg-[#09090b]/80">
-      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-6 sm:px-6 lg:px-8">
+      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-4 lg:px-8">
         <Link
           to="/"
           activeOptions={{ exact: true }}
@@ -68,33 +83,37 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
 
         <nav
           aria-label="Primary"
-          className="hidden items-center gap-1 text-[13px] font-medium text-zinc-600 md:flex dark:text-zinc-300"
+          className="hidden items-center gap-1 text-[13px] font-medium text-zinc-600 lg:flex dark:text-zinc-300"
         >
           <Link
             to="/"
             hash="capabilities"
             activeOptions={{ exact: true, includeHash: true }}
-            className="inline-flex min-h-[40px] items-center rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white"
+            className={desktopLinkBase}
           >
             Capabilities
           </Link>
           <Link
+            to="/use-cases"
+            activeOptions={{ exact: true }}
+            className={isUseCasesChild ? desktopLinkActive : desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
+          >
+            Use Cases
+          </Link>
+          <Link
             to="/for-agencies"
-            className="inline-flex min-h-[40px] items-center rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white"
-            activeProps={{
-              className:
-                "inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-3 py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white",
-            }}
+            activeOptions={{ exact: true }}
+            className={desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
           >
             For Agencies
           </Link>
           <Link
             to="/pricing"
-            className="inline-flex min-h-[40px] items-center rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white"
-            activeProps={{
-              className:
-                "inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-3 py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white",
-            }}
+            activeOptions={{ exact: true }}
+            className={desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
           >
             Pricing
           </Link>
@@ -102,7 +121,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             href={GITHUB_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center rounded-full px-3 py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white"
+            className={desktopLinkBase}
           >
             GitHub
             <span className="sr-only"> (opens in a new tab)</span>
@@ -114,7 +133,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             <>
               <Link
                 to="/select-agency"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
               >
                 <span className="sm:hidden">Finish setup</span>
                 <span className="hidden sm:inline">Finish agency setup</span>
@@ -132,7 +151,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             <>
               <Link
                 to="/app"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
               >
                 <span className="sm:hidden">Cockpit</span>
                 <span className="hidden sm:inline">Open Cockpit</span>
@@ -150,13 +169,13 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             <>
               <Link
                 to="/sign-in"
-                className="hidden min-h-[40px] items-center rounded-full px-4 py-2 text-[13px] font-medium text-zinc-700 transition hover:bg-black/[0.06] hover:text-zinc-900 sm:inline-flex dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
+                className="hidden min-h-[40px] items-center whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-medium text-zinc-700 transition hover:bg-black/[0.06] hover:text-zinc-900 sm:inline-flex dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 Log in
               </Link>
               <Link
                 to="/sign-up"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
               >
                 Create agency
                 <ChevronRight className="hidden h-3.5 w-3.5 opacity-70 sm:inline" aria-hidden="true" />
@@ -166,35 +185,39 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
         </div>
       </div>
 
-      {/* Mobile secondary nav strip: zero overflow at 375px, >=44px touch targets */}
+      {/* Mobile & tablet secondary nav strip: zero overflow at 375px, >=44px touch targets */}
       <nav
         aria-label="Mobile quick links"
-        className="flex items-center justify-around border-t border-black/[0.06] px-2 text-[13px] font-medium text-zinc-700 md:hidden dark:border-white/10 dark:text-zinc-300"
+        className="flex items-center justify-around border-t border-black/[0.06] px-[6px] text-[12px] font-medium text-zinc-700 sm:text-[13px] lg:hidden dark:border-white/10 dark:text-zinc-300"
       >
         <Link
+          to="/use-cases"
+          activeOptions={{ exact: true }}
+          className={isUseCasesChild ? mobileLinkActive : mobileLinkBase}
+          activeProps={{ className: mobileLinkActive }}
+        >
+          Use Cases
+        </Link>
+        <Link
           to="/for-agencies"
-          className="inline-flex min-h-[44px] items-center px-3 transition hover:text-zinc-900 dark:hover:text-white"
-          activeProps={{
-            className:
-              "inline-flex min-h-[44px] items-center px-3 font-semibold text-zinc-900 underline underline-offset-4 dark:text-white",
-          }}
+          activeOptions={{ exact: true }}
+          className={mobileLinkBase}
+          activeProps={{ className: mobileLinkActive }}
         >
           For Agencies
         </Link>
         <Link
           to="/pricing"
-          className="inline-flex min-h-[44px] items-center px-3 transition hover:text-zinc-900 dark:hover:text-white"
-          activeProps={{
-            className:
-              "inline-flex min-h-[44px] items-center px-3 font-semibold text-zinc-900 underline underline-offset-4 dark:text-white",
-          }}
+          activeOptions={{ exact: true }}
+          className={mobileLinkBase}
+          activeProps={{ className: mobileLinkActive }}
         >
           Pricing
         </Link>
         {!isReadySignedIn && !needsAgencySetup ? (
           <Link
             to="/sign-in"
-            className="inline-flex min-h-[44px] items-center px-3 transition hover:text-zinc-900 sm:hidden dark:hover:text-white"
+            className={`${mobileLinkBase} sm:hidden`}
           >
             Log in
           </Link>
@@ -203,7 +226,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             href={GITHUB_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center px-3 transition hover:text-zinc-900 dark:hover:text-white"
+            className={mobileLinkBase}
           >
             GitHub
             <span className="sr-only"> (opens in a new tab)</span>
@@ -258,6 +281,11 @@ export function PublicFooter({ auth }: { auth?: MarketingAuthState }) {
                 className={linkClass}
               >
                 Capabilities
+              </Link>
+            </li>
+            <li>
+              <Link to="/use-cases" activeOptions={{ exact: true }} className={linkClass}>
+                Use Cases
               </Link>
             </li>
             <li>

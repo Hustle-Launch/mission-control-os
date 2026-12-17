@@ -348,3 +348,344 @@ export const CRAWLER_CHECK_GROUPS: ReadonlyArray<CrawlerCheckGroup> = [
     ],
   },
 ];
+
+export type UseCaseSlug =
+  | "local-seo-audits"
+  | "agency-client-portal"
+  | "social-approvals-and-reporting";
+
+export type UseCaseHighlight = {
+  readonly title: string;
+  readonly body: string;
+  readonly badge: string;
+};
+
+export type UseCaseStep = {
+  readonly step: string;
+  readonly title: string;
+  readonly detail: string;
+};
+
+export type UseCaseSpec = {
+  readonly slug: UseCaseSlug;
+  readonly path: `/use-cases/${UseCaseSlug}`;
+  readonly ogImage: `/og/${UseCaseSlug}.png`;
+  readonly ogImageAlt: string;
+  readonly metaTitle: string;
+  readonly metaDescription: string;
+  readonly breadcrumbLabel: string;
+  readonly eyebrow: string;
+  readonly navLabel: string;
+  readonly hubSummary: string;
+  readonly headline: string;
+  readonly subheadline: string;
+  readonly problemHeading: string;
+  readonly problemBody: string;
+  readonly highlights: ReadonlyArray<UseCaseHighlight>;
+  readonly workflowSteps: ReadonlyArray<UseCaseStep>;
+  readonly proofPoints: ReadonlyArray<string>;
+  readonly faqs: ReadonlyArray<FaqItem>;
+};
+
+export const USE_CASES_HUB_FAQS: ReadonlyArray<FaqItem> = [
+  {
+    question: "Are all three agency workflows included in every Mission Control OS plan?",
+    answer:
+      `Yes. Local Rust mc-agent SEO/AEO audits, the isolated Client Portal and partitioned CRMs, and the look-ahead social calendar, reporting, and automations suite are included on Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo). Plans scale solely by agency staff seats.`,
+  },
+  {
+    question: "Can an agency adopt one workflow first and expand into the rest later?",
+    answer:
+      "Yes. Many teams start by running the browser sample audit demo or pairing the local Rust mc-agent for technical SEO audits on their Self Client workspace, then turn on per-client CRMs, delivery projects, Client Portal invitations, and social calendars inside the same workspace as clients onboard.",
+  },
+  {
+    question: "How does Mission Control OS keep agency operations isolated across client accounts?",
+    answer:
+      "Every agency runs inside its own Clerk Organization with Admin and Member roles. Inside Convex, your Agency CRM stays separated from per-client CRMs, delivery projects are scoped by client, and external client stakeholders authenticate into /portal via explicit per-client portal grants without joining your staff organization.",
+  },
+  {
+    question: "Can we test these workflows before adding a credit card?",
+    answer:
+      "Yes. Create an agency workspace free without entering payment details. Your Self Client workspace is provisioned automatically so you can inspect the Audit cockpit sample demo, dual CRM, Tasks & Projects, Social Calendar, Reports, and Automations before subscribing via Stripe Checkout.",
+  },
+];
+
+export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
+  "local-seo-audits": {
+    slug: "local-seo-audits",
+    path: "/use-cases/local-seo-audits",
+    ogImage: "/og/local-seo-audits.png",
+    ogImageAlt:
+      "Mission Control OS Local Technical SEO and AEO Audits — Rust mc-agent, Playwright Core Web Vitals, issue clustering, run diffs, and zero per-page metering.",
+    metaTitle: "Local Technical SEO & AEO Audits — Mission Control OS",
+    metaDescription:
+      "Run local Rust mc-agent technical SEO and AEO crawls with Playwright Core Web Vitals, HTTP fallback, issue clustering, run diffs, and zero per-page fees.",
+    breadcrumbLabel: "Local SEO Audits",
+    eyebrow: "Technical SEO & AEO Auditing",
+    navLabel: "Local Technical SEO & AEO Audits",
+    hubSummary:
+      "Crawl client websites with the local Rust mc-agent — Playwright Core Web Vitals + HTTP fallback, zero per-page fees, issue clustering, Fix Next rankings, run diffs, and link-graph depth.",
+    headline: "Local technical SEO & AEO audits with zero per-page crawl metering.",
+    subheadline:
+      "Queue recurring or on-demand crawls from your web cockpit and execute them on your own machine with the Rust mc-agent companion. Stream prioritized findings live into Convex while keeping raw crawl artifacts local.",
+    problemHeading: "Stop paying cloud crawl credit taxes on multi-location client sites",
+    problemBody:
+      "Traditional SaaS crawlers charge per URL crawled or lock Core Web Vitals checks behind top-tier add-ons. Mission Control OS moves execution to your own hardware via the local Rust mc-agent with configurable per-run page caps, then gives your agency a real-time triage cockpit in the browser.",
+    highlights: [
+      {
+        badge: "Rust mc-agent",
+        title: "Playwright CWV + automatic HTTP fallback",
+        body: "Run rendered crawls with Core Web Vitals checks (LCP, CLS, FCP, TTFB) whenever local Playwright is available, automatically falling back to fast HTTP crawling when running headless without a browser.",
+      },
+      {
+        badge: "Zero metering",
+        title: "Configurable per-run page caps, no URL credits",
+        body: "Control crawl depth and max_pages per run on your own hardware without per-page SaaS fees, plus opt-in logged robots.txt override controls when auditing staging sites with authorization.",
+      },
+      {
+        badge: "Triage engine",
+        title: "Issue clustering & Fix Next prioritization",
+        body: "Group findings across technical SEO, AEO structured data, metadata, mixed content, and accessibility defects, then work straight down the Fix Next priority queue.",
+      },
+      {
+        badge: "Verification",
+        title: "Run-to-run diffs & site link-graph depth",
+        body: "Compare consecutive crawl snapshots side by side, inspect internal link-graph depth structure across pages, schedule recurring crawls, and promote open findings straight into client tasks.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Add client locations & website origins",
+        detail:
+          "Organize multi-location clients cleanly under Client -> Location -> Website Origin, or start immediately on your auto-provisioned Self Client workspace.",
+      },
+      {
+        step: "02",
+        title: "Queue on-demand, scheduled, or sample audits",
+        detail:
+          "Preview the Audit workspace right away with the built-in browser sample audit demo, or pair the local Rust mc-agent with a per-agency token to execute rendered CWV and HTTP crawls on schedule.",
+      },
+      {
+        step: "03",
+        title: "Cluster issues, compare runs & ship fixes",
+        detail:
+          "Filter findings by severity, inspect Fix Next and link-graph depth, promote defects into client tasks with one click, save agency report snapshots, and selectively share approved findings to /portal.",
+      },
+    ],
+    proofPoints: [
+      "Detects broken links, off-origin canonicals, accidental noindex, duplicate/missing titles, H1/meta/thin content, missing JSON-LD structured data, OpenGraph, hreflang, missing alt/lang, mixed content, and Core Web Vitals.",
+      "Raw HTML and CWV measurement artifacts remain local on the machine running mc-agent while structured findings and health metrics stream into Convex.",
+      "Bulk triage actions let teams update finding status or toggle Client Portal visibility across multiple issues at once.",
+    ],
+    faqs: [
+      {
+        question: "How does mc-agent handle JavaScript-rendered pages and Core Web Vitals?",
+        answer:
+          "When local Playwright is available on the machine running mc-agent, crawl runs in CWV or rendered mode render pages with Chromium and capture LCP, CLS, FCP, and TTFB metrics. When Playwright is not installed, mc-agent automatically falls back to fast HTTP crawling without aborting the audit.",
+      },
+      {
+        question: "Can we audit staging or restricted client sites with robots.txt rules?",
+        answer:
+          "Yes. Crawl runs respect robots.txt by default and include an explicit, logged robots-override toggle inside the Audit workspace for authorized audits of staging or client-owned domains.",
+      },
+      {
+        question: "What happens after a crawl finishes in Mission Control OS?",
+        answer:
+          "Findings stream into your site's Audit cockpit with automated issue clusters, Fix Next prioritization, run-to-run snapshot comparisons, and an interactive internal link-graph depth view. You can promote findings straight into client delivery tasks, save a report snapshot, export CSV, or share selected findings to the Client Portal.",
+      },
+      {
+        question: "Do I have to install the local Rust agent before trying the Audit cockpit?",
+        answer:
+          "No. After signing up free, add a website URL to your Self Client workspace and click Run sample audit (demo) in the browser to preview findings, health charts, link-graph structure, and portal sharing before pairing mc-agent.",
+      },
+    ],
+  },
+  "agency-client-portal": {
+    slug: "agency-client-portal",
+    path: "/use-cases/agency-client-portal",
+    ogImage: "/og/agency-client-portal.png",
+    ogImageAlt:
+      "Mission Control OS Isolated Agency Client Portal and Dual CRM — unlimited external client users outside staff seats, partitioned Agency and Client CRMs, and won-deal conversion.",
+    metaTitle: "Isolated Agency Client Portal & CRM — Mission Control OS",
+    metaDescription:
+      "Share audit findings, site health trends, and contacts in an isolated Client Portal outside staff seats, backed by partitioned Agency and Client CRMs.",
+    breadcrumbLabel: "Client Portal & CRM",
+    eyebrow: "Client Portal & Multi-Tenant CRM",
+    navLabel: "Isolated Client Portal & Dual CRM",
+    hubSummary:
+      "Invite unlimited external client stakeholders to a permission-scoped /portal outside your staff seats, backed by partitioned Agency CRM, per-client CRMs, and won-deal client conversion.",
+    headline: "An isolated Client Portal and partitioned CRM built for real agency boundaries.",
+    subheadline:
+      "Give every client stakeholder visibility into shared audit findings, site health trends, contacts, and CSV exports at /portal without adding them to your staff seat bill or risking cross-client CRM leaks.",
+    problemHeading: "End cross-client CRM bleed and per-client seat penalties",
+    problemBody:
+      "Single-tenant CRMs force agencies to cram prospective agency deals and active client contacts into one noisy database, while per-user SaaS pricing punishes agencies for inviting client stakeholders. Mission Control OS isolates Agency CRM, per-client CRM workspaces, and external Client Portal access by design.",
+    highlights: [
+      {
+        badge: "Unlimited portal users",
+        title: "Permission-scoped /portal outside staff seats",
+        body: "Admins invite external client stakeholders by email via Convex portal grants and allowlists. Clients authenticate into /portal outside your Clerk staff organization, so they never consume agency staff seats.",
+      },
+      {
+        badge: "Curated client view",
+        title: "Shared findings, health trends & CSV exports",
+        body: "Inside /portal, stakeholders switch between granted client workspaces and websites to inspect explicitly shared audit findings, broken-link and missing-alt trend sparklines, client contacts, and CSV exports.",
+      },
+      {
+        badge: "Dual CRM partition",
+        title: "Separate Agency CRM & per-client CRM workspaces",
+        body: "Keep your agency's own sales contacts, companies, deals, and multi-channel threads (email, SMS, social DM, web forms, live chat) completely separate from every client's CRM workspace.",
+      },
+      {
+        badge: "Deal-to-delivery",
+        title: "Convert won agency deals into delivery Clients",
+        body: "Track opportunities across your Agency Pipeline board and mark a deal won to create a delivery Client workspace ready for locations, sites, audits, tasks, and portal grants.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Work agency prospects in your private Agency CRM",
+        detail:
+          "Manage agency contacts, companies, conversations, and deal stages inside the Agency CRM and Pipeline board without exposing prospect records to any client account.",
+      },
+      {
+        step: "02",
+        title: "Convert won deals into scoped Client workspaces",
+        detail:
+          "Moving an agency opportunity to won provisions a dedicated delivery Client workspace where your team manages client-specific CRM records, locations, sites, audits, and projects.",
+      },
+      {
+        step: "03",
+        title: "Invite client stakeholders to /portal with Admin RBAC",
+        detail:
+          "Agency Admins create or revoke per-client portal grants by email. Invited clients verify their email, claim their grant at /portal, and view only the findings and metrics explicitly shared for their workspace.",
+      },
+    ],
+    proofPoints: [
+      "Client Portal users authenticate with verified email claim binding in Convex and never join your agency's Clerk Organization.",
+      "Agency Admins control portal grants (invite and revoke per client workspace) and explicitly choose which audit findings are shared to /portal.",
+      "Internal agency pipeline deals, agency CRM contacts, internal tasks, and other client accounts remain strictly inaccessible from /portal.",
+    ],
+    faqs: [
+      {
+        question: "How are Client Portal permissions enforced in Mission Control OS?",
+        answer:
+          "Portal access is enforced server-side in Convex through per-client portal grants and email allowlists. Only Agency Admins can invite or revoke portal users, and invited stakeholders must sign in with a verified email matching their grant to claim access to that specific client workspace.",
+      },
+      {
+        question: "Can one external stakeholder access multiple client workspaces in /portal?",
+        answer:
+          "Yes. If an agency Admin grants the same verified email access to multiple client workspaces, the stakeholder can switch between those granted client workspaces and their websites using the selectors inside /portal—while still remaining locked out of every ungranted client and internal agency data.",
+      },
+      {
+        question: "What exactly can clients see when they sign into /portal?",
+        answer:
+          "External stakeholders see only explicitly shared audit findings (with type filtering and CSV export), site health trend sparklines for broken links and missing alt text across completed runs, and contacts associated with their granted client workspace.",
+      },
+      {
+        question: "How does converting a won agency deal into a Client workspace work?",
+        answer:
+          "When your team moves an opportunity in the Agency Pipeline or Agency CRM to the won stage, Mission Control OS automatically converts that opportunity into a delivery Client workspace so onboarding moves directly into site setup, audits, projects, and Client Portal setup.",
+      },
+    ],
+  },
+  "social-approvals-and-reporting": {
+    slug: "social-approvals-and-reporting",
+    path: "/use-cases/social-approvals-and-reporting",
+    ogImage: "/og/social-approvals-and-reporting.png",
+    ogImageAlt:
+      "Mission Control OS Social Approval Calendar, Delivery Reporting, and Automations — look-ahead calendar, projects and tasks, saved audit snapshots, CSV exports, Trigger.dev handoffs, and HTTPS-only webhooks.",
+    metaTitle: "Social Approval Calendar & Reporting — Mission Control OS",
+    metaDescription:
+      "Manage look-ahead social approvals, delivery projects, saved audit snapshots, CSV reporting, templates, Trigger.dev automations, and HTTPS-only webhooks.",
+    breadcrumbLabel: "Social & Reporting",
+    eyebrow: "Social Calendar, Reporting & Automations",
+    navLabel: "Social Approvals, Reporting & Automations",
+    hubSummary:
+      "Run a 1–12 week look-ahead social approval calendar, client delivery projects and tasks, saved audit snapshots with CSV exports, reusable templates, Trigger.dev automations, and HTTPS-only outbound webhooks.",
+    headline: "Look-ahead social approvals, delivery reporting, and durable agency automations.",
+    subheadline:
+      "Keep content schedules moving with default-approved look-ahead calendars, turn audit work into tracked client delivery projects and saved CSV snapshots, and automate repeatable follow-ups inside one agency cockpit.",
+    problemHeading: "Stop chasing status across calendars, spreadsheets, and brittle zaps",
+    problemBody:
+      "Agency fulfillment breaks down when social schedules live in one app, client tasks in another, audit exports in ad-hoc CSVs, and webhook glue in unmanaged scripts. Mission Control OS unifies delivery operations around the same client workspace and activity trail.",
+    highlights: [
+      {
+        badge: "Social Calendar",
+        title: "1–12 week look-ahead approval workflow",
+        body: "Schedule posts per client across Instagram, Facebook, Google Business Profile, and LinkedIn by category (Promo, Educational, UGC/Review, Seasonal). Posts enter approved by default with disapprove/edit-note controls, re-approve, +14-day recycling, and automatic failure rescheduling.",
+      },
+      {
+        badge: "Projects & Tasks",
+        title: "CRM nurture and Client PM in one board",
+        body: "Switch between CRM nurture and Client delivery task lenses across kanban board and list views, promote nurture tasks or technical audit findings straight into client projects, and track completion per client.",
+      },
+      {
+        badge: "Audit Reporting",
+        title: "Saved audit snapshots & CSV exports",
+        body: "Capture immutable agency audit snapshots in /app/reports with finding breakdowns, broken links, missing alt counts, duplicate percentages, and pages crawled, then export CSV reports from /app/reports or shared findings CSVs from /portal.",
+      },
+      {
+        badge: "Automations",
+        title: "Templates, Trigger.dev handoffs & HTTPS webhooks",
+        body: "Author reusable email and SMS templates, build structured trigger-to-step workflows that run inline with durable Trigger.dev recovery handoffs on waits or external failures, and fire Admin-only SSRF-hardened HTTPS-only outbound webhooks.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Plan client content in the look-ahead Social Calendar",
+        detail:
+          "Queue upcoming posts across a 1–12 week horizon with default-approved status, track posts due within 7 days, log edit notes when disapproving, and recycle evergreen posts +14 days ahead.",
+      },
+      {
+        step: "02",
+        title: "Track delivery tasks & save audit report snapshots",
+        detail:
+          "Promote audit findings or CRM nurture items into client delivery projects, archive point-in-time audit snapshots in Reports, and export clean CSV files for internal reviews or client calls.",
+      },
+      {
+        step: "03",
+        title: "Automate repeatable agency ops with durable recovery",
+        detail:
+          "Trigger multi-step workflows on CRM contact ingestion, deal stage changes, won/lost outcomes, messages, or tags—backed by reusable templates, Trigger.dev recovery handoffs, and DNS-pinned HTTPS-only outbound webhooks.",
+      },
+    ],
+    proofPoints: [
+      "Connected Accounts (/app/connections) records agency-owned or client-owned channel external IDs across Instagram, Facebook, Google Business Profile, LinkedIn, and Meta Ads.",
+      "Saved audit snapshots live in /app/reports for agency teams with instant CSV export, while external clients can export shared findings as CSV inside /portal.",
+      "Outbound automation webhooks enforce Admin-only execution, HTTPS-only URLs, DNS-pinned private/reserved IP blocking, and no redirects.",
+    ],
+    faqs: [
+      {
+        question: "How does the default-approved Social Calendar prevent scheduling bottlenecks?",
+        answer:
+          "When your team schedules a post in /app/social across a 1–12 week look-ahead window, it enters the calendar as approved so routine campaigns do not stall waiting on manual clicks. Team members can disapprove a post with edit notes, re-approve after revisions, recycle evergreen items +14 days out, and auto-reschedule failed publish attempts ahead of the next queued slot.",
+      },
+      {
+        question: "Where do saved audit report snapshots and CSV exports live?",
+        answer:
+          "Agency teams save point-in-time audit report snapshots directly from the Audit cockpit and review or filter snapshot history by client inside /app/reports, with one-click CSV export. Separately, external client stakeholders can filter and export explicitly shared audit findings as CSV inside /portal.",
+      },
+      {
+        question: "Which workflow triggers and step actions are built into Automations?",
+        answer:
+          "Automations support triggers for contact ingestion, status changes, pipeline stage changes, deal won, deal lost, message received, and tag added, paired with structured steps for creating tasks, sending email or SMS using reusable templates, adding tags, notifying internal staff, waiting, and calling outbound webhooks.",
+      },
+      {
+        question: "How are outbound webhooks and long-running workflow steps secured and recovered?",
+        answer:
+          "Automations execute fast steps inline first and automatically enqueue durable Trigger.dev recovery handoffs whenever a workflow hits a wait step or external delivery failure. Outbound webhooks are Admin-only, require HTTPS, block private or reserved IP ranges via DNS pinning, and reject redirects.",
+      },
+    ],
+  },
+};
+
+export const USE_CASE_LIST: ReadonlyArray<UseCaseSpec> = [
+  USE_CASE_SPECS["local-seo-audits"],
+  USE_CASE_SPECS["agency-client-portal"],
+  USE_CASE_SPECS["social-approvals-and-reporting"],
+];
+

@@ -1,5 +1,6 @@
 /**
- * Canonical origin, route head helpers, and Schema.org JSON-LD graph builders for SEO & AEO.
+ * Canonical origin, route head helpers, OG image allowlist, and Schema.org JSON-LD graph
+ * builders for SEO & AEO.
  * Zero React/Convex runtime imports — directly unit-testable with relative imports.
  */
 
@@ -8,13 +9,37 @@ import {
   FOR_AGENCIES_FAQS,
   LANDING_FAQS,
   PRICING_FAQS,
+  USE_CASE_LIST,
+  USE_CASE_SPECS,
+  USE_CASES_HUB_FAQS,
   type FaqItem,
+  type UseCaseSlug,
 } from "./marketing-content";
 
 export const CANONICAL_ORIGIN = "https://mc.hustlelaunch.com";
 export const SITE_NAME = "Mission Control OS";
 export const GITHUB_REPO_URL = "https://github.com/Hustle-Launch/mission-control-os";
 export const SALES_EMAIL = "sales@hustlelaunch.com";
+
+export const OG_IMAGE_WIDTH = 1200;
+export const OG_IMAGE_HEIGHT = 630;
+export const DEFAULT_OG_IMAGE_PATH = "/og/home.png" as const;
+export const DEFAULT_OG_IMAGE_ALT =
+  "Mission Control OS — Local SEO and digital agency operating system with flat monthly plans.";
+
+export const OG_IMAGES = {
+  home: "/og/home.png",
+  pricing: "/og/pricing.png",
+  forAgencies: "/og/for-agencies.png",
+  useCases: "/og/use-cases.png",
+  localSeoAudits: "/og/local-seo-audits.png",
+  agencyClientPortal: "/og/agency-client-portal.png",
+  socialApprovalsAndReporting: "/og/social-approvals-and-reporting.png",
+} as const;
+
+export const ALL_OG_IMAGE_PATHS: ReadonlyArray<string> = Object.values(OG_IMAGES);
+
+const SAFE_OG_IMAGE_PATH_RE = /^\/og\/[a-z0-9][a-z0-9-]*\.png$/;
 
 const ORG_ID = `${CANONICAL_ORIGIN}/#organization`;
 const WEBSITE_ID = `${CANONICAL_ORIGIN}/#website`;
@@ -44,7 +69,45 @@ export function normalizeCanonicalPath(rawPath: string): string {
   return stripped || "/";
 }
 
+/**
+ * Strictly allowlist static PNG OG card paths under `/og/<slug>.png`.
+ * Fails closed to `/og/home.png` on any external URL, protocol-relative path, traversal,
+ * query/hash suffix, non-PNG extension, whitespace, or control characters.
+ */
+export function normalizeOgImagePath(rawPath?: string | null): string {
+  if (typeof rawPath !== "string") return DEFAULT_OG_IMAGE_PATH;
+  const trimmed = rawPath.trim();
+  return SAFE_OG_IMAGE_PATH_RE.test(trimmed) ? trimmed : DEFAULT_OG_IMAGE_PATH;
+}
+
+/**
+ * Serialize a JSON-LD object safely for inline `<script type="application/ld+json">`
+ * injection (`dangerouslySetInnerHTML`), escaping `<`, `>`, `&`, and JS line separators
+ * while preserving valid JSON round-trip parsing.
+ */
+export function serializeJsonLd(data: Record<string, unknown>): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function buildImageObject(ogImagePath: string, caption?: string): Record<string, unknown> {
+  const safePath = normalizeOgImagePath(ogImagePath);
+  return {
+    "@type": "ImageObject",
+    url: `${CANONICAL_ORIGIN}${safePath}`,
+    width: OG_IMAGE_WIDTH,
+    height: OG_IMAGE_HEIGHT,
+    encodingFormat: "image/png",
+    ...(caption ? { caption } : {}),
+  };
+}
+
 function buildCoreEntityNodes(): Array<Record<string, unknown>> {
+  const defaultOgUrl = `${CANONICAL_ORIGIN}${DEFAULT_OG_IMAGE_PATH}`;
   return [
     {
       "@type": "Organization",
@@ -52,6 +115,7 @@ function buildCoreEntityNodes(): Array<Record<string, unknown>> {
       name: "Hustle Launch",
       url: `${CANONICAL_ORIGIN}/`,
       email: SALES_EMAIL,
+      logo: buildImageObject(DEFAULT_OG_IMAGE_PATH, `${SITE_NAME} brand card`),
       sameAs: [GITHUB_REPO_URL],
     },
     {
@@ -69,6 +133,7 @@ function buildCoreEntityNodes(): Array<Record<string, unknown>> {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       url: `${CANONICAL_ORIGIN}/`,
+      image: defaultOgUrl,
       sameAs: [GITHUB_REPO_URL],
       description:
         "Multi-tenant operating system for local SEO and digital agencies combining local technical SEO and AEO audits, partitioned Agency and Client CRMs, delivery projects, social approvals, and an isolated Client Portal.",
@@ -148,10 +213,14 @@ function buildWebPageNode(opts: {
   canonicalUrl: string;
   name: string;
   description: string;
+  ogImage?: string;
+  ogImageAlt?: string;
+  pageType?: "WebPage" | "CollectionPage";
   hasBreadcrumb?: boolean;
+  mainEntity?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
-    "@type": "WebPage",
+    "@type": opts.pageType ?? "WebPage",
     "@id": `${opts.canonicalUrl}#webpage`,
     url: opts.canonicalUrl,
     name: opts.name,
@@ -159,8 +228,10 @@ function buildWebPageNode(opts: {
     inLanguage: "en-US",
     isPartOf: { "@id": WEBSITE_ID },
     about: { "@id": SOFTWARE_ID },
+    primaryImageOfPage: buildImageObject(opts.ogImage ?? DEFAULT_OG_IMAGE_PATH, opts.ogImageAlt),
     hasPart: { "@id": `${opts.canonicalUrl}#faq` },
     ...(opts.hasBreadcrumb ? { breadcrumb: { "@id": `${opts.canonicalUrl}#breadcrumb` } } : {}),
+    ...(opts.mainEntity ? { mainEntity: opts.mainEntity } : {}),
   };
 }
 
@@ -179,6 +250,8 @@ export function buildLandingJsonLd(): Record<string, unknown> {
         name: "Mission Control OS — Local SEO & Digital Agency Operating System",
         description:
           "Run local technical SEO and AEO audits without per-page metering, separate agency and client CRMs, manage delivery tasks and social approvals, and share an isolated Client Portal.",
+        ogImage: OG_IMAGES.home,
+        ogImageAlt: DEFAULT_OG_IMAGE_ALT,
       }),
       buildFaqPageNode(canonicalUrl, LANDING_FAQS),
     ],
@@ -200,6 +273,9 @@ export function buildPricingJsonLd(): Record<string, unknown> {
         name: "Pricing — Mission Control OS Agency Plans",
         description:
           "Flat monthly agency pricing for Mission Control OS: Starter ($99/mo, 3 seats), Agency Pro ($299/mo, 15 seats), and Enterprise ($699/mo, 100 seats) with every module included and zero per-page crawl fees.",
+        ogImage: OG_IMAGES.pricing,
+        ogImageAlt:
+          "Mission Control OS Pricing — Starter $99/mo (3 seats), Agency Pro $299/mo (15 seats), Enterprise $699/mo (100 seats) + unlimited Client Portal users.",
         hasBreadcrumb: true,
       }),
       buildBreadcrumbNode(canonicalUrl, [
@@ -226,6 +302,9 @@ export function buildForAgenciesJsonLd(): Record<string, unknown> {
         name: "Mission Control OS for SEO & Digital Agencies",
         description:
           "Replace fragmented agency tool stacks with one multi-tenant workspace: local Rust SEO/AEO crawler, partitioned Agency and Client CRM, delivery projects, social approvals, and an isolated Client Portal.",
+        ogImage: OG_IMAGES.forAgencies,
+        ogImageAlt:
+          "Mission Control OS for SEO and Digital Agencies — replace disconnected crawlers, CRMs, task boards, and static client reporting inside one cockpit.",
         hasBreadcrumb: true,
       }),
       buildBreadcrumbNode(canonicalUrl, [
@@ -237,14 +316,90 @@ export function buildForAgenciesJsonLd(): Record<string, unknown> {
   };
 }
 
+/**
+ * Schema.org JSON-LD graph for `/use-cases` hub.
+ * Uses `CollectionPage` with an `ItemList` of the 3 agency workflow pages, plus BreadcrumbList and FAQPage.
+ */
+export function buildUseCasesIndexJsonLd(): Record<string, unknown> {
+  const canonicalUrl = `${CANONICAL_ORIGIN}/use-cases`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        pageType: "CollectionPage",
+        name: "Agency Use Cases — Mission Control OS",
+        description:
+          "Explore how SEO and digital agencies run local Rust audits, isolated client portals, dual CRMs, and social approval reporting in Mission Control OS.",
+        ogImage: OG_IMAGES.useCases,
+        ogImageAlt:
+          "Mission Control OS Agency Use Cases — Local SEO Audits, Isolated Client Portal & CRM, and Social Approvals & Reporting.",
+        hasBreadcrumb: true,
+        mainEntity: {
+          "@type": "ItemList",
+          "@id": `${canonicalUrl}#use-cases-list`,
+          name: "Mission Control OS Agency Workflows",
+          itemListElement: USE_CASE_LIST.map((uc, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            name: uc.navLabel,
+            description: uc.hubSummary,
+            url: `${CANONICAL_ORIGIN}${uc.path}`,
+          })),
+        },
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: "Use Cases", path: "/use-cases" },
+      ]),
+      buildFaqPageNode(canonicalUrl, USE_CASES_HUB_FAQS),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for an individual `/use-cases/*` buyer page.
+ * Includes 3-level BreadcrumbList (`Home -> Use Cases -> Page`) and 1:1 visible FAQPage.
+ */
+export function buildUseCaseDetailJsonLd(slug: UseCaseSlug): Record<string, unknown> {
+  const spec = USE_CASE_SPECS[slug];
+  const canonicalUrl = `${CANONICAL_ORIGIN}${spec.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        name: spec.metaTitle,
+        description: spec.metaDescription,
+        ogImage: spec.ogImage,
+        ogImageAlt: spec.ogImageAlt,
+        hasBreadcrumb: true,
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: "Use Cases", path: "/use-cases" },
+        { name: spec.breadcrumbLabel, path: spec.path },
+      ]),
+      buildFaqPageNode(canonicalUrl, spec.faqs),
+    ],
+  };
+}
+
 export function publicPageHead(opts: {
   title: string;
   description: string;
   path: string;
+  ogImage?: string;
+  ogImageAlt?: string;
   jsonLd?: Record<string, unknown>;
 }) {
   const canonicalPath = normalizeCanonicalPath(opts.path);
   const canonicalUrl = `${CANONICAL_ORIGIN}${canonicalPath}`;
+  const ogImagePath = normalizeOgImagePath(opts.ogImage);
+  const ogImageUrl = `${CANONICAL_ORIGIN}${ogImagePath}`;
+  const ogImageAlt = opts.ogImageAlt?.trim() || opts.title || DEFAULT_OG_IMAGE_ALT;
 
   const meta: Array<Record<string, string>> = [
     { title: opts.title },
@@ -254,9 +409,17 @@ export function publicPageHead(opts: {
     { property: "og:url", content: canonicalUrl },
     { property: "og:type", content: "website" },
     { property: "og:locale", content: "en_US" },
-    { name: "twitter:card", content: "summary" },
+    { property: "og:image", content: ogImageUrl },
+    { property: "og:image:secure_url", content: ogImageUrl },
+    { property: "og:image:width", content: String(OG_IMAGE_WIDTH) },
+    { property: "og:image:height", content: String(OG_IMAGE_HEIGHT) },
+    { property: "og:image:type", content: "image/png" },
+    { property: "og:image:alt", content: ogImageAlt },
+    { name: "twitter:card", content: "summary_large_image" },
     { name: "twitter:title", content: opts.title },
     { name: "twitter:description", content: opts.description },
+    { name: "twitter:image", content: ogImageUrl },
+    { name: "twitter:image:alt", content: ogImageAlt },
   ];
 
   const links: Array<Record<string, string>> = [
@@ -267,7 +430,7 @@ export function publicPageHead(opts: {
     ? [
         {
           type: "application/ld+json",
-          children: JSON.stringify(opts.jsonLd).replace(/</g, "\\u003c"),
+          children: serializeJsonLd(opts.jsonLd),
         },
       ]
     : [];

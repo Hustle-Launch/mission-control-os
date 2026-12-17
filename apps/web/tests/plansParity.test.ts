@@ -22,14 +22,23 @@ import {
   LANDING_FAQS,
   PRICING_FAQS,
   STACK_REPLACEMENTS,
+  USE_CASE_LIST,
+  USE_CASE_SPECS,
+  USE_CASES_HUB_FAQS,
 } from "../src/lib/marketing-content";
 import {
   buildForAgenciesJsonLd,
   buildLandingJsonLd,
   buildPricingJsonLd,
+  buildUseCaseDetailJsonLd,
+  buildUseCasesIndexJsonLd,
   normalizeCanonicalPath,
+  normalizeOgImagePath,
+  OG_IMAGES,
   publicPageHead,
+  serializeJsonLd,
 } from "../src/lib/seo";
+import { PUBLIC_MARKETING_PATHS } from "../src/server/security-headers";
 import { handleApi } from "../src/server/api";
 import {
   buildAuthPath,
@@ -83,16 +92,24 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       });
     }
 
-    // Landing, Pricing, and For-Agencies JSON-LD SoftwareApplication.offers + FAQPage parity + XSS-safe `<` escaping
+    // Landing, Pricing, For-Agencies, and Use-Cases JSON-LD SoftwareApplication.offers + FAQPage parity + XSS-safe escaping
     type JsonLdGraphNode = {
       "@type": string;
       "@id"?: string;
       url?: string;
+      image?: string;
+      logo?: { "@type": string; url: string; width: number; height: number };
+      primaryImageOfPage?: { "@type": string; url: string; width: number; height: number };
       hasPart?: { "@id": string };
       isPartOf?: { "@id": string };
       breadcrumb?: { "@id": string };
       itemListElement?: Array<{ position: number; name: string; item: string }>;
-      mainEntity?: Array<{ "@type": string; name: string; acceptedAnswer: { "@type": string; text: string } }>;
+      mainEntity?:
+        | Array<{ "@type": string; name: string; acceptedAnswer: { "@type": string; text: string } }>
+        | {
+            "@type": string;
+            itemListElement: Array<{ position: number; name: string; url: string }>;
+          };
       offers?: Array<{
         name: string;
         price: number;
@@ -119,32 +136,62 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         canonicalUrl: "https://mc.hustlelaunch.com/",
         jsonLd: buildLandingJsonLd(),
         faqs: LANDING_FAQS,
-        hasBreadcrumb: false,
+        pageType: "WebPage" as const,
+        breadcrumbDepth: 0,
+        ogImage: OG_IMAGES.home,
       },
       {
         path: "/pricing",
         canonicalUrl: "https://mc.hustlelaunch.com/pricing",
         jsonLd: buildPricingJsonLd(),
         faqs: PRICING_FAQS,
-        hasBreadcrumb: true,
+        pageType: "WebPage" as const,
+        breadcrumbDepth: 2,
+        ogImage: OG_IMAGES.pricing,
       },
       {
         path: "/for-agencies",
         canonicalUrl: "https://mc.hustlelaunch.com/for-agencies",
         jsonLd: buildForAgenciesJsonLd(),
         faqs: FOR_AGENCIES_FAQS,
-        hasBreadcrumb: true,
+        pageType: "WebPage" as const,
+        breadcrumbDepth: 2,
+        ogImage: OG_IMAGES.forAgencies,
       },
-    ] as const;
+      {
+        path: "/use-cases",
+        canonicalUrl: "https://mc.hustlelaunch.com/use-cases",
+        jsonLd: buildUseCasesIndexJsonLd(),
+        faqs: USE_CASES_HUB_FAQS,
+        pageType: "CollectionPage" as const,
+        breadcrumbDepth: 2,
+        ogImage: OG_IMAGES.useCases,
+      },
+      ...USE_CASE_LIST.map((uc) => ({
+        path: uc.path,
+        canonicalUrl: `https://mc.hustlelaunch.com${uc.path}`,
+        jsonLd: buildUseCaseDetailJsonLd(uc.slug),
+        faqs: uc.faqs,
+        pageType: "WebPage" as const,
+        breadcrumbDepth: 3,
+        ogImage: uc.ogImage,
+      })),
+    ];
 
     const seenQuestions = new Set<string>();
     const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
 
     for (const cfg of pageConfigs) {
       const graph = (cfg.jsonLd as { "@graph": JsonLdGraphNode[] })["@graph"];
+      const org = graph.find((n) => n["@type"] === "Organization");
+      expect(org?.logo?.url).toBe("https://mc.hustlelaunch.com/og/home.png");
+      expect(org?.logo?.width).toBe(1200);
+      expect(org?.logo?.height).toBe(630);
+
       const software = graph.find((n) => n["@type"] === "SoftwareApplication");
       expect(software?.["@id"]).toBe("https://mc.hustlelaunch.com/#software");
       expect(software?.url).toBe("https://mc.hustlelaunch.com/");
+      expect(software?.image).toBe("https://mc.hustlelaunch.com/og/home.png");
       expect(software?.offers).toHaveLength(3);
       expect(software?.offers?.map((o) => o.price)).toEqual([99, 299, 699]);
       for (let i = 0; i < PLAN_ORDER.length; i++) {
@@ -169,17 +216,38 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         });
       }
 
-      const webPage = graph.find((n) => n["@type"] === "WebPage");
+      const webPage = graph.find((n) => n["@id"] === `${cfg.canonicalUrl}#webpage`);
       const faqPage = graph.find((n) => n["@type"] === "FAQPage");
-      expect(webPage?.["@id"]).toBe(`${cfg.canonicalUrl}#webpage`);
+      expect(webPage?.["@type"]).toBe(cfg.pageType);
+      expect(webPage?.primaryImageOfPage?.url).toBe(`https://mc.hustlelaunch.com${cfg.ogImage}`);
+      expect(webPage?.primaryImageOfPage?.width).toBe(1200);
+      expect(webPage?.primaryImageOfPage?.height).toBe(630);
       expect(webPage?.hasPart?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
       expect(faqPage?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
       expect(faqPage?.isPartOf?.["@id"]).toBe(`${cfg.canonicalUrl}#webpage`);
-      expect(faqPage?.mainEntity).toHaveLength(cfg.faqs.length);
+
+      if (cfg.pageType === "CollectionPage") {
+        const itemList = webPage?.mainEntity as {
+          "@type": string;
+          itemListElement: Array<{ position: number; name: string; url: string }>;
+        };
+        expect(itemList?.["@type"]).toBe("ItemList");
+        expect(itemList?.itemListElement).toHaveLength(3);
+        expect(itemList.itemListElement.map((el) => el.url)).toEqual(
+          USE_CASE_LIST.map((uc) => `https://mc.hustlelaunch.com${uc.path}`),
+        );
+      }
+
+      const faqEntities = faqPage?.mainEntity as Array<{
+        "@type": string;
+        name: string;
+        acceptedAnswer: { "@type": string; text: string };
+      }>;
+      expect(faqEntities).toHaveLength(cfg.faqs.length);
 
       for (let i = 0; i < cfg.faqs.length; i++) {
         const expectedFaq = cfg.faqs[i]!;
-        const actualFaq = faqPage!.mainEntity![i]!;
+        const actualFaq = faqEntities[i]!;
         expect(actualFaq.name).toBe(expectedFaq.question);
         expect(actualFaq.acceptedAnswer.text).toBe(expectedFaq.answer);
         expect(seenQuestions.has(expectedFaq.question)).toBe(false);
@@ -187,12 +255,15 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       }
 
       const breadcrumb = graph.find((n) => n["@type"] === "BreadcrumbList");
-      if (cfg.hasBreadcrumb) {
+      if (cfg.breadcrumbDepth > 0) {
         expect(breadcrumb?.["@id"]).toBe(`${cfg.canonicalUrl}#breadcrumb`);
         expect(webPage?.breadcrumb?.["@id"]).toBe(`${cfg.canonicalUrl}#breadcrumb`);
-        expect(breadcrumb?.itemListElement).toHaveLength(2);
+        expect(breadcrumb?.itemListElement).toHaveLength(cfg.breadcrumbDepth);
         expect(breadcrumb?.itemListElement?.[0]?.item).toBe("https://mc.hustlelaunch.com/");
-        expect(breadcrumb?.itemListElement?.[1]?.item).toBe(cfg.canonicalUrl);
+        if (cfg.breadcrumbDepth === 3) {
+          expect(breadcrumb?.itemListElement?.[1]?.item).toBe("https://mc.hustlelaunch.com/use-cases");
+        }
+        expect(breadcrumb?.itemListElement?.[cfg.breadcrumbDepth - 1]?.item).toBe(cfg.canonicalUrl);
       } else {
         expect(breadcrumb).toBeUndefined();
       }
@@ -201,13 +272,56 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         title: "Test",
         description: "Desc",
         path: `${cfg.path}?plan=pro#ignored`,
+        ogImage: cfg.ogImage,
+        ogImageAlt: "Alt text",
         jsonLd: cfg.jsonLd,
       });
       expect(serializedHead.links[0]).toEqual({ rel: "canonical", href: cfg.canonicalUrl });
+      expect(serializedHead.meta).toContainEqual({
+        property: "og:image",
+        content: `https://mc.hustlelaunch.com${cfg.ogImage}`,
+      });
+      expect(serializedHead.meta).toContainEqual({
+        property: "og:image:secure_url",
+        content: `https://mc.hustlelaunch.com${cfg.ogImage}`,
+      });
+      expect(serializedHead.meta).toContainEqual({ property: "og:image:width", content: "1200" });
+      expect(serializedHead.meta).toContainEqual({ property: "og:image:height", content: "630" });
+      expect(serializedHead.meta).toContainEqual({
+        property: "og:image:type",
+        content: "image/png",
+      });
+      expect(serializedHead.meta).toContainEqual({
+        property: "og:image:alt",
+        content: "Alt text",
+      });
+      expect(serializedHead.meta).toContainEqual({
+        name: "twitter:card",
+        content: "summary_large_image",
+      });
+      expect(serializedHead.meta).toContainEqual({
+        name: "twitter:image",
+        content: `https://mc.hustlelaunch.com${cfg.ogImage}`,
+      });
+      expect(serializedHead.meta).toContainEqual({
+        name: "twitter:image:alt",
+        content: "Alt text",
+      });
+
       const scriptText = serializedHead.scripts[0]?.children ?? "";
       expect(scriptText).not.toContain("<");
+      expect(scriptText).not.toContain(">");
+      expect(scriptText).not.toContain("&");
       expect(internalRevenueLeakRe.test(scriptText)).toBe(false);
       expect(() => JSON.parse(scriptText)).not.toThrow();
+    }
+
+    // Strict title & meta description length hygiene on all /use-cases/* specs
+    for (const uc of USE_CASE_LIST) {
+      expect(uc.metaTitle.length).toBeLessThanOrEqual(65);
+      expect(uc.metaDescription.length).toBeGreaterThanOrEqual(120);
+      expect(uc.metaDescription.length).toBeLessThanOrEqual(160);
+      expect(uc.breadcrumbLabel.length).toBeLessThanOrEqual(22);
     }
 
     // Comparison matrix seat parity & zero internal WRR/MRR/ARR leaks across marketing copy
@@ -222,6 +336,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       LANDING_FAQS,
       PRICING_FAQS,
       FOR_AGENCIES_FAQS,
+      USE_CASES_HUB_FAQS,
+      USE_CASE_SPECS,
       STACK_REPLACEMENTS,
       CRAWLER_CHECK_GROUPS,
     });
@@ -233,27 +349,61 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/routes/index.tsx",
       "../src/routes/pricing.tsx",
       "../src/routes/for-agencies.tsx",
+      "../src/routes/use-cases.tsx",
+      "../src/routes/use-cases_.local-seo-audits.tsx",
+      "../src/routes/use-cases_.agency-client-portal.tsx",
+      "../src/routes/use-cases_.social-approvals-and-reporting.tsx",
+      "../src/components/marketing/use-case-detail-view.tsx",
+      "../src/components/marketing/plan-estimator.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
       expect(/signed https webhooks/i.test(src)).toBe(false);
+      expect(internalRevenueLeakRe.test(src)).toBe(false);
     }
 
-    // Canonical path sanitizer strips query/hash/trailing slashes safely
+    // Canonical path sanitizer & strict OG image allowlist
     expect(normalizeCanonicalPath("/")).toBe("/");
     expect(normalizeCanonicalPath("/pricing/")).toBe("/pricing");
     expect(normalizeCanonicalPath("/pricing/?plan=pro#compare")).toBe("/pricing");
     expect(normalizeCanonicalPath("///for-agencies///")).toBe("/for-agencies");
 
+    expect(normalizeOgImagePath("/og/pricing.png")).toBe("/og/pricing.png");
+    expect(normalizeOgImagePath(undefined)).toBe("/og/home.png");
+    expect(normalizeOgImagePath("https://evil.example/card.png")).toBe("/og/home.png");
+    expect(normalizeOgImagePath("//evil.example/card.png")).toBe("/og/home.png");
+    expect(normalizeOgImagePath("/og/../secret.png")).toBe("/og/home.png");
+    expect(normalizeOgImagePath("/og/card.svg")).toBe("/og/home.png");
+    expect(normalizeOgImagePath("/og/home.png?x=1")).toBe("/og/home.png");
+    expect(normalizeOgImagePath("/og/home.png#frag")).toBe("/og/home.png");
+
+    // Full JSON-LD XSS escaping (<, >, &, U+2028, U+2029) with valid JSON round-trip
+    const xssPayload = {
+      note: "</script><!-- -->&line\u2028para\u2029<script>alert(1)</script>",
+    };
+    const serialized = serializeJsonLd(xssPayload);
+    expect(serialized).not.toContain("<");
+    expect(serialized).not.toContain(">");
+    expect(serialized).not.toContain("&");
+    expect(serialized).not.toContain("\u2028");
+    expect(serialized).not.toContain("\u2029");
+    expect(serialized).toContain("\\u003c/script\\u003e");
+    expect(serialized).toContain("\\u0026");
+    expect(JSON.parse(serialized)).toEqual(xssPayload);
+
     const head = publicPageHead({
       title: "Test",
       description: "Desc",
       path: "/",
-      jsonLd: { note: "</script><script>alert(1)</script>" },
+      jsonLd: xssPayload,
     });
-    expect(head.scripts[0]?.children).not.toContain("</script>");
-    expect(head.scripts[0]?.children).toContain("\\u003c/script>");
+    expect(head.scripts[0]?.children).toBe(serialized);
+    // Default OG image fallback when omitted (e.g., /terms, /privacy, /refunds)
+    expect(head.meta).toContainEqual({
+      property: "og:image",
+      content: "https://mc.hustlelaunch.com/og/home.png",
+    });
 
-    // Static sitemap.xml & robots.txt hygiene
+    // Static sitemap.xml (10 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt
     const sitemapXml = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
     expect(sitemapXml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
     const locMatches = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
@@ -261,11 +411,18 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "https://mc.hustlelaunch.com/",
       "https://mc.hustlelaunch.com/pricing",
       "https://mc.hustlelaunch.com/for-agencies",
+      "https://mc.hustlelaunch.com/use-cases",
+      "https://mc.hustlelaunch.com/use-cases/local-seo-audits",
+      "https://mc.hustlelaunch.com/use-cases/agency-client-portal",
+      "https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting",
       "https://mc.hustlelaunch.com/terms",
       "https://mc.hustlelaunch.com/privacy",
       "https://mc.hustlelaunch.com/refunds",
     ]);
     expect(new Set(locMatches).size).toBe(locMatches.length);
+    const sitemapPaths = new Set(locMatches.map((u) => new URL(u).pathname));
+    expect(sitemapPaths).toEqual(new Set(PUBLIC_MARKETING_PATHS));
+
     const lastmodMatches = [...sitemapXml.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((m) => m[1]!);
     expect(lastmodMatches).toHaveLength(locMatches.length);
     for (const d of lastmodMatches) {
@@ -276,6 +433,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(robotsTxt).toContain("Sitemap: https://mc.hustlelaunch.com/sitemap.xml");
     expect(robotsTxt).not.toContain("Disallow: /pricing");
     expect(robotsTxt).not.toContain("Disallow: /for-agencies");
+    expect(robotsTxt).not.toContain("Disallow: /use-cases");
+    expect(robotsTxt).not.toContain("Disallow: /og");
 
     const prevAllow = process.env.MC_ALLOW_MEMORY_API;
     const prevVercel = process.env.VERCEL_ENV;

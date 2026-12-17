@@ -28,7 +28,7 @@ export function FaqSection({
     <section
       id={id}
       aria-labelledby={headingId}
-      className={`scroll-mt-28 md:scroll-mt-20 px-4 py-12 sm:px-6 sm:py-16 lg:px-8 ${className}`}
+      className={`scroll-mt-28 lg:scroll-mt-20 px-4 py-12 sm:px-6 sm:py-16 lg:px-8 ${className}`}
     >
       <div className="mx-auto max-w-[820px]">
         <div className="text-center">

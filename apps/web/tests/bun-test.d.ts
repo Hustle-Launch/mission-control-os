@@ -16,10 +16,13 @@ declare module "bun:test" {
     toBeTruthy(): void;
     toBeFalsy(): void;
     toContain(item: unknown): void;
+    toContainEqual(item: unknown): void;
     toMatch(pattern: string | RegExp): void;
     toHaveLength(len: number): void;
     toBeGreaterThan(n: number): void;
+    toBeGreaterThanOrEqual(n: number): void;
     toBeLessThan(n: number): void;
+    toBeLessThanOrEqual(n: number): void;
     toThrow(expected?: string | RegExp): void;
     not: Matchers<T>;
     rejects: {

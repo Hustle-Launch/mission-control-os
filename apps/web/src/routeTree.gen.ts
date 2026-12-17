@@ -21,6 +21,7 @@ import { Route as SelectAgencyRouteImport } from './routes/select-agency'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as UseCasesRouteImport } from './routes/use-cases'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as AppIndexRouteImport } from './routes/app/index'
 import { Route as AppActivityRouteImport } from './routes/app/activity'
@@ -40,6 +41,9 @@ import { Route as AppTasksRouteImport } from './routes/app/tasks'
 import { Route as PortalOnboardingRouteImport } from './routes/portal_.onboarding'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
+import { Route as UseCasesAgencyClientPortalRouteImport } from './routes/use-cases_.agency-client-portal'
+import { Route as UseCasesLocalSeoAuditsRouteImport } from './routes/use-cases_.local-seo-audits'
+import { Route as UseCasesSocialApprovalsAndReportingRouteImport } from './routes/use-cases_.social-approvals-and-reporting'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -99,6 +103,11 @@ const SignUpRoute = SignUpRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UseCasesRoute = UseCasesRouteImport.update({
+  id: '/use-cases',
+  path: '/use-cases',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
@@ -196,6 +205,23 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => SignUpRoute,
 } as any)
+const UseCasesAgencyClientPortalRoute =
+  UseCasesAgencyClientPortalRouteImport.update({
+    id: '/use-cases_/agency-client-portal',
+    path: '/use-cases/agency-client-portal',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const UseCasesLocalSeoAuditsRoute = UseCasesLocalSeoAuditsRouteImport.update({
+  id: '/use-cases_/local-seo-audits',
+  path: '/use-cases/local-seo-audits',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UseCasesSocialApprovalsAndReportingRoute =
+  UseCasesSocialApprovalsAndReportingRouteImport.update({
+    id: '/use-cases_/social-approvals-and-reporting',
+    path: '/use-cases/social-approvals-and-reporting',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -210,6 +236,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
   '/terms': typeof TermsRoute
+  '/use-cases': typeof UseCasesRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -228,6 +255,9 @@ export interface FileRoutesByFullPath {
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app/': typeof AppIndexRoute
 }
 export interface FileRoutesByTo {
@@ -242,6 +272,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
   '/terms': typeof TermsRoute
+  '/use-cases': typeof UseCasesRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -260,6 +291,9 @@ export interface FileRoutesByTo {
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app': typeof AppIndexRoute
 }
 export interface FileRoutesById {
@@ -276,6 +310,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
   '/terms': typeof TermsRoute
+  '/use-cases': typeof UseCasesRoute
   '/api/$': typeof ApiSplatRoute
   '/app/activity': typeof AppActivityRoute
   '/app/audit': typeof AppAuditRoute
@@ -294,6 +329,9 @@ export interface FileRoutesById {
   '/portal_/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases_/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases_/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases_/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app/': typeof AppIndexRoute
 }
 export interface FileRouteTypes {
@@ -311,6 +349,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/terms'
+    | '/use-cases'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -329,6 +368,9 @@ export interface FileRouteTypes {
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases/agency-client-portal'
+    | '/use-cases/local-seo-audits'
+    | '/use-cases/social-approvals-and-reporting'
     | '/app/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -343,6 +385,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/terms'
+    | '/use-cases'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -361,6 +404,9 @@ export interface FileRouteTypes {
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases/agency-client-portal'
+    | '/use-cases/local-seo-audits'
+    | '/use-cases/social-approvals-and-reporting'
     | '/app'
   id:
     | '__root__'
@@ -376,6 +422,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/terms'
+    | '/use-cases'
     | '/api/$'
     | '/app/activity'
     | '/app/audit'
@@ -394,6 +441,9 @@ export interface FileRouteTypes {
     | '/portal_/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases_/agency-client-portal'
+    | '/use-cases_/local-seo-audits'
+    | '/use-cases_/social-approvals-and-reporting'
     | '/app/'
   fileRoutesById: FileRoutesById
 }
@@ -410,8 +460,12 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRouteWithChildren
   SignUpRoute: typeof SignUpRouteWithChildren
   TermsRoute: typeof TermsRoute
+  UseCasesRoute: typeof UseCasesRoute
   ApiSplatRoute: typeof ApiSplatRoute
   PortalOnboardingRoute: typeof PortalOnboardingRoute
+  UseCasesAgencyClientPortalRoute: typeof UseCasesAgencyClientPortalRoute
+  UseCasesLocalSeoAuditsRoute: typeof UseCasesLocalSeoAuditsRoute
+  UseCasesSocialApprovalsAndReportingRoute: typeof UseCasesSocialApprovalsAndReportingRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -498,6 +552,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/use-cases': {
+      id: '/use-cases'
+      path: '/use-cases'
+      fullPath: '/use-cases'
+      preLoaderRoute: typeof UseCasesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/$': {
@@ -633,6 +694,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignUpSplatRouteImport
       parentRoute: typeof SignUpRoute
     }
+    '/use-cases_/agency-client-portal': {
+      id: '/use-cases_/agency-client-portal'
+      path: '/use-cases/agency-client-portal'
+      fullPath: '/use-cases/agency-client-portal'
+      preLoaderRoute: typeof UseCasesAgencyClientPortalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/use-cases_/local-seo-audits': {
+      id: '/use-cases_/local-seo-audits'
+      path: '/use-cases/local-seo-audits'
+      fullPath: '/use-cases/local-seo-audits'
+      preLoaderRoute: typeof UseCasesLocalSeoAuditsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/use-cases_/social-approvals-and-reporting': {
+      id: '/use-cases_/social-approvals-and-reporting'
+      path: '/use-cases/social-approvals-and-reporting'
+      fullPath: '/use-cases/social-approvals-and-reporting'
+      preLoaderRoute: typeof UseCasesSocialApprovalsAndReportingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -709,8 +791,13 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRouteWithChildren,
   SignUpRoute: SignUpRouteWithChildren,
   TermsRoute: TermsRoute,
+  UseCasesRoute: UseCasesRoute,
   ApiSplatRoute: ApiSplatRoute,
   PortalOnboardingRoute: PortalOnboardingRoute,
+  UseCasesAgencyClientPortalRoute: UseCasesAgencyClientPortalRoute,
+  UseCasesLocalSeoAuditsRoute: UseCasesLocalSeoAuditsRoute,
+  UseCasesSocialApprovalsAndReportingRoute:
+    UseCasesSocialApprovalsAndReportingRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -15,6 +16,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
+import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -23,7 +25,13 @@ import {
   STACK_REPLACEMENTS,
 } from "@/lib/marketing-content";
 import { validateStrictPlanSearch } from "@/lib/plan-intent";
-import { buildForAgenciesJsonLd, GITHUB_REPO_URL, publicPageHead } from "@/lib/seo";
+import {
+  buildForAgenciesJsonLd,
+  GITHUB_REPO_URL,
+  OG_IMAGES,
+  publicPageHead,
+} from "@/lib/seo";
+import type { PlanId } from "../../convex/lib/plans";
 
 const FOR_AGENCIES_JSON_LD = buildForAgenciesJsonLd();
 
@@ -35,6 +43,9 @@ export const Route = createFileRoute("/for-agencies")({
       description:
         "Unify local Rust technical SEO/AEO audits, partitioned Agency and Client CRM, delivery projects, social approvals, and an isolated Client Portal inside one multi-tenant workspace.",
       path: "/for-agencies",
+      ogImage: OG_IMAGES.forAgencies,
+      ogImageAlt:
+        "Mission Control OS for SEO and Digital Agencies — replace disconnected crawlers, CRMs, task boards, and static client reporting inside one cockpit.",
       jsonLd: FOR_AGENCIES_JSON_LD,
     }),
   component: ForAgenciesPage,
@@ -44,6 +55,8 @@ function ForAgenciesPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -110,7 +123,7 @@ function ForAgenciesPage() {
         <section
           id="replace-stack"
           aria-labelledby="replace-stack-heading"
-          className="scroll-mt-28 md:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1120px]">
             <div className="mx-auto max-w-[680px] text-center">
@@ -159,7 +172,7 @@ function ForAgenciesPage() {
         <section
           id="crawler-architecture"
           aria-labelledby="crawler-heading"
-          className="scroll-mt-28 md:scroll-mt-20 bg-[#FCFCF9] px-4 py-12 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 bg-[#FCFCF9] px-4 py-12 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1120px]">
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.05fr_1.25fr] lg:items-start">
@@ -237,7 +250,7 @@ function ForAgenciesPage() {
         <section
           id="architecture"
           aria-labelledby="architecture-heading"
-          className="scroll-mt-28 md:scroll-mt-20 border-y border-black/[0.06] bg-[#f6f6f3] px-4 py-12 dark:border-white/10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-[#f6f6f3] px-4 py-12 dark:border-white/10 dark:bg-[#121214] sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1120px]">
             <div className="mx-auto max-w-[680px] text-center">
@@ -293,7 +306,7 @@ function ForAgenciesPage() {
         <section
           id="agency-pricing"
           aria-labelledby="agency-pricing-heading"
-          className="scroll-mt-28 md:scroll-mt-20 bg-white px-4 py-12 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 bg-white px-4 py-12 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[960px] text-center">
             <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
@@ -313,7 +326,7 @@ function ForAgenciesPage() {
             <div className="mt-8">
               <PricingTierCards
                 auth={auth}
-                highlightedPlan={search.plan ?? null}
+                highlightedPlan={effectivePlan}
                 activePlan={activePlan}
                 hasActiveSubscription={hasActiveSubscription}
               />
@@ -322,9 +335,17 @@ function ForAgenciesPage() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[14px]">
               <Link
                 to="/pricing"
+                search={effectivePlan ? { plan: effectivePlan } : {}}
                 className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
                 Compare full feature matrix &amp; billing FAQ{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/use-cases"
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              >
+                Explore agency use cases{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <a
@@ -339,6 +360,16 @@ function ForAgenciesPage() {
             </div>
           </div>
         </section>
+
+        <PlanEstimator
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          showPricingLink
+          onPlanChange={setEstimatorPlan}
+          className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
 
         <FaqSection
           id="agency-faq"

@@ -80,6 +80,10 @@ for (const rel of [
   "apps/web/src/routes/index.tsx",
   "apps/web/src/routes/pricing.tsx",
   "apps/web/src/routes/for-agencies.tsx",
+  "apps/web/src/routes/use-cases.tsx",
+  "apps/web/src/routes/use-cases_.local-seo-audits.tsx",
+  "apps/web/src/routes/use-cases_.agency-client-portal.tsx",
+  "apps/web/src/routes/use-cases_.social-approvals-and-reporting.tsx",
   "apps/web/src/components/marketing/public-chrome.tsx",
   "apps/web/src/components/legal-page.tsx",
 ]) {

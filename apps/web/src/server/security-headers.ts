@@ -25,13 +25,17 @@ export const PUBLIC_MARKETING_PATHS: ReadonlySet<string> = new Set([
   "/",
   "/pricing",
   "/for-agencies",
+  "/use-cases",
+  "/use-cases/local-seo-audits",
+  "/use-cases/agency-client-portal",
+  "/use-cases/social-approvals-and-reporting",
   "/terms",
   "/privacy",
   "/refunds",
 ]);
 
 const CLERK_COOKIE_RE =
-  /(?:^|;\s*)(?:__session|__client_uat|__clerk_db_jwt)(?:_[A-Za-z0-9_-]+)?=/;
+  /(?:^|;\s*)(?:__session|__client_uat|__clerk_db_jwt|__refresh|__clerk_handshake(?:_nonce)?)(?:_[A-Za-z0-9_-]+)?=/;
 
 /**
  * Segment-boundary check for private, auth, portal, and API routes.
@@ -54,6 +58,16 @@ export function hasClerkSessionCookie(reqHeaders: Headers): boolean {
 }
 
 /**
+ * Detect Clerk callback/handshake query parameters (`__clerk*`) on an incoming URL.
+ */
+export function hasClerkQueryParam(url: URL): boolean {
+  for (const key of url.searchParams.keys()) {
+    if (key.toLowerCase().startsWith("__clerk")) return true;
+  }
+  return false;
+}
+
+/**
  * Determine whether `clerkMiddleware()` can safely be skipped for a public marketing
  * GET/HEAD request. Fails closed (returns `false`, running Clerk) for non-GET/HEAD methods,
  * any `Authorization` header, any `__clerk*` callback query parameter, or non-public routes.
@@ -70,9 +84,7 @@ export function shouldSkipClerkMiddleware(request: Request): boolean {
     return false;
   }
 
-  for (const key of url.searchParams.keys()) {
-    if (key.toLowerCase().startsWith("__clerk")) return false;
-  }
+  if (hasClerkQueryParam(url)) return false;
 
   const rawPathname = url.pathname;
   if (rawPathname.startsWith("//")) return false;
@@ -83,11 +95,13 @@ export function shouldSkipClerkMiddleware(request: Request): boolean {
 /**
  * Build a single-hop HTTP 301 canonicalization redirect when a GET/HEAD request hits a
  * non-root public marketing path with trailing slash(es) (e.g. `/pricing/` -> `/pricing`).
- * Preserves query string safely while rejecting protocol-relative (`//evil.com/`) paths.
+ * Preserves query string safely while rejecting protocol-relative (`//evil.com/`) paths
+ * and deferring to Clerk when `Authorization` headers or `__clerk*` callback params are present.
  */
 export function buildTrailingSlashRedirectResponse(request: Request): Response | null {
   const method = request.method.toUpperCase();
   if (method !== "GET" && method !== "HEAD") return null;
+  if (request.headers.has("authorization")) return null;
 
   let url: URL;
   try {
@@ -95,6 +109,8 @@ export function buildTrailingSlashRedirectResponse(request: Request): Response |
   } catch {
     return null;
   }
+
+  if (hasClerkQueryParam(url)) return null;
 
   const rawPathname = url.pathname;
   if (rawPathname.length <= 1 || !rawPathname.endsWith("/") || rawPathname.startsWith("//")) {
@@ -167,6 +183,8 @@ export function applySecurityHeaders(res: Response, request: Request): Response 
   const privateRoute = isPrivatePath(url.pathname);
   const https = isHttpsRequest(request.headers, url);
   const hasAuthCookie = hasClerkSessionCookie(request.headers);
+  const hasAuthHeader = request.headers.has("authorization");
+  const hasClerkParam = hasClerkQueryParam(url);
 
   const updates: Array<readonly [string, string]> = [
     ["X-Content-Type-Options", "nosniff"],
@@ -201,8 +219,11 @@ export function applySecurityHeaders(res: Response, request: Request): Response 
   if (
     privateRoute ||
     hasAuthCookie ||
+    hasAuthHeader ||
+    hasClerkParam ||
     res.headers.has("set-cookie") ||
-    res.status === 307
+    res.status === 307 ||
+    res.status >= 400
   ) {
     updates.push(["Cache-Control", "private, no-store"]);
   }

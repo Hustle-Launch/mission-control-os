@@ -4,12 +4,14 @@ import { handleApi } from "../src/server/api";
 import {
   applySecurityHeaders,
   buildTrailingSlashRedirectResponse,
+  hasClerkQueryParam,
   hasClerkSessionCookie,
   isPrivatePath,
   PUBLIC_MARKETING_PATHS,
   resolveRequestHost,
   shouldSkipClerkMiddleware,
 } from "../src/server/security-headers";
+import { normalizeBoaConfig } from "../../../scripts/vercel-promote-boa-lib.mjs";
 
 describe("/api/health & fail-closed /api stubs", () => {
   test("GET and HEAD /api/health return 200 and POST returns 405", async () => {
@@ -82,6 +84,10 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/pricing/")).toBe(false);
     expect(isPrivatePath("/for-agencies")).toBe(false);
     expect(isPrivatePath("/for-agencies/")).toBe(false);
+    expect(isPrivatePath("/use-cases")).toBe(false);
+    expect(isPrivatePath("/use-cases/local-seo-audits")).toBe(false);
+    expect(isPrivatePath("/use-cases/agency-client-portal")).toBe(false);
+    expect(isPrivatePath("/use-cases/social-approvals-and-reporting")).toBe(false);
     expect(isPrivatePath("/terms")).toBe(false);
     expect(isPrivatePath("/apple")).toBe(false);
     expect(isPrivatePath("/application-guide")).toBe(false);
@@ -124,6 +130,18 @@ describe("security-headers middleware helpers", () => {
       new Request("https://mc.hustlelaunch.com/missing-page"),
     );
     expect(notFound.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(notFound.headers.get("Cache-Control")).toBe("private, no-store");
+
+    // 404 under /og/** must never inherit static public cache rules
+    const missingOg = applySecurityHeaders(
+      new Response("missing", {
+        status: 404,
+        headers: { "Cache-Control": "public, max-age=86400" },
+      }),
+      new Request("https://mc.hustlelaunch.com/og/missing.png"),
+    );
+    expect(missingOg.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(missingOg.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   test("safely handles immutable redirect Responses and preserves multiple Set-Cookie headers", () => {
@@ -148,8 +166,16 @@ describe("security-headers middleware helpers", () => {
     expect(rawCookies).toHaveLength(2);
   });
 
-  test("/pricing and /for-agencies SSR 200 emit index/follow on canonical, noindex on preview, and private/no-store on Clerk cookies", () => {
-    for (const path of ["/pricing", "/pricing?plan=pro", "/for-agencies"]) {
+  test("/pricing, /for-agencies, and /use-cases* SSR 200 emit index/follow on canonical, noindex on preview, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
+    for (const path of [
+      "/pricing",
+      "/pricing?plan=pro",
+      "/for-agencies",
+      "/use-cases",
+      "/use-cases/local-seo-audits",
+      "/use-cases/agency-client-portal",
+      "/use-cases/social-approvals-and-reporting",
+    ]) {
       const canonical = applySecurityHeaders(
         new Response("<!doctype html><html></html>", {
           status: 200,
@@ -187,7 +213,29 @@ describe("security-headers middleware helpers", () => {
       expect(authed.headers.get("Cache-Control")).toBe("private, no-store");
       expect(authed.headers.get("Cache-Control")).not.toContain("public");
       expect(authed.headers.get("Cache-Control")).not.toContain("s-maxage");
+
+      // Bearer Authorization header must force private, no-store
+      const bearer = applySecurityHeaders(
+        new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=60" },
+        }),
+        new Request(`https://mc.hustlelaunch.com${path}`, {
+          headers: { Authorization: "Bearer secret_jwt" },
+        }),
+      );
+      expect(bearer.headers.get("Cache-Control")).toBe("private, no-store");
     }
+
+    // __clerk* callback query param must force private, no-store even without cookies
+    const clerkParam = applySecurityHeaders(
+      new Response("<!doctype html><html></html>", {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60" },
+      }),
+      new Request("https://mc.hustlelaunch.com/use-cases?__clerk_ticket=tok_123"),
+    );
+    expect(clerkParam.headers.get("Cache-Control")).toBe("private, no-store");
 
     // Route-supplied explicit noindex on canonical host is preserved, while Set-Cookie overrides Cache-Control
     const explicitNoindex = applySecurityHeaders(
@@ -211,13 +259,22 @@ describe("security-headers middleware helpers", () => {
     expect(hasClerkSessionCookie(new Headers({ cookie: "__session=abc" }))).toBe(true);
     expect(hasClerkSessionCookie(new Headers({ cookie: "a=1; __client_uat_prod=17000" }))).toBe(true);
     expect(hasClerkSessionCookie(new Headers({ cookie: "__clerk_db_jwt=dev_tok" }))).toBe(true);
+    expect(hasClerkSessionCookie(new Headers({ cookie: "__refresh_prod=tok" }))).toBe(true);
+    expect(hasClerkSessionCookie(new Headers({ cookie: "__clerk_handshake=hs" }))).toBe(true);
+    expect(hasClerkSessionCookie(new Headers({ cookie: "__clerk_handshake_nonce=n" }))).toBe(true);
+    expect(hasClerkQueryParam(new URL("https://mc.hustlelaunch.com/use-cases?__clerk_ticket=t"))).toBe(
+      true,
+    );
+    expect(hasClerkQueryParam(new URL("https://mc.hustlelaunch.com/use-cases?plan=pro"))).toBe(
+      false,
+    );
 
     // Every allowlisted public marketing path must remain strictly disjoint from PRIVATE_PREFIXES
     for (const pubPath of PUBLIC_MARKETING_PATHS) {
       expect(isPrivatePath(pubPath)).toBe(false);
     }
 
-    // Public marketing GET/HEAD bypass Clerk handshake
+    // Public marketing GET/HEAD bypass Clerk handshake (including all /use-cases* routes)
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/"))).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing"))).toBe(true);
     expect(
@@ -227,7 +284,29 @@ describe("security-headers middleware helpers", () => {
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing", { method: "HEAD" })),
     ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/for-agencies"))).toBe(true);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases"))).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits")),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/agency-client-portal")),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting", {
+          method: "HEAD",
+        }),
+      ),
+    ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/terms"))).toBe(true);
+
+    // Unknown /use-cases/* slugs and /og/* stay fail-closed (never in PUBLIC_MARKETING_PATHS)
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/unknown-slug")),
+    ).toBe(false);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/og/home.png"))).toBe(
+      false,
+    );
 
     // Fail-closed: never skip on non-GET/HEAD, Authorization header, Clerk callback params, or private paths
     expect(
@@ -269,6 +348,51 @@ describe("security-headers middleware helpers", () => {
     expect(agenciesSlashHead!.status).toBe(301);
     expect(agenciesSlashHead!.headers.get("Location")).toBe("/for-agencies");
 
+    const useCasesMultiSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases///"),
+    );
+    expect(useCasesMultiSlash?.status).toBe(301);
+    expect(useCasesMultiSlash?.headers.get("Location")).toBe("/use-cases");
+
+    const useCaseDetailMixedCase = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/USE-CASES/Local-SEO-Audits/"),
+    );
+    expect(useCaseDetailMixedCase?.status).toBe(301);
+    expect(useCaseDetailMixedCase?.headers.get("Location")).toBe("/use-cases/local-seo-audits");
+
+    const useCasePortalSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/agency-client-portal/"),
+    );
+    expect(useCasePortalSlash?.status).toBe(301);
+    expect(useCasePortalSlash?.headers.get("Location")).toBe("/use-cases/agency-client-portal");
+
+    const useCaseSocialSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting/"),
+    );
+    expect(useCaseSocialSlash?.status).toBe(301);
+    expect(useCaseSocialSlash?.headers.get("Location")).toBe(
+      "/use-cases/social-approvals-and-reporting",
+    );
+
+    // Fail-closed: never emit publicly cached 301 echoing Clerk callback tokens or Authorization headers
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/use-cases/?__clerk_ticket=secret_tok"),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/use-cases/", {
+          headers: { Authorization: "Bearer tok" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/use-cases/does-not-exist/"),
+      ),
+    ).toBeNull();
+
     expect(buildTrailingSlashRedirectResponse(new Request("https://mc.hustlelaunch.com/"))).toBeNull();
     expect(
       buildTrailingSlashRedirectResponse(new Request("https://mc.hustlelaunch.com/pricing")),
@@ -292,5 +416,60 @@ describe("security-headers middleware helpers", () => {
     expect(startSrc).toContain("buildTrailingSlashRedirectResponse");
     expect(startSrc).toContain("shouldSkipClerkMiddleware");
     expect(startSrc).not.toContain("buildPricingRedirectResponse");
+  });
+
+  test("normalizeBoaConfig injects nosniff rule and enforces continue: true on Nitro header-only /og/** rules idempotently", () => {
+    const sample = {
+      version: 3,
+      routes: [
+        {
+          src: "/og/(.*)",
+          headers: {
+            "cache-control": "public, max-age=86400, stale-while-revalidate=604800",
+            "x-content-type-options": "nosniff",
+          },
+        },
+        { handle: "filesystem" },
+        { src: "/(.*)", dest: "/__server" },
+      ],
+    };
+
+    const first = normalizeBoaConfig(sample);
+    expect(first.changed).toBe(true);
+    expect(first.injectedSecurityRule).toBe(true);
+    expect(first.normalizedHeaderRules).toBe(1);
+    expect(first.config.routes[0]).toMatchObject({
+      src: "/(.*)",
+      continue: true,
+      headers: { "X-Content-Type-Options": "nosniff" },
+    });
+    expect(first.config.routes[1]).toMatchObject({
+      src: "/og/(.*)",
+      continue: true,
+    });
+    expect(first.config.routes[2]).toEqual({ handle: "filesystem" });
+
+    // Idempotent second run
+    const second = normalizeBoaConfig(first.config);
+    expect(second.changed).toBe(false);
+    expect(second.injectedSecurityRule).toBe(false);
+    expect(second.normalizedHeaderRules).toBe(0);
+
+    // Even if security rule was already injected, a newly appended header-only rule still gets continue: true
+    const withNewRule = {
+      ...first.config,
+      routes: [
+        ...first.config.routes,
+        { src: "/brand/(.*)", headers: { "cache-control": "public, max-age=604800" } },
+      ],
+    };
+    const third = normalizeBoaConfig(withNewRule);
+    expect(third.changed).toBe(true);
+    expect(third.injectedSecurityRule).toBe(false);
+    expect(third.normalizedHeaderRules).toBe(1);
+    expect(third.config.routes[third.config.routes.length - 1]).toMatchObject({
+      src: "/brand/(.*)",
+      continue: true,
+    });
   });
 });

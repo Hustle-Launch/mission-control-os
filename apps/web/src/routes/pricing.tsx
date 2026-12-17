@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import {
@@ -6,6 +7,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
+import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -14,7 +16,8 @@ import {
   PRICING_FAQS,
 } from "@/lib/marketing-content";
 import { validateStrictPlanSearch } from "@/lib/plan-intent";
-import { buildPricingJsonLd, publicPageHead } from "@/lib/seo";
+import { buildPricingJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
+import type { PlanId } from "../../convex/lib/plans";
 
 const PRICING_JSON_LD = buildPricingJsonLd();
 
@@ -26,6 +29,9 @@ export const Route = createFileRoute("/pricing")({
       description:
         "Flat monthly pricing for SEO and digital agencies: Starter ($99/mo, 3 seats), Agency Pro ($299/mo, 15 seats), and Enterprise ($699/mo, 100 seats). Every module included with zero per-page crawl metering.",
       path: "/pricing",
+      ogImage: OG_IMAGES.pricing,
+      ogImageAlt:
+        "Mission Control OS Pricing — Starter $99/mo (3 seats), Agency Pro $299/mo (15 seats), Enterprise $699/mo (100 seats) + unlimited Client Portal users.",
       jsonLd: PRICING_JSON_LD,
     }),
   component: PricingPage,
@@ -35,6 +41,8 @@ function PricingPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -73,7 +81,7 @@ function PricingPage() {
             <div className="mt-8 sm:mt-10">
               <PricingTierCards
                 auth={auth}
-                highlightedPlan={search.plan ?? null}
+                highlightedPlan={effectivePlan}
                 activePlan={activePlan}
                 hasActiveSubscription={hasActiveSubscription}
                 headingAs="h2"
@@ -102,10 +110,19 @@ function PricingPage() {
           </div>
         </section>
 
+        <PlanEstimator
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          onPlanChange={setEstimatorPlan}
+          className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
         <section
           id="compare"
           aria-labelledby="compare-heading"
-          className="scroll-mt-28 md:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
         >
           <div className="mx-auto max-w-[1040px]">
             <div className="mx-auto max-w-[680px] text-center">
@@ -228,12 +245,20 @@ function PricingPage() {
                   tasks, and isolated Client Portal inside one Clerk multi-tenant cockpit.
                 </p>
               </div>
-              <Link
-                to="/for-agencies"
-                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-              >
-                Explore For Agencies <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                <Link
+                  to="/use-cases"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Explore Use Cases <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/for-agencies"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Explore For Agencies <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -259,23 +284,36 @@ function PricingPage() {
               </p>
             </div>
             <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+              {auth.needsAgencySetup ? (
+                <Link
+                  to="/select-agency"
+                  search={effectivePlan ? { plan: effectivePlan } : {}}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              ) : auth.isReadySignedIn ? (
+                <Link
+                  to="/app"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Open Cockpit <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              ) : (
+                <Link
+                  to="/sign-up"
+                  search={effectivePlan ? { plan: effectivePlan } : {}}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Create agency — free{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              )}
               <Link
-                to={auth.cockpitDest}
-                search={auth.cockpitDest !== "/app" && search.plan ? { plan: search.plan } : {}}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-              >
-                {auth.needsAgencySetup
-                  ? "Finish agency setup"
-                  : auth.isReadySignedIn
-                    ? "Open Cockpit"
-                    : "Create agency — free"}{" "}
-                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
-              <Link
-                to="/for-agencies"
+                to="/use-cases"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-700 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
-                Built for agencies
+                Explore use cases
               </Link>
             </div>
           </div>

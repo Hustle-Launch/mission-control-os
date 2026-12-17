@@ -33,12 +33,17 @@ const securityHeadersMiddleware = createMiddleware({ type: "request" }).server(
 
 /**
  * Short-circuit GET/HEAD `/api/health` and trailing-slash canonical redirects on public
- * marketing paths (`/pricing/`, `/for-agencies/`, `/terms/`, `/privacy/`, `/refunds/`)
- * before Clerk middleware runs.
+ * marketing paths (`/pricing/`, `/for-agencies/`, `/use-cases/`, `/use-cases/<slug>/`,
+ * `/terms/`, `/privacy/`, `/refunds/`) before Clerk middleware runs.
  */
 const publicShortCircuitMiddleware = createMiddleware({ type: "request" }).server(
   async ({ request, next }) => {
-    const pathname = new URL(request.url).pathname.replace(/\/$/, "") || "/";
+    let pathname = "/";
+    try {
+      pathname = new URL(request.url).pathname.replace(/\/$/, "") || "/";
+    } catch {
+      return next();
+    }
     const isReadMethod = request.method === "GET" || request.method === "HEAD";
     if (isReadMethod && pathname === "/api/health") {
       throw buildHealthResponse(request.method);
@@ -58,9 +63,10 @@ function hasClerkSecretKey(): boolean {
 
 /**
  * Wrap `clerkMiddleware()` so GET/HEAD requests to public marketing pages (`/`, `/pricing`,
- * `/for-agencies`, `/terms`, `/privacy`, `/refunds`) without `__clerk*` callback params or
- * `Authorization` headers never incur Clerk 307 handshakes or embed session IDs into public
- * SSR HTML. Fails closed to full `clerkMiddleware()` if the SDK middleware shape changes.
+ * `/for-agencies`, `/use-cases`, `/use-cases/<slug>`, `/terms`, `/privacy`, `/refunds`) without
+ * `__clerk*` callback params or `Authorization` headers never incur Clerk 307 handshakes
+ * or embed session IDs into public SSR HTML. Fails closed to full `clerkMiddleware()` if
+ * the SDK middleware shape changes.
  */
 function createConditionalClerkMiddleware() {
   const baseClerk = clerkMiddleware();

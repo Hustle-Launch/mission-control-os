@@ -68,11 +68,19 @@ export default defineConfig({
         "/max/**": {
           headers: {
             "cache-control": "public, max-age=604800, stale-while-revalidate=86400",
+            "x-content-type-options": "nosniff",
           },
         },
         "/brand/**": {
           headers: {
             "cache-control": "public, max-age=604800, stale-while-revalidate=86400",
+            "x-content-type-options": "nosniff",
+          },
+        },
+        "/og/**": {
+          headers: {
+            "cache-control": "public, max-age=86400, stale-while-revalidate=604800",
+            "x-content-type-options": "nosniff",
           },
         },
       },

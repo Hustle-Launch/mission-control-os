@@ -8,6 +8,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { normalizeBoaConfig } from "./vercel-promote-boa-lib.mjs";
 
 const root = process.cwd();
 const src = join(root, "apps/web/.vercel/output");
@@ -34,32 +35,15 @@ mkdirSync(join(root, ".vercel"), { recursive: true });
 cpSync(src, dest, { recursive: true });
 
 // Ensure baseline security headers apply to static files under `vercel deploy --prebuilt`
-// (which consumes `.vercel/output/config.json` directly rather than `vercel.json` headers).
+// and header-only Nitro route rules set `continue: true` so filesystem rules still execute.
 const destConfigPath = join(dest, "config.json");
 if (existsSync(destConfigPath)) {
   const cfg = JSON.parse(readFileSync(destConfigPath, "utf8"));
-  const staticSecurityRule = {
-    src: "/(.*)",
-    headers: {
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY",
-      "Referrer-Policy": "strict-origin-when-cross-origin",
-    },
-    continue: true,
-  };
-  const routes = Array.isArray(cfg.routes) ? cfg.routes : [];
-  const alreadyInjected = routes.some(
-    (r) =>
-      r &&
-      r.src === "/(.*)" &&
-      r.continue === true &&
-      r.headers?.["X-Content-Type-Options"] === "nosniff",
-  );
-  if (!alreadyInjected) {
-    cfg.routes = [staticSecurityRule, ...routes];
-    writeFileSync(destConfigPath, `${JSON.stringify(cfg, null, 2)}\n`, "utf8");
+  const result = normalizeBoaConfig(cfg);
+  if (result.changed) {
+    writeFileSync(destConfigPath, `${JSON.stringify(result.config, null, 2)}\n`, "utf8");
     console.log(
-      "[vercel-promote-boa] Injected baseline security headers into .vercel/output/config.json",
+      `[vercel-promote-boa] Updated .vercel/output/config.json (securityRule=${result.injectedSecurityRule}, normalizedHeaderRules=${result.normalizedHeaderRules})`,
     );
   }
 }
