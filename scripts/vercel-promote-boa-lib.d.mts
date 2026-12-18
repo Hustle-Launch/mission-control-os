@@ -4,6 +4,8 @@ export type BoaRouteRule = {
   status?: number;
   handle?: string;
   continue?: boolean;
+  caseSensitive?: boolean;
+  methods?: string[];
   headers?: Record<string, string>;
   [key: string]: unknown;
 };

@@ -11,7 +11,10 @@ import {
   resolveRequestHost,
   shouldSkipClerkMiddleware,
 } from "../src/server/security-headers";
-import { normalizeBoaConfig } from "../../../scripts/vercel-promote-boa-lib.mjs";
+import {
+  normalizeBoaConfig,
+  type BoaConfig,
+} from "../../../scripts/vercel-promote-boa-lib.mjs";
 
 describe("/api/health & fail-closed /api stubs", () => {
   test("GET and HEAD /api/health return 200 and POST returns 405", async () => {
@@ -86,8 +89,12 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/for-agencies/")).toBe(false);
     expect(isPrivatePath("/use-cases")).toBe(false);
     expect(isPrivatePath("/use-cases/local-seo-audits")).toBe(false);
+    expect(isPrivatePath("/use-cases/aeo-and-ai-search-audits")).toBe(false);
     expect(isPrivatePath("/use-cases/agency-client-portal")).toBe(false);
+    expect(isPrivatePath("/use-cases/dual-agency-and-client-crm")).toBe(false);
     expect(isPrivatePath("/use-cases/social-approvals-and-reporting")).toBe(false);
+    expect(isPrivatePath("/use-cases/multi-surface-agency-operations")).toBe(false);
+    expect(isPrivatePath("/llms.txt")).toBe(false);
     expect(isPrivatePath("/compare")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-screaming-frog-and-semrush")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics")).toBe(
@@ -179,8 +186,11 @@ describe("security-headers middleware helpers", () => {
       "/for-agencies",
       "/use-cases",
       "/use-cases/local-seo-audits",
+      "/use-cases/aeo-and-ai-search-audits",
       "/use-cases/agency-client-portal",
+      "/use-cases/dual-agency-and-client-crm",
       "/use-cases/social-approvals-and-reporting",
+      "/use-cases/multi-surface-agency-operations",
       "/compare",
       "/compare?plan=pro&src=compare",
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
@@ -238,13 +248,19 @@ describe("security-headers middleware helpers", () => {
       expect(bearer.headers.get("Cache-Control")).toBe("private, no-store");
     }
 
-    // 404 on unknown /compare/* slug must emit noindex + private, no-store
-    const unknownCompare = applySecurityHeaders(
-      new Response("not found", { status: 404 }),
-      new Request("https://mc.hustlelaunch.com/compare/unknown-slug"),
-    );
-    expect(unknownCompare.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    expect(unknownCompare.headers.get("Cache-Control")).toBe("private, no-store");
+    // 404 on unknown /use-cases/*, /compare/*, and /llms.txt/* paths must emit noindex + private, no-store
+    for (const missingPath of [
+      "/use-cases/unknown-slug",
+      "/compare/unknown-slug",
+      "/llms.txt/foo",
+    ]) {
+      const missingRes = applySecurityHeaders(
+        new Response("not found", { status: 404 }),
+        new Request(`https://mc.hustlelaunch.com${missingPath}`),
+      );
+      expect(missingRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+      expect(missingRes.headers.get("Cache-Control")).toBe("private, no-store");
+    }
 
     // __clerk* callback query param must force private, no-store even without cookies
     const clerkParam = applySecurityHeaders(
@@ -308,11 +324,28 @@ describe("security-headers middleware helpers", () => {
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits")),
     ).toBe(true);
     expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits"),
+      ),
+    ).toBe(true);
+    expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/agency-client-portal")),
     ).toBe(true);
     expect(
       shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/dual-agency-and-client-crm"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
         new Request("https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting", {
+          method: "HEAD",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/multi-surface-agency-operations", {
           method: "HEAD",
         }),
       ),
@@ -373,6 +406,12 @@ describe("security-headers middleware helpers", () => {
       ),
     ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/og/home.png"))).toBe(
+      false,
+    );
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/llms.txt"))).toBe(
+      false,
+    );
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/llms.txt/"))).toBe(
       false,
     );
 
@@ -523,6 +562,32 @@ describe("security-headers middleware helpers", () => {
       "/use-cases/social-approvals-and-reporting",
     );
 
+    const useCaseAeoSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits/"),
+    );
+    expect(useCaseAeoSlash?.status).toBe(301);
+    expect(useCaseAeoSlash?.headers.get("Location")).toBe("/use-cases/aeo-and-ai-search-audits");
+
+    const useCaseDualCrmSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/USE-CASES/Dual-Agency-and-Client-CRM/"),
+    );
+    expect(useCaseDualCrmSlash?.status).toBe(301);
+    expect(useCaseDualCrmSlash?.headers.get("Location")).toBe(
+      "/use-cases/dual-agency-and-client-crm",
+    );
+
+    const useCaseMultiSurfaceSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/multi-surface-agency-operations/"),
+    );
+    expect(useCaseMultiSurfaceSlash?.status).toBe(301);
+    expect(useCaseMultiSurfaceSlash?.headers.get("Location")).toBe(
+      "/use-cases/multi-surface-agency-operations",
+    );
+
+    expect(
+      buildTrailingSlashRedirectResponse(new Request("https://mc.hustlelaunch.com/llms.txt/")),
+    ).toBeNull();
+
     // Fail-closed: never emit publicly cached 301 echoing Clerk callback tokens or Authorization headers
     expect(
       buildTrailingSlashRedirectResponse(
@@ -567,14 +632,22 @@ describe("security-headers middleware helpers", () => {
     expect(startSrc).not.toContain("buildPricingRedirectResponse");
   });
 
-  test("normalizeBoaConfig injects nosniff rule and enforces continue: true on Nitro header-only /og/** rules idempotently", () => {
-    const sample = {
+  test("normalizeBoaConfig injects nosniff rule, enforces continue: true on Nitro header rules, and exact-anchors literal static-file rules like /llms.txt idempotently", () => {
+    const sample: BoaConfig = {
       version: 3,
       routes: [
         {
           src: "/og/(.*)",
           headers: {
             "cache-control": "public, max-age=86400, stale-while-revalidate=604800",
+            "x-content-type-options": "nosniff",
+          },
+        },
+        {
+          src: "/llms.txt",
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
             "x-content-type-options": "nosniff",
           },
         },
@@ -586,7 +659,7 @@ describe("security-headers middleware helpers", () => {
     const first = normalizeBoaConfig(sample);
     expect(first.changed).toBe(true);
     expect(first.injectedSecurityRule).toBe(true);
-    expect(first.normalizedHeaderRules).toBe(1);
+    expect(first.normalizedHeaderRules).toBe(2);
     expect(first.config.routes[0]).toMatchObject({
       src: "/(.*)",
       continue: true,
@@ -596,7 +669,23 @@ describe("security-headers middleware helpers", () => {
       src: "/og/(.*)",
       continue: true,
     });
-    expect(first.config.routes[2]).toEqual({ handle: "filesystem" });
+    expect(first.config.routes[2]).toMatchObject({
+      src: "^/llms\\.txt$",
+      caseSensitive: true,
+      methods: ["GET", "HEAD"],
+      continue: true,
+    });
+    expect(first.config.routes[3]).toEqual({ handle: "filesystem" });
+
+    // Case-sensitive exact PCRE regex matches /llms.txt ONLY
+    const llmsRe = new RegExp(first.config.routes[2]!.src!);
+    expect(llmsRe.test("/llms.txt")).toBe(true);
+    expect(llmsRe.test("/llms-txt")).toBe(false);
+    expect(llmsRe.test("/llms_txt")).toBe(false);
+    expect(llmsRe.test("/llms.txt/")).toBe(false);
+    expect(llmsRe.test("/llms.txt/foo")).toBe(false);
+    expect(llmsRe.test("/foo/llms.txt")).toBe(false);
+    expect(llmsRe.test("/LLMS.TXT")).toBe(false);
 
     // Idempotent second run
     const second = normalizeBoaConfig(first.config);
@@ -604,20 +693,31 @@ describe("security-headers middleware helpers", () => {
     expect(second.injectedSecurityRule).toBe(false);
     expect(second.normalizedHeaderRules).toBe(0);
 
-    // Even if security rule was already injected, a newly appended header-only rule still gets continue: true
-    const withNewRule = {
+    // Even if security rule and continue:true were already set, a newly appended literal static rule still gets exact-anchored
+    const withNewRules = {
       ...first.config,
       routes: [
         ...first.config.routes,
         { src: "/brand/(.*)", headers: { "cache-control": "public, max-age=604800" } },
+        {
+          src: "/robots.txt",
+          continue: true,
+          headers: { "cache-control": "public, max-age=3600" },
+        },
       ],
     };
-    const third = normalizeBoaConfig(withNewRule);
+    const third = normalizeBoaConfig(withNewRules);
     expect(third.changed).toBe(true);
     expect(third.injectedSecurityRule).toBe(false);
-    expect(third.normalizedHeaderRules).toBe(1);
-    expect(third.config.routes[third.config.routes.length - 1]).toMatchObject({
+    expect(third.normalizedHeaderRules).toBe(2);
+    expect(third.config.routes[third.config.routes.length - 2]).toMatchObject({
       src: "/brand/(.*)",
+      continue: true,
+    });
+    expect(third.config.routes[third.config.routes.length - 1]).toMatchObject({
+      src: "^/robots\\.txt$",
+      caseSensitive: true,
+      methods: ["GET", "HEAD"],
       continue: true,
     });
   });

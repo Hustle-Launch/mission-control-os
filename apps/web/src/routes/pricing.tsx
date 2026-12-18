@@ -262,9 +262,11 @@ function PricingPage() {
                 </Link>
                 <Link
                   to="/for-agencies"
+                  hash="stack-consolidation"
                   className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
                 >
-                  Explore For Agencies <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Stack Consolidation Builder{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               </div>
             </div>

@@ -155,8 +155,8 @@ const WORKFLOW_PROOF = [
     title: "True Multi-Tenant Separation for Agency & Clients",
     body: "Keep your agency sales pipeline separate from each client's contacts and conversations — and convert won agency deals into delivery Client workspaces without cross-client bleed.",
     meta: "Agency CRM + Client CRM",
-    to: "/use-cases/agency-client-portal" as const,
-    linkLabel: "Explore Client Portal & CRM",
+    to: "/use-cases/dual-agency-and-client-crm" as const,
+    linkLabel: "Explore Dual Agency CRM",
   },
   {
     title: "Social Approvals, Reporting & Durable Automations",

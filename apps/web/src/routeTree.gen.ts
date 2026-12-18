@@ -45,8 +45,11 @@ import { Route as CompareMissionControlOsVsScreamingFrogAndSemrushRouteImport } 
 import { Route as PortalOnboardingRouteImport } from './routes/portal_.onboarding'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
+import { Route as UseCasesAeoAndAiSearchAuditsRouteImport } from './routes/use-cases_.aeo-and-ai-search-audits'
 import { Route as UseCasesAgencyClientPortalRouteImport } from './routes/use-cases_.agency-client-portal'
+import { Route as UseCasesDualAgencyAndClientCrmRouteImport } from './routes/use-cases_.dual-agency-and-client-crm'
 import { Route as UseCasesLocalSeoAuditsRouteImport } from './routes/use-cases_.local-seo-audits'
+import { Route as UseCasesMultiSurfaceAgencyOperationsRouteImport } from './routes/use-cases_.multi-surface-agency-operations'
 import { Route as UseCasesSocialApprovalsAndReportingRouteImport } from './routes/use-cases_.social-approvals-and-reporting'
 
 const IndexRoute = IndexRouteImport.update({
@@ -232,10 +235,22 @@ const SignUpSplatRoute = SignUpSplatRouteImport.update({
   path: '/$',
   getParentRoute: () => SignUpRoute,
 } as any)
+const UseCasesAeoAndAiSearchAuditsRoute =
+  UseCasesAeoAndAiSearchAuditsRouteImport.update({
+    id: '/use-cases_/aeo-and-ai-search-audits',
+    path: '/use-cases/aeo-and-ai-search-audits',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const UseCasesAgencyClientPortalRoute =
   UseCasesAgencyClientPortalRouteImport.update({
     id: '/use-cases_/agency-client-portal',
     path: '/use-cases/agency-client-portal',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const UseCasesDualAgencyAndClientCrmRoute =
+  UseCasesDualAgencyAndClientCrmRouteImport.update({
+    id: '/use-cases_/dual-agency-and-client-crm',
+    path: '/use-cases/dual-agency-and-client-crm',
     getParentRoute: () => rootRouteImport,
   } as any)
 const UseCasesLocalSeoAuditsRoute = UseCasesLocalSeoAuditsRouteImport.update({
@@ -243,6 +258,12 @@ const UseCasesLocalSeoAuditsRoute = UseCasesLocalSeoAuditsRouteImport.update({
   path: '/use-cases/local-seo-audits',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UseCasesMultiSurfaceAgencyOperationsRoute =
+  UseCasesMultiSurfaceAgencyOperationsRouteImport.update({
+    id: '/use-cases_/multi-surface-agency-operations',
+    path: '/use-cases/multi-surface-agency-operations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const UseCasesSocialApprovalsAndReportingRoute =
   UseCasesSocialApprovalsAndReportingRouteImport.update({
     id: '/use-cases_/social-approvals-and-reporting',
@@ -286,8 +307,11 @@ export interface FileRoutesByFullPath {
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases/aeo-and-ai-search-audits': typeof UseCasesAeoAndAiSearchAuditsRoute
   '/use-cases/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases/dual-agency-and-client-crm': typeof UseCasesDualAgencyAndClientCrmRoute
   '/use-cases/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases/multi-surface-agency-operations': typeof UseCasesMultiSurfaceAgencyOperationsRoute
   '/use-cases/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app/': typeof AppIndexRoute
 }
@@ -326,8 +350,11 @@ export interface FileRoutesByTo {
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases/aeo-and-ai-search-audits': typeof UseCasesAeoAndAiSearchAuditsRoute
   '/use-cases/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases/dual-agency-and-client-crm': typeof UseCasesDualAgencyAndClientCrmRoute
   '/use-cases/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases/multi-surface-agency-operations': typeof UseCasesMultiSurfaceAgencyOperationsRoute
   '/use-cases/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app': typeof AppIndexRoute
 }
@@ -368,8 +395,11 @@ export interface FileRoutesById {
   '/portal_/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
+  '/use-cases_/aeo-and-ai-search-audits': typeof UseCasesAeoAndAiSearchAuditsRoute
   '/use-cases_/agency-client-portal': typeof UseCasesAgencyClientPortalRoute
+  '/use-cases_/dual-agency-and-client-crm': typeof UseCasesDualAgencyAndClientCrmRoute
   '/use-cases_/local-seo-audits': typeof UseCasesLocalSeoAuditsRoute
+  '/use-cases_/multi-surface-agency-operations': typeof UseCasesMultiSurfaceAgencyOperationsRoute
   '/use-cases_/social-approvals-and-reporting': typeof UseCasesSocialApprovalsAndReportingRoute
   '/app/': typeof AppIndexRoute
 }
@@ -411,8 +441,11 @@ export interface FileRouteTypes {
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases/aeo-and-ai-search-audits'
     | '/use-cases/agency-client-portal'
+    | '/use-cases/dual-agency-and-client-crm'
     | '/use-cases/local-seo-audits'
+    | '/use-cases/multi-surface-agency-operations'
     | '/use-cases/social-approvals-and-reporting'
     | '/app/'
   fileRoutesByTo: FileRoutesByTo
@@ -451,8 +484,11 @@ export interface FileRouteTypes {
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases/aeo-and-ai-search-audits'
     | '/use-cases/agency-client-portal'
+    | '/use-cases/dual-agency-and-client-crm'
     | '/use-cases/local-seo-audits'
+    | '/use-cases/multi-surface-agency-operations'
     | '/use-cases/social-approvals-and-reporting'
     | '/app'
   id:
@@ -492,8 +528,11 @@ export interface FileRouteTypes {
     | '/portal_/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
+    | '/use-cases_/aeo-and-ai-search-audits'
     | '/use-cases_/agency-client-portal'
+    | '/use-cases_/dual-agency-and-client-crm'
     | '/use-cases_/local-seo-audits'
+    | '/use-cases_/multi-surface-agency-operations'
     | '/use-cases_/social-approvals-and-reporting'
     | '/app/'
   fileRoutesById: FileRoutesById
@@ -518,8 +557,11 @@ export interface RootRouteChildren {
   CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute: typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
   CompareMissionControlOsVsScreamingFrogAndSemrushRoute: typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   PortalOnboardingRoute: typeof PortalOnboardingRoute
+  UseCasesAeoAndAiSearchAuditsRoute: typeof UseCasesAeoAndAiSearchAuditsRoute
   UseCasesAgencyClientPortalRoute: typeof UseCasesAgencyClientPortalRoute
+  UseCasesDualAgencyAndClientCrmRoute: typeof UseCasesDualAgencyAndClientCrmRoute
   UseCasesLocalSeoAuditsRoute: typeof UseCasesLocalSeoAuditsRoute
+  UseCasesMultiSurfaceAgencyOperationsRoute: typeof UseCasesMultiSurfaceAgencyOperationsRoute
   UseCasesSocialApprovalsAndReportingRoute: typeof UseCasesSocialApprovalsAndReportingRoute
 }
 
@@ -777,6 +819,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignUpSplatRouteImport
       parentRoute: typeof SignUpRoute
     }
+    '/use-cases_/aeo-and-ai-search-audits': {
+      id: '/use-cases_/aeo-and-ai-search-audits'
+      path: '/use-cases/aeo-and-ai-search-audits'
+      fullPath: '/use-cases/aeo-and-ai-search-audits'
+      preLoaderRoute: typeof UseCasesAeoAndAiSearchAuditsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/use-cases_/agency-client-portal': {
       id: '/use-cases_/agency-client-portal'
       path: '/use-cases/agency-client-portal'
@@ -784,11 +833,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UseCasesAgencyClientPortalRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/use-cases_/dual-agency-and-client-crm': {
+      id: '/use-cases_/dual-agency-and-client-crm'
+      path: '/use-cases/dual-agency-and-client-crm'
+      fullPath: '/use-cases/dual-agency-and-client-crm'
+      preLoaderRoute: typeof UseCasesDualAgencyAndClientCrmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/use-cases_/local-seo-audits': {
       id: '/use-cases_/local-seo-audits'
       path: '/use-cases/local-seo-audits'
       fullPath: '/use-cases/local-seo-audits'
       preLoaderRoute: typeof UseCasesLocalSeoAuditsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/use-cases_/multi-surface-agency-operations': {
+      id: '/use-cases_/multi-surface-agency-operations'
+      path: '/use-cases/multi-surface-agency-operations'
+      fullPath: '/use-cases/multi-surface-agency-operations'
+      preLoaderRoute: typeof UseCasesMultiSurfaceAgencyOperationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/use-cases_/social-approvals-and-reporting': {
@@ -884,8 +947,12 @@ const rootRouteChildren: RootRouteChildren = {
   CompareMissionControlOsVsScreamingFrogAndSemrushRoute:
     CompareMissionControlOsVsScreamingFrogAndSemrushRoute,
   PortalOnboardingRoute: PortalOnboardingRoute,
+  UseCasesAeoAndAiSearchAuditsRoute: UseCasesAeoAndAiSearchAuditsRoute,
   UseCasesAgencyClientPortalRoute: UseCasesAgencyClientPortalRoute,
+  UseCasesDualAgencyAndClientCrmRoute: UseCasesDualAgencyAndClientCrmRoute,
   UseCasesLocalSeoAuditsRoute: UseCasesLocalSeoAuditsRoute,
+  UseCasesMultiSurfaceAgencyOperationsRoute:
+    UseCasesMultiSurfaceAgencyOperationsRoute,
   UseCasesSocialApprovalsAndReportingRoute:
     UseCasesSocialApprovalsAndReportingRoute,
 }

@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { PLANS } from "../convex/lib/plans";
 import { escapeXml, OG_CARD_DEFINITIONS, renderCardPng } from "../scripts/generate-og-cards";
-import { COMPARE_HUB_META, COMPARE_LIST, USE_CASE_LIST } from "../src/lib/marketing-content";
+import {
+  COMPARE_HUB_META,
+  COMPARE_LIST,
+  USE_CASE_LIST,
+  USE_CASES_HUB_META,
+} from "../src/lib/marketing-content";
 import { ALL_OG_IMAGE_PATHS, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "../src/lib/seo";
 
 const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -47,9 +52,10 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
 
     expect(diskPaths).toEqual(seoPaths);
     expect(generatorPaths).toEqual(seoPaths);
-    expect(seoPaths).toHaveLength(11);
+    expect(seoPaths).toHaveLength(14);
 
     // Every use-case and compare spec points to an existing OG PNG
+    expect(seoPaths).toContain(USE_CASES_HUB_META.ogImage);
     for (const uc of USE_CASE_LIST) {
       expect(seoPaths).toContain(uc.ogImage);
     }
@@ -103,7 +109,7 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     expect(hashes.size).toBe(ALL_OG_IMAGE_PATHS.length);
   });
 
-  test("generator XML-escapes safely, enforces SVG safety & footer/badge layout bounds across all 11 cards, and stays in lockstep with plans.ts", () => {
+  test("generator XML-escapes safely, enforces SVG safety, zero fabricated prices/excluded names, & footer/badge layout bounds across all 14 cards, and stays in lockstep with plans.ts", () => {
     expect(escapeXml(`Social & <Reporting> "Test" '1'\x00\x07`)).toBe(
       "Social &amp; &lt;Reporting&gt; &quot;Test&quot; &apos;1&apos;",
     );
@@ -114,7 +120,10 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       `$${PLANS.pro.priceMonthly}`,
       `$${PLANS.enterprise.priceMonthly}`,
     ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
     const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
+    const excludedClientNamesRe = /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch)\b/i;
 
     for (const def of OG_CARD_DEFINITIONS) {
       const svg = def.renderSvg();
@@ -127,17 +136,38 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       expect(/\b(?:xlink:)?href=/i.test(svg)).toBe(false);
       expect(svg).toContain('font-family="Neue Haas Grotesk Display Pro"');
       expect(internalRevenueLeakRe.test(svg)).toBe(false);
+      expect(excludedClientNamesRe.test(svg)).toBe(false);
+      expect(proseDollarRe.test(svg)).toBe(false);
 
       // Every card carries the SSOT plan prices in its footer strip
       expect(svg).toContain(`$${PLANS.starter.priceMonthly}`);
       expect(svg).toContain(`$${PLANS.pro.priceMonthly}`);
       expect(svg).toContain(`$${PLANS.enterprise.priceMonthly}`);
 
-      // Every dollar amount on compare cards must strictly be $0 or a published MC-OS plan price
-      if (def.filename.startsWith("compare")) {
-        const dollarMatches = svg.match(/\$\d+/g) ?? [];
-        for (const amt of dollarMatches) {
-          expect(allowedDollarFigures.has(amt)).toBe(true);
+      // Every dollar amount across ALL 14 cards must strictly be $0 or a published MC-OS plan price
+      const dollarMatches = svg.match(dollarRe) ?? [];
+      for (const amt of dollarMatches) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+
+      // Guard against missing non-ASCII glyphs in bundled Neue Haas Grotesk Display Pro TTFs (loadSystemFonts: false)
+      const nonAsciiChars = new Set<string>();
+      for (const textBlock of svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)) {
+        const plain = (textBlock[1] ?? "").replace(/<[^>]+>/g, "");
+        for (const ch of plain) {
+          if (ch.codePointAt(0)! > 0x7f) {
+            nonAsciiChars.add(ch);
+          }
+        }
+      }
+      for (const ch of nonAsciiChars) {
+        for (const weight of [400, 500, 700, 900] as const) {
+          const glyphBox = measureStandaloneTextBBox(
+            `<text x="64" y="200" font-family="Neue Haas Grotesk Display Pro" font-size="32" font-weight="${weight}" fill="#ffffff">${escapeXml(ch)}</text>`,
+          );
+          expect(glyphBox).not.toBeNull();
+          expect(glyphBox!.width).toBeGreaterThan(0);
+          expect(glyphBox!.height).toBeGreaterThan(0);
         }
       }
 

@@ -16,6 +16,7 @@ import {
   USE_CASE_LIST,
   USE_CASE_SPECS,
   USE_CASES_HUB_FAQS,
+  USE_CASES_HUB_META,
   type CompareSlug,
   type FaqItem,
   type UseCaseSlug,
@@ -38,8 +39,11 @@ export const OG_IMAGES = {
   forAgencies: "/og/for-agencies.png",
   useCases: "/og/use-cases.png",
   localSeoAudits: "/og/local-seo-audits.png",
+  aeoAndAiSearchAudits: "/og/aeo-and-ai-search-audits.png",
   agencyClientPortal: "/og/agency-client-portal.png",
+  dualAgencyAndClientCrm: "/og/dual-agency-and-client-crm.png",
   socialApprovalsAndReporting: "/og/social-approvals-and-reporting.png",
+  multiSurfaceAgencyOperations: "/og/multi-surface-agency-operations.png",
   compare: "/og/compare.png",
   compareSeoCrawlers: "/og/compare-seo-crawlers.png",
   compareAgencyCrmPortals: "/og/compare-agency-crm-portals.png",
@@ -327,7 +331,7 @@ export function buildForAgenciesJsonLd(): Record<string, unknown> {
 
 /**
  * Schema.org JSON-LD graph for `/use-cases` hub.
- * Uses `CollectionPage` with an `ItemList` of the 3 agency workflow pages, plus BreadcrumbList and FAQPage.
+ * Uses `CollectionPage` with an `ItemList` of all 6 agency workflow pages, plus BreadcrumbList and FAQPage.
  */
 export function buildUseCasesIndexJsonLd(): Record<string, unknown> {
   const canonicalUrl = `${CANONICAL_ORIGIN}/use-cases`;
@@ -338,12 +342,10 @@ export function buildUseCasesIndexJsonLd(): Record<string, unknown> {
       buildWebPageNode({
         canonicalUrl,
         pageType: "CollectionPage",
-        name: "Agency Use Cases — Mission Control OS",
-        description:
-          "Explore how SEO and digital agencies run local Rust audits, isolated client portals, dual CRMs, and social approval reporting in Mission Control OS.",
+        name: USE_CASES_HUB_META.title,
+        description: USE_CASES_HUB_META.description,
         ogImage: OG_IMAGES.useCases,
-        ogImageAlt:
-          "Mission Control OS Agency Use Cases — Local SEO Audits, Isolated Client Portal & CRM, and Social Approvals & Reporting.",
+        ogImageAlt: USE_CASES_HUB_META.ogImageAlt,
         hasBreadcrumb: true,
         mainEntity: {
           "@type": "ItemList",
@@ -502,6 +504,12 @@ export function publicPageHead(opts: {
 
   const links: Array<Record<string, string>> = [
     { rel: "canonical", href: canonicalUrl },
+    {
+      rel: "alternate",
+      type: "text/plain",
+      href: `${CANONICAL_ORIGIN}/llms.txt`,
+      title: `${SITE_NAME} llms.txt`,
+    },
   ];
 
   const scripts = opts.jsonLd

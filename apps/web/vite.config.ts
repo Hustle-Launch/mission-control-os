@@ -83,6 +83,13 @@ export default defineConfig({
             "x-content-type-options": "nosniff",
           },
         },
+        "/llms.txt": {
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+            "x-content-type-options": "nosniff",
+          },
+        },
       },
     }),
     mcApiPlugin(),

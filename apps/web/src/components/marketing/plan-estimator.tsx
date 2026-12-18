@@ -25,6 +25,8 @@ import type { PlanId } from "../../../convex/lib/plans";
 export function PlanEstimator({
   auth,
   initialPlan = null,
+  staffSeats: controlledStaffSeats,
+  onStaffSeatsChange,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = null,
@@ -34,6 +36,8 @@ export function PlanEstimator({
 }: {
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
+  staffSeats?: number;
+  onStaffSeatsChange?: (seats: number) => void;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource | null;
@@ -42,12 +46,14 @@ export function PlanEstimator({
   className?: string;
 }) {
   const baseId = useId();
-  const [staffSeats, setStaffSeats] = useState<number>(() =>
+  const isControlledSeats = typeof controlledStaffSeats === "number";
+  const [uncontrolledStaffSeats, setUncontrolledStaffSeats] = useState<number>(() =>
     initialStaffSeatsForPlan(initialPlan),
   );
-  const [staffDraft, setStaffDraft] = useState<string>(() =>
-    String(initialStaffSeatsForPlan(initialPlan)),
-  );
+  const staffSeats = isControlledSeats
+    ? clampStaffSeats(controlledStaffSeats)
+    : uncontrolledStaffSeats;
+  const [staffDraft, setStaffDraft] = useState<string>(() => String(staffSeats));
   const [clientUsers, setClientUsers] = useState<number>(DEFAULT_CLIENT_PORTAL_USERS);
   const [clientDraft, setClientDraft] = useState<string>(String(DEFAULT_CLIENT_PORTAL_USERS));
   const [announcement, setAnnouncement] = useState<string>("");
@@ -55,6 +61,16 @@ export function PlanEstimator({
   const staffPointerDraggingRef = useRef(false);
   const lastAnnouncedPlanRef = useRef<PlanId | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLocalSeatsRef = useRef<number>(staffSeats);
+
+  // Sync draft when controlled seat count changes externally without tripping local aria-live announcements
+  useEffect(() => {
+    if (isControlledSeats && staffSeats !== lastLocalSeatsRef.current) {
+      interactedRef.current = false;
+      setStaffDraft(String(staffSeats));
+      lastLocalSeatsRef.current = staffSeats;
+    }
+  }, [isControlledSeats, staffSeats]);
 
   const rec = useMemo(
     () => recommendAgencyPlan(staffSeats, clientUsers),
@@ -94,8 +110,12 @@ export function PlanEstimator({
   function commitStaffSeats(nextRaw: number) {
     const next = clampStaffSeats(nextRaw);
     interactedRef.current = true;
-    setStaffSeats(next);
+    lastLocalSeatsRef.current = next;
+    if (!isControlledSeats) {
+      setUncontrolledStaffSeats(next);
+    }
     setStaffDraft(String(next));
+    onStaffSeatsChange?.(next);
     const nextRec = recommendAgencyPlan(next, clientUsers);
     onPlanChange?.(nextRec.planId);
   }
@@ -184,7 +204,11 @@ export function PlanEstimator({
                         if (Number.isFinite(parsed) && parsed >= MIN_STAFF_SEATS) {
                           const clamped = clampStaffSeats(parsed);
                           interactedRef.current = true;
-                          setStaffSeats(clamped);
+                          lastLocalSeatsRef.current = clamped;
+                          if (!isControlledSeats) {
+                            setUncontrolledStaffSeats(clamped);
+                          }
+                          onStaffSeatsChange?.(clamped);
                           onPlanChange?.(recommendAgencyPlan(clamped, clientUsers).planId);
                         }
                       }
@@ -292,8 +316,8 @@ export function PlanEstimator({
                       onClick={() => commitStaffSeats(preset)}
                       className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition sm:min-h-[36px] ${
                         isActive
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950"
-                          : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                          ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                          : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                       }`}
                     >
                       {preset === 101 ? "100+" : preset}
@@ -405,8 +429,8 @@ export function PlanEstimator({
                       onClick={() => commitClientUsers(preset)}
                       className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition sm:min-h-[36px] ${
                         isActive
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950"
-                          : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                          ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                          : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                       }`}
                     >
                       {preset === 200 ? "200+" : preset}

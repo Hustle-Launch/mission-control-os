@@ -365,29 +365,29 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
     renderSvg: () =>
       renderCardChrome({
         routeDisplay: "mc.hustlelaunch.com/use-cases",
-        badgeText: "Agency Workflows",
+        badgeText: "Six Agency Workflows",
         eyebrow: "Use Cases",
-        titleLines: ["Three agency workflows.", "One reactive workspace."],
+        titleLines: ["Six agency workflows.", "One reactive workspace."],
         subtitleLines: [
-          "See how local SEO and digital agencies ship technical audits, client portals, and reporting.",
+          "Local SEO crawls, AEO readiness, isolated /portal, Dual CRM, social reporting, and multi-surface ops.",
         ],
         bodySvg: renderFeatureGrid([
           {
-            tag: "Workflow 01",
-            title: "Local SEO & AEO Audits",
-            desc: "Rust mc-agent, Playwright CWV,\nissue clusters & run diffs",
+            tag: "Crawl & Readiness",
+            title: "SEO & AEO Audits",
+            desc: "Local Rust mc-agent CWV,\nJSON-LD & HTTP extractability",
             accent: C.sky,
           },
           {
-            tag: "Workflow 02",
-            title: "Client Portal & CRM",
-            desc: "Unlimited /portal users ($0),\ndual CRM & won-deal handoff",
+            tag: "Clients & Pipeline",
+            title: "Dual CRM & /portal",
+            desc: "Partitioned Agency + Client\nCRM & unlimited /portal ($0)",
             accent: C.green,
           },
           {
-            tag: "Workflow 03",
-            title: "Social & Reporting",
-            desc: "Look-ahead calendar, snapshots,\nCSV exports & automations",
+            tag: "Ops & Surfaces",
+            title: "Delivery & Cockpit",
+            desc: "Social approvals, CSV reports,\nCmd+K search & local companion",
             accent: C.flamingo,
           },
         ]),
@@ -399,11 +399,11 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
     renderSvg: () =>
       renderCardChrome({
         routeDisplay: "mc.hustlelaunch.com/use-cases/local-seo-audits",
-        badgeText: "Technical SEO & AEO",
+        badgeText: "Local SEO Crawler",
         eyebrow: "Use Case · Local Rust Crawler",
-        titleLines: ["Local technical SEO & AEO", "without per-page crawl bills."],
+        titleLines: ["Local technical SEO crawls", "without per-page crawl bills."],
         subtitleLines: [
-          "Run crawls on your hardware with Rust mc-agent and triage live findings in the web cockpit.",
+          "Execute site crawls on your hardware with Rust mc-agent and triage findings live in Convex.",
         ],
         bodySvg: renderFeatureGrid([
           {
@@ -413,9 +413,9 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             accent: C.sky,
           },
           {
-            tag: "Prioritized Triage",
-            title: "Clusters & Fix Next",
-            desc: "SEO, AEO schema & a11y\nissues ranked for action",
+            tag: "Zero Metering",
+            title: "CLI Page Caps",
+            desc: "--max-pages on your metal,\nlogged robots.txt override",
             accent: C.green,
           },
           {
@@ -428,35 +428,104 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
       }),
   },
   {
+    filename: "aeo-and-ai-search-audits.png",
+    routePath: "/use-cases/aeo-and-ai-search-audits",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits",
+        badgeText: "AEO & AI Search",
+        eyebrow: "Use Case · Answer Engine Readiness",
+        titleLines: ["Technical AEO & AI-search", "audits on your own hardware."],
+        subtitleLines: [
+          "Verify JSON-LD schema presence, semantic headings, thin content, and raw HTTP vs rendered crawlability.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Entity Signals",
+            title: "Schema & Metadata",
+            desc: "JSON-LD / microdata presence,\nOG tags, hreflang & html lang",
+            accent: C.sky,
+          },
+          {
+            tag: "Semantic Hygiene",
+            title: "H1, Titles & Content",
+            desc: "Empty/multi H1, duplicates,\nthin pages & canonical traps",
+            accent: C.green,
+          },
+          {
+            tag: "Bot Extractability",
+            title: "HTTP vs Playwright",
+            desc: "Test raw HTML against JS\nrendering with zero URL fees",
+            accent: C.lavender,
+          },
+        ]),
+      }),
+  },
+  {
     filename: "agency-client-portal.png",
     routePath: "/use-cases/agency-client-portal",
     renderSvg: () =>
       renderCardChrome({
         routeDisplay: "mc.hustlelaunch.com/use-cases/agency-client-portal",
-        badgeText: "Client Portal & CRM",
-        eyebrow: "Use Case · Multi-Tenant Isolation",
-        titleLines: ["Isolated Client Portal", "and partitioned dual CRM."],
+        badgeText: "Isolated Client Portal",
+        eyebrow: "Use Case · Client Portal Isolation",
+        titleLines: ["Isolated Client Portal", "outside your staff seat bill."],
         subtitleLines: [
-          "Share audit findings and health trends at /portal with unlimited external client users.",
+          "Share curated audit findings, site health trends, and CSV exports at /portal for unlimited stakeholders.",
         ],
         bodySvg: renderFeatureGrid([
           {
             tag: "Zero Extra Seats",
             title: "Unlimited /portal",
-            desc: "Convex grants outside your\nClerk agency staff org",
+            desc: "Convex email grants outside\nyour Clerk agency staff org",
             accent: C.green,
           },
           {
-            tag: "Strict Boundaries",
-            title: "Agency vs Client CRM",
-            desc: "Separate contacts, threads &\ncompanies per client space",
+            tag: "Curated Sharing",
+            title: "Approved Findings",
+            desc: "Explicit per-finding toggles\nkeep internal tasks private",
             accent: C.sky,
           },
           {
-            tag: "1-Step Onboarding",
-            title: "Won Deal -> Client",
-            desc: "Convert pipeline wins straight\ninto delivery workspaces",
+            tag: "Client Proof",
+            title: "Trends & CSV Export",
+            desc: "Broken-link & alt sparklines,\ncontacts & multi-client switch",
             accent: C.flamingo,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
+    filename: "dual-agency-and-client-crm.png",
+    routePath: "/use-cases/dual-agency-and-client-crm",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/use-cases/dual-agency-and-client-crm",
+        badgeText: "Dual Agency CRM",
+        eyebrow: "Use Case · Partitioned CRM & Pipeline",
+        titleLines: ["Dual Agency & Client CRM", "with zero cross-client bleed."],
+        subtitleLines: [
+          "Keep prospect pipelines separate from per-client workspaces and convert won deals in one step.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Strict Scope",
+            title: "Agency vs Client CRM",
+            desc: "Separate contacts, companies\n& 5-channel inbox threads",
+            accent: C.sky,
+          },
+          {
+            tag: "5-Stage Board",
+            title: "Won Deal -> Client",
+            desc: "Move agency deals to won\nto create delivery workspaces",
+            accent: C.flamingo,
+          },
+          {
+            tag: "Nurture & Ops",
+            title: "Tasks & Automations",
+            desc: "Promote nurture tasks, verify\ndomains & Trigger.dev flows",
+            accent: C.green,
           },
         ]),
         accentGlow: "green",
@@ -491,6 +560,40 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             tag: "Durable Ops",
             title: "Workflows & Hooks",
             desc: "Templates, Trigger.dev recovery\n& HTTPS-only webhooks",
+            accent: C.green,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "multi-surface-agency-operations.png",
+    routePath: "/use-cases/multi-surface-agency-operations",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/use-cases/multi-surface-agency-operations",
+        badgeText: "Multi-Surface Ops",
+        eyebrow: "Use Case · Command Cockpit",
+        titleLines: ["One keyboard-first cockpit", "paired with local execution."],
+        subtitleLines: [
+          "15 web modules, Cmd+K live search, local Rust mc-agent, Electron companion, and Clerk RBAC.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Fast Navigation",
+            title: "Cmd+K Live Search",
+            desc: "15 modules, g-chord hints &\nConvex agencySearch results",
+            accent: C.sky,
+          },
+          {
+            tag: "Local Execution",
+            title: "Agent + Electron",
+            desc: "Rust daemon user services &\nOS safeStorage pairing shell",
+            accent: C.lavender,
+          },
+          {
+            tag: "Scoped Access",
+            title: "RBAC & /portal",
+            desc: "Clerk Admin/Member roles +\nmobile-ready client portal",
             accent: C.green,
           },
         ]),

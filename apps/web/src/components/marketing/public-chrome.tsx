@@ -359,6 +359,11 @@ export function PublicFooter({ auth }: { auth?: MarketingAuthState }) {
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             </li>
+            <li>
+              <a href="/llms.txt" className={linkClass}>
+                llms.txt
+              </a>
+            </li>
           </ul>
         </div>
 

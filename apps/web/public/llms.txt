@@ -1,0 +1,57 @@
+# Mission Control OS
+
+> Mission Control OS (`https://mc.hustlelaunch.com`) is a multi-tenant operating system for local SEO and digital marketing agencies built by Hustle Launch on TanStack Start, Convex, Clerk Organizations, Stripe, and a local Rust `mc-agent` crawler. It unifies local technical SEO and AEO crawlability audits (zero per-page metering), partitioned Agency and Client CRMs, a 5-stage pipeline with won-deal client conversion, delivery tasks and projects, a 1–12 week look-ahead social approval calendar, saved audit report snapshots, durable automations, and an isolated Client Portal outside agency staff seats.
+
+## Pricing (Flat Monthly Agency Plans)
+
+Every paid plan includes all core agency modules, zero per-page crawl fees, unlimited client workspaces/locations/origins, and unlimited external Client Portal users at $0 extra. Plans scale strictly by Clerk-synced agency staff seats (active org members plus pending staff invitations):
+
+- **Starter — $99/month**: Up to 3 agency staff seats. Solo operators and boutique SEO teams.
+- **Agency Pro — $299/month** (Most Popular): Up to 15 agency staff seats. Growing multi-client delivery teams.
+- **Enterprise — $699/month**: Up to 100 agency staff seats. Multi-location agencies at scale (100+ seats via `sales@hustlelaunch.com`).
+- **Free exploration (no credit card required)**: Create an agency organization and auto-provisioned Self Client workspace to inspect every module and run the built-in browser sample audit demo before subscribing via Stripe Checkout inside Billing & Settings.
+- **Billing & cancellations**: Self-serve upgrades, downgrades, proration, invoices, and renewal cancellation via Stripe Checkout and the Stripe Customer Billing Portal. Billing questions and 14-day initial-charge refund requests: `billing@hustlelaunch.com`.
+
+## Verified Shipped Capabilities
+
+- **Local Rust `mc-agent` Technical SEO & AEO Crawler**: Executes crawls on your own hardware with CLI `--max-pages` caps and zero per-page SaaS fees; raw HTML and Core Web Vitals artifacts stay local while structured findings stream live into Convex. Supports Playwright-rendered crawling and CWV sampling (`LCP`, `CLS`, `FCP`, `TTFB` on the origin and up to 4 shallow pages) with automatic fast HTTP fallback, logged `robots.txt` override for authorized audits, configurable recurring schedules (1–720 hour intervals), automated issue clustering, Fix Next prioritization, run-to-run diffs, and internal link-graph depth (up to 200 nodes and 500 edges).
+- **Technical AEO & Crawlability Checks**: Checks JSON-LD (`application/ld+json`) or microdata (`itemtype=`) presence, broken links, off-origin canonicals, accidental `noindex`, missing/duplicate/short/long titles, missing/empty/multiple H1 headings, missing meta descriptions, thin content (<200 characters), missing image `alt`, missing `og:title`, root/locale-entry `hreflang`, `html lang`, `charset`, `viewport`, mixed HTTP/HTTPS content, unsized images, render-blocking head scripts, and missing lazy loading.
+- **Partitioned Dual CRM & 5-Stage Pipeline**: Separates your private Agency CRM (`kind: "agency"`) from isolated per-client CRM workspaces (`kind: "client"`), with contacts, companies, opportunities, and workspace-scoped 5-channel conversation threads (`email`, `sms`, `social_dm`, `web_form`, `live_chat`). Moving an agency deal to `won` on the 5-stage pipeline (`qualified`, `proposal`, `negotiation`, `won`, `lost`) automatically creates a delivery Client workspace.
+- **Isolated Client Portal (`/portal`)**: External client stakeholders authenticate via Admin-managed Convex per-client email grants and verified email claim binding outside your Clerk staff organization ($0 extra). Clients view only explicitly shared audit findings, broken-link and missing-alt trend sparklines, their workspace contacts, and CSV exports—never internal deals, internal tasks, or other clients.
+- **Delivery Tasks, Social Calendar, Reports & Automations**: Unified Tasks & Projects board/list with `All`, `CRM nurture`, and `Client PM` lenses plus 1-click audit finding-to-task and nurture-to-project promotion; 1–12 week default-approved look-ahead social calendar across Instagram, Facebook, Google Business Profile, and LinkedIn with disapprove/edit-note controls, +14-day recycling, and Connected Accounts external ID tracking; immutable saved audit report snapshots with CSV exports; Admin-only Resend sending domain DNS verification; and structured Automations (7 triggers, 7 step actions, reusable templates, inline execution with Trigger.dev recovery handoffs, and Admin-only SSRF-hardened DNS-pinned HTTPS-only outbound webhooks with no redirects).
+- **Keyboard-First Web Cockpit & Local Companion Surfaces**: 15 integrated web cockpit modules with responsive mobile navigation, Clerk `OrganizationSwitcher`, cross-module Activity log, global `⌘K` / `Ctrl+K` Command Palette with live debounced search across clients/tasks/contacts/opportunities, cross-platform `mc-agent` user-service installers (macOS launchd, Linux systemd, Windows scheduled task), and an open-source Electron desktop companion shell (`contextIsolation: true`, `nodeIntegration: false`, OS `safeStorage` credential encryption) that supervises `mc-agent` pairing without hosting the crawl process.
+
+## Honest Scope Boundaries
+
+- Mission Control OS does **not** include third-party backlink indexes, keyword volume databases, daily SERP rank tracking, or live ChatGPT/Perplexity citation share tracking.
+- Mission Control OS is **not** a white-label carrier SMS/voice telephony reseller or drag-and-drop funnel builder.
+- Mission Control OS manages an internal agency look-ahead social approval calendar and records Connected Accounts external IDs rather than native OAuth social network API auto-publishing or live social comment/DM engagement inboxes.
+- Both the Web Cockpit and Client Portal are mobile-responsive in desktop and mobile browsers today; the open-source repository also contains early SwiftUI (`apps/ios`), Jetpack Compose (`apps/android`), and Rust TUI (`apps/tui`) companion shells that are not yet packaged as App Store or Google Play releases.
+
+## Public Pages
+
+- [Home](https://mc.hustlelaunch.com/): Product overview, interactive station tour, verified agency workflows, flat pricing, and core FAQ.
+- [Pricing](https://mc.hustlelaunch.com/pricing): Flat monthly plans ($99 / $299 / $699), interactive Agency Seat & Plan Estimator, full capability matrix, and billing FAQ.
+- [For Agencies](https://mc.hustlelaunch.com/for-agencies): Six-tool stack replacement overview, interactive Stack-Consolidation Builder, local Rust crawler checks, multi-tenant Clerk + Stripe architecture, and Seat Estimator.
+- [Agency Use Cases](https://mc.hustlelaunch.com/use-cases): Hub showcasing all six agency workflows included on every plan.
+- [Local Technical SEO Crawls](https://mc.hustlelaunch.com/use-cases/local-seo-audits): Local Rust `mc-agent` execution, Playwright Core Web Vitals + HTTP fallback, zero per-page fees, link-graph depth, run diffs, and recurring schedules.
+- [AEO & AI-Search Readiness Audits](https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits): Technical AEO checks including JSON-LD/microdata presence, semantic heading and title hygiene, thin content, canonical/noindex traps, and raw HTTP vs. Playwright extractability.
+- [Isolated Agency Client Portal](https://mc.hustlelaunch.com/use-cases/agency-client-portal): Unlimited external client stakeholders at $0 extra outside Clerk staff seats, Convex email grants, shared findings, health trends, and CSV exports.
+- [Dual Agency & Client CRM](https://mc.hustlelaunch.com/use-cases/dual-agency-and-client-crm): Partitioned Agency vs. Client CRM workspaces, 5-channel inbox, 5-stage pipeline with won-deal conversion, task lenses, sending domains, and automations.
+- [Social Approvals, Reporting & Automations](https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting): 1–12 week look-ahead social calendar, delivery projects, saved audit snapshots with CSV exports, templates, Trigger.dev recovery, and HTTPS-only webhooks.
+- [Multi-Surface Agency Operations](https://mc.hustlelaunch.com/use-cases/multi-surface-agency-operations): 15-module keyboard-first web cockpit, `⌘K` live search palette, local Rust `mc-agent` service, Electron companion shell, Clerk RBAC, and mobile-responsive `/portal`.
+- [Compare Agency Stacks](https://mc.hustlelaunch.com/compare): Side-by-side comparison hub and interactive Stack-Consolidation Builder contrasting Mission Control OS against fragmented multi-tool stacks.
+- [Mission Control OS vs. Screaming Frog & Semrush](https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush): Local Rust crawler, Playwright CWV sampling, live Convex triage, and Client Portal sharing vs. desktop spiders and metered cloud crawlers.
+- [Mission Control OS vs. GoHighLevel & AgencyAnalytics](https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics): Partitioned Dual CRM, won-deal client conversion, and unlimited `/portal` users vs. sub-account and per-client reporting stacks.
+- [Mission Control OS vs. Buffer & ClickUp](https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup): Client-native delivery tasks, look-ahead social approvals, saved audit reports, and durable automations vs. generic PM and social tools.
+- [Terms of Service](https://mc.hustlelaunch.com/terms): Mission Control OS legal terms of service.
+- [Privacy Policy](https://mc.hustlelaunch.com/privacy): Mission Control OS privacy policy and data handling commitments.
+- [Refund & Cancellation Policy](https://mc.hustlelaunch.com/refunds): Subscription renewal cancellation and 14-day initial charge refund policy.
+
+## Links & Contact
+
+- Canonical site: https://mc.hustlelaunch.com/
+- XML Sitemap: https://mc.hustlelaunch.com/sitemap.xml
+- Source Repository: https://github.com/Hustle-Launch/mission-control-os
+- Sales & Enterprise (100+ seats): sales@hustlelaunch.com
+- Billing & Refunds: billing@hustlelaunch.com

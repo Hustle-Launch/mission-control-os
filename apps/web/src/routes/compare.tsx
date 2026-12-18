@@ -5,7 +5,7 @@ import {
   PublicFooter,
   PublicHeader,
 } from "@/components/marketing/public-chrome";
-import { PlanEstimator } from "@/components/marketing/plan-estimator";
+import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -227,14 +227,14 @@ function CompareHubPage() {
           </div>
         </section>
 
-        {/* Direct <main> child PlanEstimator (owns its own <section> + <h2>) */}
-        <PlanEstimator
+        {/* Direct <main> child StackConsolidationWidget (owns its own <section> + <h2>) */}
+        <StackConsolidationWidget
           auth={auth}
           initialPlan={search.plan ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
-          attributionSource="compare_estimator"
-          showPricingLink
+          attributionSource="compare_stack"
+          showPortalEstimatorLink
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
 

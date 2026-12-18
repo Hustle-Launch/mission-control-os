@@ -7,9 +7,13 @@ import {
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingAuth } from "@/lib/marketing-auth";
-import { USE_CASE_LIST, USE_CASES_HUB_FAQS } from "@/lib/marketing-content";
+import {
+  USE_CASE_LIST,
+  USE_CASES_HUB_FAQS,
+  USE_CASES_HUB_META,
+} from "@/lib/marketing-content";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
-import { buildUseCasesIndexJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
+import { buildUseCasesIndexJsonLd, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
 
 const USE_CASES_JSON_LD = buildUseCasesIndexJsonLd();
@@ -18,13 +22,11 @@ export const Route = createFileRoute("/use-cases")({
   validateSearch: validateStrictPlanSearch,
   head: () =>
     publicPageHead({
-      title: "Agency Use Cases — Mission Control OS",
-      description:
-        "Explore how SEO and digital agencies run local Rust audits, isolated client portals, dual CRMs, and social approval reporting in Mission Control OS.",
+      title: USE_CASES_HUB_META.title,
+      description: USE_CASES_HUB_META.description,
       path: "/use-cases",
-      ogImage: OG_IMAGES.useCases,
-      ogImageAlt:
-        "Mission Control OS Agency Use Cases — Local SEO Audits, Isolated Client Portal & CRM, and Social Approvals & Reporting.",
+      ogImage: USE_CASES_HUB_META.ogImage,
+      ogImageAlt: USE_CASES_HUB_META.ogImageAlt,
       jsonLd: USE_CASES_JSON_LD,
     }),
   component: UseCasesHubPage,
@@ -62,12 +64,13 @@ function UseCasesHubPage() {
                 Agency workflows
               </p>
               <h1 className="mt-2.5 text-[28px] font-bold leading-[1.06] tracking-[-0.03em] text-[#0b0b0f] sm:text-[44px] lg:text-[52px] dark:text-white">
-                Three high-leverage agency workflows, unified in one cockpit.
+                Six high-leverage agency workflows, unified in one cockpit.
               </h1>
               <p className="mx-auto mt-3.5 max-w-[650px] text-[15px] leading-6 text-zinc-600 sm:text-[17px] sm:leading-7 dark:text-zinc-300">
-                Every Mission Control OS subscription includes local Rust SEO/AEO audits, an
-                isolated Client Portal backed by partitioned CRMs, and look-ahead social approvals
-                with reporting and automations — priced flat by agency staff seats.
+                Every Mission Control OS subscription includes local Rust SEO crawls, AEO
+                readiness audits, an isolated Client Portal, Dual Agency &amp; Client CRM,
+                look-ahead social approvals with reporting, and multi-surface cockpit operations —
+                priced flat by agency staff seats.
               </p>
 
               <div className="mx-auto mt-6 flex max-w-[420px] flex-col items-stretch gap-3 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
@@ -108,7 +111,7 @@ function UseCasesHubPage() {
           </div>
         </section>
 
-        {/* 3 Workflow Cards */}
+        {/* 6 Workflow Cards */}
         <section
           id="workflows"
           aria-labelledby="use-cases-grid-heading"
@@ -127,7 +130,7 @@ function UseCasesHubPage() {
               </h2>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
+            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
               {USE_CASE_LIST.map((uc, idx) => (
                 <article
                   key={uc.slug}
@@ -189,9 +192,10 @@ function UseCasesHubPage() {
                 </Link>
                 <Link
                   to="/for-agencies"
+                  hash="stack-consolidation"
                   className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
                 >
-                  For Agencies <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Stack Builder <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/pricing"

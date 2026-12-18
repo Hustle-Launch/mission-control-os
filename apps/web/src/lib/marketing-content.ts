@@ -352,8 +352,11 @@ export const CRAWLER_CHECK_GROUPS: ReadonlyArray<CrawlerCheckGroup> = [
 
 export type UseCaseSlug =
   | "local-seo-audits"
+  | "aeo-and-ai-search-audits"
   | "agency-client-portal"
-  | "social-approvals-and-reporting";
+  | "dual-agency-and-client-crm"
+  | "social-approvals-and-reporting"
+  | "multi-surface-agency-operations";
 
 export type UseCaseHighlight = {
   readonly title: string;
@@ -390,16 +393,25 @@ export type UseCaseSpec = {
   readonly relatedCompareSlug: CompareSlug;
 };
 
+export const USE_CASES_HUB_META = {
+  title: "Agency Use Cases — Mission Control OS",
+  description:
+    "Explore six Mission Control OS workflows: local SEO crawls, AEO readiness, dual CRM, isolated /portal, social approvals, and multi-surface ops.",
+  ogImage: "/og/use-cases.png" as const,
+  ogImageAlt:
+    "Mission Control OS Agency Use Cases — Local SEO Crawls, AEO Readiness Audits, Isolated Client Portal, Dual CRM, Social Approvals, and Multi-Surface Ops.",
+} as const;
+
 export const USE_CASES_HUB_FAQS: ReadonlyArray<FaqItem> = [
   {
-    question: "Are all three agency workflows included in every Mission Control OS plan?",
+    question: "Are all six agency workflows included in every Mission Control OS plan?",
     answer:
-      `Yes. Local Rust mc-agent SEO/AEO audits, the isolated Client Portal and partitioned CRMs, and the look-ahead social calendar, reporting, and automations suite are included on Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo). Plans scale solely by agency staff seats.`,
+      `Yes. Local Rust mc-agent technical SEO crawls, AEO readiness audits, the isolated Client Portal, partitioned Agency and Client CRMs, the look-ahead social calendar and reporting suite, and multi-surface cockpit operations are included on Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo). Plans scale solely by agency staff seats.`,
   },
   {
     question: "Can an agency adopt one workflow first and expand into the rest later?",
     answer:
-      "Yes. Many teams start by running the browser sample audit demo or pairing the local Rust mc-agent for technical SEO audits on their Self Client workspace, then turn on per-client CRMs, delivery projects, Client Portal invitations, and social calendars inside the same workspace as clients onboard.",
+      "Yes. Many teams start by running the browser sample audit demo or pairing the local Rust mc-agent for technical SEO and AEO audits on their Self Client workspace, then turn on Dual CRM pipelines, delivery projects, Client Portal invitations, and social calendars inside the same workspace as clients onboard.",
   },
   {
     question: "How does Mission Control OS keep agency operations isolated across client accounts?",
@@ -409,7 +421,7 @@ export const USE_CASES_HUB_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Can we test these workflows before adding a credit card?",
     answer:
-      "Yes. Create an agency workspace free without entering payment details. Your Self Client workspace is provisioned automatically so you can inspect the Audit cockpit sample demo, dual CRM, Tasks & Projects, Social Calendar, Reports, and Automations before subscribing via Stripe Checkout.",
+      "Yes. Create an agency workspace free without entering payment details. Your Self Client workspace is provisioned automatically so you can inspect the Audit cockpit sample demo, Dual CRM, Tasks & Projects, Social Calendar, Reports, and Automations before subscribing via Stripe Checkout.",
   },
 ];
 
@@ -419,41 +431,41 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
     path: "/use-cases/local-seo-audits",
     ogImage: "/og/local-seo-audits.png",
     ogImageAlt:
-      "Mission Control OS Local Technical SEO and AEO Audits — Rust mc-agent, Playwright Core Web Vitals, issue clustering, run diffs, and zero per-page metering.",
-    metaTitle: "Local Technical SEO & AEO Audits — Mission Control OS",
+      "Mission Control OS Local Technical SEO Crawls — Rust mc-agent, Playwright Core Web Vitals, link-graph depth, run diffs, and zero per-page fees.",
+    metaTitle: "Local Technical SEO Crawls — Mission Control OS",
     metaDescription:
-      "Run local Rust mc-agent technical SEO and AEO crawls with Playwright Core Web Vitals, HTTP fallback, issue clustering, run diffs, and zero per-page fees.",
+      "Run local Rust mc-agent technical SEO crawls with zero per-page fees, Playwright Core Web Vitals, HTTP fallback, link-graph depth, and run diffs.",
     breadcrumbLabel: "Local SEO Audits",
-    eyebrow: "Technical SEO & AEO Auditing",
-    navLabel: "Local Technical SEO & AEO Audits",
+    eyebrow: "Local Rust SEO Crawler",
+    navLabel: "Local Technical SEO Crawls",
     hubSummary:
-      "Crawl client websites with the local Rust mc-agent — Playwright Core Web Vitals + HTTP fallback, zero per-page fees, issue clustering, Fix Next rankings, run diffs, and link-graph depth.",
-    headline: "Local technical SEO & AEO audits with zero per-page crawl metering.",
+      "Execute site crawls on your own hardware with the Rust mc-agent — Playwright Core Web Vitals + HTTP fallback, zero per-page fees, link-graph depth, run diffs, and recurring schedules.",
+    headline: "Local technical SEO crawls with zero per-page crawl metering.",
     subheadline:
-      "Queue recurring or on-demand crawls from your web cockpit and execute them on your own machine with the Rust mc-agent companion. Stream prioritized findings live into Convex while keeping raw crawl artifacts local.",
+      "Queue on-demand or recurring crawls from your web cockpit and execute them on your own machine with the Rust mc-agent companion. Stream prioritized findings live into Convex while keeping raw crawl artifacts local.",
     problemHeading: "Stop paying cloud crawl credit taxes on multi-location client sites",
     problemBody:
-      "Traditional SaaS crawlers charge per URL crawled or lock Core Web Vitals checks behind top-tier add-ons. Mission Control OS moves execution to your own hardware via the local Rust mc-agent with configurable per-run page caps, then gives your agency a real-time triage cockpit in the browser.",
+      "Traditional SaaS crawlers charge per URL crawled or lock Core Web Vitals checks behind top-tier add-ons. Mission Control OS moves execution to your own hardware via the local Rust mc-agent with CLI --max-pages caps, then gives your agency a real-time triage cockpit in the browser.",
     highlights: [
       {
         badge: "Rust mc-agent",
         title: "Playwright CWV + automatic HTTP fallback",
-        body: "Run rendered crawls with Core Web Vitals checks (LCP, CLS, FCP, TTFB) whenever local Playwright is available, automatically falling back to fast HTTP crawling when running headless without a browser.",
+        body: "Run rendered crawls with Core Web Vitals sampling (LCP, CLS, FCP, TTFB on the origin and up to 4 shallow pages) whenever local Playwright is available, automatically falling back to fast HTTP crawling without a browser.",
       },
       {
         badge: "Zero metering",
-        title: "Configurable per-run page caps, no URL credits",
-        body: "Control crawl depth and max_pages per run on your own hardware without per-page SaaS fees, plus opt-in logged robots.txt override controls when auditing staging sites with authorization.",
+        title: "CLI --max-pages caps & logged robots override",
+        body: "Run local crawls with CLI-configurable --max-pages caps and zero per-page SaaS fees, plus an explicit, logged robots.txt override toggle in /app/audit when auditing authorized staging sites.",
       },
       {
         badge: "Triage engine",
         title: "Issue clustering & Fix Next prioritization",
-        body: "Group findings across technical SEO, AEO structured data, metadata, mixed content, and accessibility defects, then work straight down the Fix Next priority queue.",
+        body: "Cluster broken links, canonical, noindex, title, mixed content, and Core Web Vitals findings by type and severity, then work straight down the Fix Next priority queue.",
       },
       {
         badge: "Verification",
-        title: "Run-to-run diffs & site link-graph depth",
-        body: "Compare consecutive crawl snapshots side by side, inspect internal link-graph depth structure across pages, schedule recurring crawls, and promote open findings straight into client tasks.",
+        title: "Run-to-run diffs, link graph & recurring schedules",
+        body: "Compare consecutive crawl snapshots side by side, inspect internal link-graph depth (up to 200 nodes and 500 edges), set recurring crawl schedules (1–720 hour intervals), and promote findings into client tasks.",
       },
     ],
     workflowSteps: [
@@ -467,17 +479,17 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
         step: "02",
         title: "Queue on-demand, scheduled, or sample audits",
         detail:
-          "Preview the Audit workspace right away with the built-in browser sample audit demo, or pair the local Rust mc-agent with a per-agency token to execute rendered CWV and HTTP crawls on schedule.",
+          "Preview the Audit workspace right away with the built-in browser sample audit demo, or pair the local Rust mc-agent with a per-agency token to execute rendered CWV and HTTP crawls on 1–720 hour schedules.",
       },
       {
         step: "03",
         title: "Cluster issues, compare runs & ship fixes",
         detail:
-          "Filter findings by severity, inspect Fix Next and link-graph depth, promote defects into client tasks with one click, save agency report snapshots, and selectively share approved findings to /portal.",
+          "Filter findings by severity, inspect Fix Next and site link-graph depth, promote defects into client tasks with one click, save agency report snapshots, and selectively share approved findings to /portal.",
       },
     ],
     proofPoints: [
-      "Detects broken links, off-origin canonicals, accidental noindex, duplicate/missing titles, H1/meta/thin content, missing JSON-LD structured data, OpenGraph, hreflang, missing alt/lang, mixed content, and Core Web Vitals.",
+      "Detects broken links, off-origin canonicals, accidental noindex, duplicate/missing titles, mixed HTTP/HTTPS content, unsized images, render-blocking head scripts, and Playwright Core Web Vitals (LCP, CLS, FCP, TTFB).",
       "Raw HTML and CWV measurement artifacts remain local on the machine running mc-agent while structured findings and health metrics stream into Convex.",
       "Bulk triage actions let teams update finding status or toggle Client Portal visibility across multiple issues at once.",
     ],
@@ -485,7 +497,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
       {
         question: "How does mc-agent handle JavaScript-rendered pages and Core Web Vitals?",
         answer:
-          "When local Playwright is available on the machine running mc-agent, crawl runs in CWV or rendered mode render pages with Chromium and capture LCP, CLS, FCP, and TTFB metrics. When Playwright is not installed, mc-agent automatically falls back to fast HTTP crawling without aborting the audit.",
+          "When local Playwright is available on the machine running mc-agent, crawl runs in CWV or rendered mode render pages with Chromium and sample LCP, CLS, FCP, and TTFB metrics across the origin and up to 4 shallow pages. When Playwright is not installed, mc-agent automatically falls back to fast HTTP crawling without aborting the audit.",
       },
       {
         question: "Can we audit staging or restricted client sites with robots.txt rules?",
@@ -506,72 +518,164 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
     attributionSource: "use_case_seo_audits",
     relatedCompareSlug: "mission-control-os-vs-screaming-frog-and-semrush",
   },
-  "agency-client-portal": {
-    slug: "agency-client-portal",
-    path: "/use-cases/agency-client-portal",
-    ogImage: "/og/agency-client-portal.png",
+  "aeo-and-ai-search-audits": {
+    slug: "aeo-and-ai-search-audits",
+    path: "/use-cases/aeo-and-ai-search-audits",
+    ogImage: "/og/aeo-and-ai-search-audits.png",
     ogImageAlt:
-      "Mission Control OS Isolated Agency Client Portal and Dual CRM — unlimited external client users outside staff seats, partitioned Agency and Client CRMs, and won-deal conversion.",
-    metaTitle: "Isolated Agency Client Portal & CRM — Mission Control OS",
+      "Mission Control OS AEO and AI-Search Readiness Audits — JSON-LD structured data detection, semantic headings, rendered vs HTTP crawlability, and zero per-page fees.",
+    metaTitle: "AEO & AI-Search Readiness Audits — Mission Control OS",
     metaDescription:
-      "Share audit findings, site health trends, and contacts in an isolated Client Portal outside staff seats, backed by partitioned Agency and Client CRMs.",
-    breadcrumbLabel: "Client Portal & CRM",
-    eyebrow: "Client Portal & Multi-Tenant CRM",
-    navLabel: "Isolated Client Portal & Dual CRM",
+      "Audit JSON-LD structured data, semantic headings, canonicals, thin content, and rendered vs HTTP extractability locally with zero per-page fees.",
+    breadcrumbLabel: "AEO & AI Search",
+    eyebrow: "Answer Engine & AI-Search Readiness",
+    navLabel: "AEO & AI-Search Readiness Audits",
     hubSummary:
-      "Invite unlimited external client stakeholders to a permission-scoped /portal outside your staff seats, backed by partitioned Agency CRM, per-client CRMs, and won-deal client conversion.",
-    headline: "An isolated Client Portal and partitioned CRM built for real agency boundaries.",
+      "Verify technical AEO crawlability on your own hardware: detect missing JSON-LD structured data, thin content, broken heading hierarchy, canonical/noindex traps, and raw HTTP vs Playwright extractability.",
+    headline: "Technical AEO & AI-search crawlability audits run on your own hardware.",
     subheadline:
-      "Give every client stakeholder visibility into shared audit findings, site health trends, contacts, and CSV exports at /portal without adding them to your staff seat bill or risking cross-client CRM leaks.",
-    problemHeading: "End cross-client CRM bleed and per-client seat penalties",
+      "Catch the structural defects that prevent search engines and AI answer crawlers from parsing client pages — missing JSON-LD structured data, empty or duplicate headings, thin content, and JS-only markup — with zero per-page crawl fees.",
+    problemHeading: "Fix the crawlability gaps that keep client pages out of AI answers",
     problemBody:
-      "Single-tenant CRMs force agencies to cram prospective agency deals and active client contacts into one noisy database, while per-user SaaS pricing punishes agencies for inviting client stakeholders. Mission Control OS isolates Agency CRM, per-client CRM workspaces, and external Client Portal access by design.",
+      "Many AI retrieval bots fetch raw HTML without executing heavy client-side JavaScript, and answer engines lean heavily on clear semantic structure, canonical signals, and structured data. Mission Control OS inspects every crawled page locally with Rust mc-agent so your agency can verify technical AEO readiness across every client domain.",
     highlights: [
       {
-        badge: "Unlimited portal users",
-        title: "Permission-scoped /portal outside staff seats",
-        body: "Admins invite external client stakeholders by email via Convex portal grants and allowlists. Clients authenticate into /portal outside your Clerk staff organization, so they never consume agency staff seats.",
+        badge: "Entity signals",
+        title: "Structured data & social/locale metadata checks",
+        body: "Flags pages missing JSON-LD (application/ld+json) or microdata (itemtype=), missing og:title preview tags, missing hreflang/alternate links on root and locale-entry pages, missing html lang, charset, viewport, and favicon declarations.",
       },
       {
-        badge: "Curated client view",
-        title: "Shared findings, health trends & CSV exports",
-        body: "Inside /portal, stakeholders switch between granted client workspaces and websites to inspect explicitly shared audit findings, broken-link and missing-alt trend sparklines, client contacts, and CSV exports.",
+        badge: "Semantic clarity",
+        title: "Heading hierarchy, titles, meta & thin content",
+        body: "Surfaces missing, empty, or multiple H1 tags, missing or duplicate titles (plus titles shorter than 10 or longer than 60 characters), missing meta descriptions, thin content under 200 text characters, and images missing alt attributes.",
       },
       {
-        badge: "Dual CRM partition",
-        title: "Separate Agency CRM & per-client CRM workspaces",
-        body: "Keep your agency's own sales contacts, companies, deals, and multi-channel threads (email, SMS, social DM, web forms, live chat) completely separate from every client's CRM workspace.",
+        badge: "Raw vs rendered",
+        title: "HTTP-only vs Playwright-rendered crawl modes",
+        body: "Compare raw HTTP crawl output (matching non-JS retrieval bots) against Playwright-rendered Chromium crawls on your own machine, while also flagging off-origin canonicals, accidental noindex directives, and mixed HTTP/HTTPS assets.",
       },
       {
-        badge: "Deal-to-delivery",
-        title: "Convert won agency deals into delivery Clients",
-        body: "Track opportunities across your Agency Pipeline board and mark a deal won to create a delivery Client workspace ready for locations, sites, audits, tasks, and portal grants.",
+        badge: "Speed & delivery",
+        title: "CWV heuristics, Fix Next & Client Portal proof",
+        body: "Detects unsized images (CLS risk), render-blocking head scripts, and missing lazy loading on image-heavy pages, then clusters findings into Fix Next priorities, client delivery tasks, saved /app/reports snapshots, and shared /portal trends.",
       },
     ],
     workflowSteps: [
       {
         step: "01",
-        title: "Work agency prospects in your private Agency CRM",
+        title: "Run local AEO crawlability checks without URL credits",
         detail:
-          "Manage agency contacts, companies, conversations, and deal stages inside the Agency CRM and Pipeline board without exposing prospect records to any client account.",
+          "Queue rendered CWV or raw HTTP crawls from /app/audit and execute them locally via Rust mc-agent with CLI --max-pages caps, keeping raw HTML artifacts on your own machine.",
       },
       {
         step: "02",
-        title: "Convert won deals into scoped Client workspaces",
+        title: "Prioritize missing schema, heading & thin-content clusters",
         detail:
-          "Moving an agency opportunity to won provisions a dedicated delivery Client workspace where your team manages client-specific CRM records, locations, sites, audits, and projects.",
+          "Review automated issue clusters and Fix Next rankings to spot sitewide JSON-LD gaps, duplicate titles, thin service pages, off-origin canonicals, and accidental noindex tags first.",
       },
       {
         step: "03",
-        title: "Invite client stakeholders to /portal with Admin RBAC",
+        title: "Verify remediation across recurring runs & share proof",
         detail:
-          "Agency Admins create or revoke per-client portal grants by email. Invited clients verify their email, claim their grant at /portal, and view only the findings and metrics explicitly shared for their workspace.",
+          "Promote critical AEO findings into client tasks in /app/tasks, compare consecutive crawl runs after deploying fixes on 1–720 hour schedules, archive CSV snapshots in /app/reports, and share verified progress in /portal.",
+      },
+    ],
+    proofPoints: [
+      "Audits verified crawl.rs signals: missing_structured_data (JSON-LD or microdata presence), missing_og_title, missing_hreflang (root/locale-entry pages), missing_html_lang, missing_charset, missing_viewport, missing_h1/empty_h1/multiple_h1, missing/duplicate/short/long titles, missing_meta_description, thin_content, missing_alt, canonical_off_origin, noindex, mixed_content, and CWV checks.",
+      "Supports http_only, rendered, and cwv execution modes locally so agencies can test both non-JS bot HTML extractability and rendered DOM health.",
+      "Honest scope boundary: Mission Control OS audits technical crawlability and structured-data readiness on client sites; it does not track live ChatGPT/Perplexity citation share or external keyword rankings.",
+    ],
+    faqs: [
+      {
+        question: "What AEO and AI-search readiness checks are built into mc-agent today?",
+        answer:
+          "Rust mc-agent checks every crawled page for JSON-LD (application/ld+json) or microdata (itemtype=) presence, missing/empty/multiple H1 headings, missing/duplicate/short/long titles, missing meta descriptions, thin content (<200 text characters), missing alt text, off-origin canonicals, accidental noindex tags, missing og:title, missing html lang/charset/viewport, root/locale-entry hreflang, mixed content, and Core Web Vitals heuristics.",
+      },
+      {
+        question: "Why does running both HTTP-only and Playwright-rendered crawls matter for AEO?",
+        answer:
+          "Many AI retrieval crawlers fetch raw HTML without executing JavaScript bundles. Because mc-agent supports both http_only mode and local Playwright rendered/cwv modes on your own hardware, agencies can quickly see when critical headings, text, or JSON-LD scripts are missing from initial HTML.",
+      },
+      {
+        question: "Does Mission Control OS track live ChatGPT or Perplexity brand citations?",
+        answer:
+          "No. Mission Control OS focuses on technical site crawlability, structured-data presence, semantic hygiene, issue triage, delivery tasks, and client reporting. Agencies that want third-party AI prompt-share tracking or keyword rank databases can pair a specialized monitoring tool alongside Mission Control OS.",
+      },
+      {
+        question: "Can we automate recurring AEO readiness checks after launching site updates?",
+        answer:
+          "Yes. Inside /app/audit you can configure recurring crawl schedules (1–720 hour intervals) per client website origin, compare consecutive run snapshots to confirm defects dropped, save immutable snapshots in /app/reports, and selectively share resolved findings to /portal.",
+      },
+    ],
+    attributionSource: "use_case_aeo_audits",
+    relatedCompareSlug: "mission-control-os-vs-screaming-frog-and-semrush",
+  },
+  "agency-client-portal": {
+    slug: "agency-client-portal",
+    path: "/use-cases/agency-client-portal",
+    ogImage: "/og/agency-client-portal.png",
+    ogImageAlt:
+      "Mission Control OS Isolated Agency Client Portal — unlimited external client stakeholders outside Clerk staff seats, shared findings, health trends, and CSV exports.",
+    metaTitle: "Isolated Agency Client Portal — Mission Control OS",
+    metaDescription:
+      "Give unlimited external client stakeholders isolated /portal access outside agency staff seats for shared audit findings, trends, and CSV exports.",
+    breadcrumbLabel: "Client Portal",
+    eyebrow: "Isolated Client Portal",
+    navLabel: "Isolated Agency Client Portal",
+    hubSummary:
+      "Invite unlimited external client stakeholders to a permission-scoped /portal outside your Clerk staff seats ($0 extra) to inspect shared audit findings, health trends, contacts, and CSV exports.",
+    headline: "An isolated Client Portal outside your agency staff seat bill.",
+    subheadline:
+      "Give every client stakeholder live visibility into explicitly shared audit findings, site health trend sparklines, workspace contacts, and CSV exports at /portal without adding them to your Clerk staff organization.",
+    problemHeading: "End per-client seat penalties and static emailed PDF decks",
+    problemBody:
+      "Per-user SaaS pricing punishes agencies for inviting client executives, developers, and location managers—forcing teams back to static slide decks and stale spreadsheets. Mission Control OS isolates external stakeholders at /portal with server-side Convex grants at $0 extra on every tier.",
+    highlights: [
+      {
+        badge: "Unlimited portal users",
+        title: "Permission-scoped /portal outside staff seats",
+        body: "Agency Admins invite or revoke external stakeholders by email from /app/portal. Stakeholders authenticate into /portal via Convex portal grants outside your Clerk staff organization, so they never consume agency staff seats.",
+      },
+      {
+        badge: "Curated visibility",
+        title: "Explicit per-finding sharing & bulk controls",
+        body: "Nothing leaks to clients automatically. Agency staff explicitly toggle which technical audit findings are shared to /portal (individually or in bulk from /app/audit), keeping raw triage notes and internal tasks private.",
+      },
+      {
+        badge: "Live trends & CSV",
+        title: "Site health sparklines, contacts & CSV downloads",
+        body: "Inside /portal, stakeholders filter shared findings by type, monitor broken-link and missing-alt trend sparklines across completed runs, view their workspace contacts, and export shared findings as CSV on demand.",
+      },
+      {
+        badge: "Multi-workspace",
+        title: "Verified email claim binding & workspace switching",
+        body: "Invited stakeholders verify their email to claim access strictly to their granted client workspaces. Multi-brand owners granted multiple clients switch smoothly between granted workspaces and website origins inside /portal.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Curate approved findings inside /app/audit",
+        detail:
+          "Run technical SEO or AEO audits on a client origin, triage open defects internally, and toggle Client Portal visibility on the specific findings you want stakeholders to review.",
+      },
+      {
+        step: "02",
+        title: "Grant per-client email access from /app/portal",
+        detail:
+          "Agency Admins add stakeholder emails to a specific client workspace grant list—and can revoke access at any time—without creating Clerk staff seats or exposing other clients.",
+      },
+      {
+        step: "03",
+        title: "Stakeholders review trends & export CSVs at /portal",
+        detail:
+          "Clients sign in at /portal with verified email binding, switch across their granted workspaces and sites, inspect health trend sparklines, review client contacts, and export CSV reports.",
       },
     ],
     proofPoints: [
       "Client Portal users authenticate with verified email claim binding in Convex and never join your agency's Clerk Organization.",
-      "Agency Admins control portal grants (invite and revoke per client workspace) and explicitly choose which audit findings are shared to /portal.",
-      "Internal agency pipeline deals, agency CRM contacts, internal tasks, and other client accounts remain strictly inaccessible from /portal.",
+      "External stakeholders add $0/mo on Starter ($99), Agency Pro ($299), and Enterprise ($699)—only internal agency staff members and pending staff invites count toward seat caps.",
+      "Internal agency pipeline deals, Agency CRM contacts, internal tasks, and ungranted client accounts remain strictly inaccessible from /portal.",
     ],
     faqs: [
       {
@@ -590,12 +694,104 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
           "External stakeholders see only explicitly shared audit findings (with type filtering and CSV export), site health trend sparklines for broken links and missing alt text across completed runs, and contacts associated with their granted client workspace.",
       },
       {
-        question: "How does converting a won agency deal into a Client workspace work?",
+        question: "How does /portal stay separate from our internal Agency CRM and client delivery boards?",
         answer:
-          "When your team moves an opportunity in the Agency Pipeline or Agency CRM to the won stage, Mission Control OS automatically converts that opportunity into a delivery Client workspace so onboarding moves directly into site setup, audits, projects, and Client Portal setup.",
+          "Every /portal query is scoped strictly to the stakeholder's claimed client grants in Convex and never reads Agency CRM deals, internal delivery tasks, or other clients' records. For full internal CRM separation and won-deal onboarding, see our Dual Agency & Client CRM workflow.",
       },
     ],
     attributionSource: "use_case_client_portal",
+    relatedCompareSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
+  },
+  "dual-agency-and-client-crm": {
+    slug: "dual-agency-and-client-crm",
+    path: "/use-cases/dual-agency-and-client-crm",
+    ogImage: "/og/dual-agency-and-client-crm.png",
+    ogImageAlt:
+      "Mission Control OS Dual Agency and Client CRM — partitioned sales pipeline and per-client CRM workspaces, 5-channel inbox, won-deal conversion, and automations.",
+    metaTitle: "Dual Agency & Client CRM — Mission Control OS",
+    metaDescription:
+      "Keep your agency sales CRM and pipeline separate from isolated client CRM workspaces, with 5-channel threads, won-deal conversion, and automations.",
+    breadcrumbLabel: "Dual Agency CRM",
+    eyebrow: "Partitioned Dual CRM & Pipeline",
+    navLabel: "Dual Agency & Client CRM",
+    hubSummary:
+      "Separate your agency's prospect sales CRM and 5-stage pipeline from isolated per-client CRM workspaces, convert won deals into delivery clients in one step, and automate follow-ups.",
+    headline: "Dual Agency CRM and per-client CRM with zero cross-client bleed.",
+    subheadline:
+      "Run your agency's own business development pipeline beside dedicated client CRM workspaces in one multi-tenant cockpit—so prospective agency deals never mix with active client contacts, threads, or delivery projects.",
+    problemHeading: "Stop cramming agency prospects and client contacts into one noisy CRM",
+    problemBody:
+      "Single-tenant CRMs force agencies to tag prospects alongside client records or maintain costly separate sub-accounts that drift out of sync with delivery work. Mission Control OS builds the Agency vs. Client CRM boundary directly into Convex from day one.",
+    highlights: [
+      {
+        badge: "Strict partition",
+        title: "Agency CRM & per-client CRM scopes in /app/crm",
+        body: "Switch cleanly between Agency scope and any specific Client workspace inside /app/crm and /app/pipeline. Contacts, companies, conversations, and opportunities stay partitioned per workspace.",
+      },
+      {
+        badge: "5-channel threads",
+        title: "Workspace-scoped multi-channel conversation inbox",
+        body: "Organize inbound and outbound CRM threads by last activity across five channels—email, SMS, social DM, web forms, and live chat—without letting prospect replies bleed into client accounts.",
+      },
+      {
+        badge: "Deal-to-delivery",
+        title: "5-stage Pipeline with 1-step won-deal conversion",
+        body: "Track opportunities across qualified, proposal, negotiation, won, and lost stages in /app/pipeline. Marking an agency deal won automatically creates a delivery Client workspace ready for locations, sites, audits, and tasks.",
+      },
+      {
+        badge: "Ops & domains",
+        title: "Nurture promotion, sending domains & automations",
+        body: "Promote CRM nurture tasks into Client PM projects inside /app/tasks, verify Agency and Client Resend sending domains (SPF/DKIM/MX) in /app/email, and trigger multi-step automations with Trigger.dev recovery and Admin HTTPS webhooks.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Work agency prospects in your private Agency CRM",
+        detail:
+          "Add prospective contacts, companies, multi-channel conversation threads, and deals inside Agency scope without exposing any sales pipeline record to client workspaces.",
+      },
+      {
+        step: "02",
+        title: "Move won deals straight into scoped Client delivery",
+        detail:
+          "Advancing an agency opportunity to won in /app/pipeline automatically creates its delivery Client workspace, where your team attaches locations, websites, client CRM records, and projects.",
+      },
+      {
+        step: "03",
+        title: "Automate follow-ups & verify sending domains",
+        detail:
+          "Pair /app/tasks CRM nurture and Client PM lenses with /app/automations (7 triggers, 7 step actions, reusable templates, Trigger.dev recovery) and Admin-verified sending domains in /app/email.",
+      },
+    ],
+    proofPoints: [
+      "Explicit Convex workspace scoping separates Agency CRM records ({ kind: 'agency' }) from every delivery client ({ kind: 'client', clientId }).",
+      "5-stage pipeline board (qualified, proposal, negotiation, won, lost) converts won agency deals into delivery Client workspaces automatically.",
+      "Honest scope boundary: /app/crm tracks workspace-scoped multi-channel threads and /app/email verifies Resend sending domain DNS records; Mission Control OS is not a carrier SMS/voice telephony reseller.",
+    ],
+    faqs: [
+      {
+        question: "How does converting a won agency deal into a Client workspace work?",
+        answer:
+          "When your team moves an opportunity in the Agency Pipeline (/app/pipeline) or Agency CRM to the won stage, Mission Control OS automatically provisions a delivery Client workspace so onboarding moves straight into locations, websites, audits, delivery projects, and Client Portal grants.",
+      },
+      {
+        question: "Which conversation channels are supported inside the Dual CRM inbox?",
+        answer:
+          "Both Agency CRM and per-client CRM workspaces support workspace-scoped conversation threads across five channels: email, SMS, social DM, web forms, and live chat, sorted by latest activity. Mission Control OS tracks these workspace threads cleanly without acting as a carrier SMS or voice telephony provider.",
+      },
+      {
+        question: "How do CRM nurture follow-ups connect to Client delivery projects?",
+        answer:
+          "Inside /app/tasks, your team can switch between All, CRM nurture, and Client PM lenses across board and list views and promote nurture follow-ups directly into client delivery projects once a prospect converts.",
+      },
+      {
+        question: "Can Agency Admins manage separate sending domains for the agency and clients?",
+        answer:
+          "Yes. Inside /app/email, Agency Admins can provision agency-scoped or client-scoped sending domains via Resend and inspect DNS verification records (SPF, DKIM, MX) while blocking root platform domains.",
+      },
+    ],
+    attributionSource: "use_case_dual_crm",
     relatedCompareSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
   },
   "social-approvals-and-reporting": {
@@ -690,12 +886,107 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
     attributionSource: "use_case_social_reporting",
     relatedCompareSlug: "mission-control-os-vs-buffer-and-clickup",
   },
+  "multi-surface-agency-operations": {
+    slug: "multi-surface-agency-operations",
+    path: "/use-cases/multi-surface-agency-operations",
+    ogImage: "/og/multi-surface-agency-operations.png",
+    ogImageAlt:
+      "Mission Control OS Multi-Surface Agency Operations — keyboard-first web cockpit, ⌘K command palette, local Rust mc-agent, Electron companion, Clerk RBAC, and mobile-ready /portal.",
+    metaTitle: "Multi-Surface Agency Operations — Mission Control OS",
+    metaDescription:
+      "Run your agency from one keyboard-first web cockpit with ⌘K search, local Rust mc-agent, Electron companion, Clerk RBAC, and mobile-ready /portal.",
+    breadcrumbLabel: "Multi-Surface Ops",
+    eyebrow: "Command Cockpit & Companion Surfaces",
+    navLabel: "Multi-Surface Agency Operations",
+    hubSummary:
+      "Operate across a 15-module keyboard-first web cockpit with ⌘K live search, local Rust mc-agent background daemon, open-source Electron companion, Clerk Org RBAC, and mobile-responsive /portal.",
+    headline: "One keyboard-first agency cockpit connected to local agent execution.",
+    subheadline:
+      "Jump between clients, audits, CRM deals, and tasks via ⌘K search, run crawls locally with the Rust mc-agent daemon and Electron companion, and keep Admins, Members, and external clients cleanly scoped.",
+    problemHeading: "Replace tab sprawl and brittle local scripts with one coherent command surface",
+    problemBody:
+      "Agency operators waste hours switching logins, digging through nested menus, and manually moving files between local crawler scripts and cloud dashboards. Mission Control OS pairs a reactive web cockpit with local agent execution and strict role boundaries.",
+    highlights: [
+      {
+        badge: "Web Cockpit",
+        title: "15 integrated modules + responsive mobile drawer",
+        body: "Navigate Clients, CRM, Pipeline, Tasks, Audit, Jobs, Reports, Social, Email, Connect, Automations, Activity, Portal setup, and Billing & Settings from one shell with Clerk OrganizationSwitcher, queued-job badge, and cross-module /app/activity.",
+      },
+      {
+        badge: "⌘K Palette",
+        title: "Keyboard-first command palette & live Convex search",
+        body: "Press ⌘K (or Ctrl+K) anywhere in the cockpit to jump between modules with j/k/arrow keys and palette g-chord filter hints, or run debounced live agencySearch across clients, tasks, CRM contacts, and pipeline deals.",
+      },
+      {
+        badge: "Local Companion",
+        title: "Rust mc-agent service + Electron desktop shell",
+        body: "Install the Rust mc-agent daemon via included macOS launchd, Linux systemd, or Windows scheduled-task scripts and monitor queued runs in /app/jobs—or supervise agent pairing via the open-source Electron companion using OS safeStorage encryption.",
+      },
+      {
+        badge: "Role Surfaces",
+        title: "Clerk Org RBAC & mobile-responsive /portal",
+        body: "Enforce Admin vs. Member permissions inside Clerk Organizations (Admin-gated billing, webhooks, email domains, and portal grants) while external clients use the mobile-responsive /portal surface outside your staff org.",
+      },
+    ],
+    workflowSteps: [
+      {
+        step: "01",
+        title: "Launch in the browser & navigate with ⌘K",
+        detail:
+          "Sign in to your Clerk Organization on desktop or mobile web, switch between 15 modules via the top nav, mobile drawer, or ⌘K Command Palette, and monitor cross-module changes in /app/activity.",
+      },
+      {
+        step: "02",
+        title: "Pair local Rust mc-agent or Electron companion",
+        detail:
+          "Issue a per-agency refresh token, run mc-agent as a local background service (macOS/Linux/Windows) or pair via the open-source Electron desktop shell (safeStorage + 0o600 config.json), and watch live heartbeat status in /app/audit and queued jobs in /app/jobs.",
+      },
+      {
+        step: "03",
+        title: "Scope Admin, Member & Client Portal surfaces cleanly",
+        detail:
+          "Assign Clerk Admin and Member roles for staff inside /app, manage Billing & Settings and Admin webhook testing from /app/settings, and invite external clients exclusively into /portal.",
+      },
+    ],
+    proofPoints: [
+      "Command Palette mounts zero Convex queries until opened (zero overhead on public pages) and runs 250ms-debounced live search across clients, tasks, contacts, and opportunities when authenticated.",
+      "Electron desktop companion (apps/desktop) runs with contextIsolation: true and nodeIntegration: false, storing agent pairing credentials in OS safeStorage while keeping crawl execution decoupled in the Rust mc-agent process.",
+      "Honest scope boundary: the responsive Web Cockpit (/app) and Client Portal (/portal) run in any desktop or mobile browser today; the open-source monorepo also contains early SwiftUI (apps/ios), Jetpack Compose (apps/android), and Rust TUI (apps/tui) companion shells not yet packaged as App Store or Play Store releases.",
+    ],
+    faqs: [
+      {
+        question: "What can I search and run from the ⌘K Command Palette?",
+        answer:
+          "Pressing ⌘K (or Ctrl+K) opens the keyboard-first Command Palette with arrow and j/k navigation, route jump commands with g-chord filter hints (such as Cockpit, Clients, CRM, Pipeline, Tasks, Audit, Jobs, Reports, Social, and Settings), and live debounced Convex search across your agency's clients, tasks, CRM contacts, and pipeline opportunities.",
+      },
+      {
+        question: "How does the Electron desktop companion work with the local Rust mc-agent?",
+        answer:
+          "The open-source Electron desktop shell (apps/desktop) loads the web cockpit with contextIsolation enabled and supervises local mc-agent installation and pairing—storing refresh credentials with OS safeStorage encryption and writing a 0o600 config.json for mc-agent—without running the crawler inside Electron itself.",
+      },
+      {
+        question: "Are there standalone iOS App Store or Android Play Store apps today?",
+        answer:
+          "Not yet. Today, both the agency Web Cockpit (/app) and isolated Client Portal (/portal) are mobile-responsive in any phone browser with a collapsible navigation drawer and 44px touch targets. The open-source GitHub repository also includes early SwiftUI (apps/ios), Jetpack Compose (apps/android), and Rust TUI (apps/tui) companion shells under active development.",
+      },
+      {
+        question: "How do Admin and Member roles differ across agency surfaces?",
+        answer:
+          "Mission Control OS reads Clerk Organization roles server-side in Convex. Agency Admins control Stripe Checkout and Billing Portal upgrades, sending domain setup in /app/email, Automation and HTTPS webhook management, and Client Portal invitations/revocations, while Members collaborate across clients, CRM, tasks, audits, social calendars, and reports.",
+      },
+    ],
+    attributionSource: "use_case_multi_surface",
+    relatedCompareSlug: "mission-control-os-vs-buffer-and-clickup",
+  },
 };
 
 export const USE_CASE_LIST: ReadonlyArray<UseCaseSpec> = [
   USE_CASE_SPECS["local-seo-audits"],
+  USE_CASE_SPECS["aeo-and-ai-search-audits"],
   USE_CASE_SPECS["agency-client-portal"],
+  USE_CASE_SPECS["dual-agency-and-client-crm"],
   USE_CASE_SPECS["social-approvals-and-reporting"],
+  USE_CASE_SPECS["multi-surface-agency-operations"],
 ];
 
 export type CompareSlug =

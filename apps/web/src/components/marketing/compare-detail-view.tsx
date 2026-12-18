@@ -505,12 +505,13 @@ export function CompareDetailView({
                   interactive Agency Seat &amp; Plan Estimator.
                 </p>
               </div>
-              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
                   to="/for-agencies"
+                  hash="stack-consolidation"
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
-                  For Agencies overview
+                  Stack Consolidation Builder
                 </Link>
                 <Link
                   to="/pricing"

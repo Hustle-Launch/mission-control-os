@@ -20,7 +20,13 @@ export function UseCaseDetailView({
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
 }) {
-  const siblingCases = USE_CASE_LIST.filter((item) => item.slug !== spec.slug);
+  const currentIndex = USE_CASE_LIST.findIndex((item) => item.slug === spec.slug);
+  const siblingCases =
+    currentIndex >= 0
+      ? [1, 2, 3].map(
+          (offset) => USE_CASE_LIST[(currentIndex + offset) % USE_CASE_LIST.length]!,
+        )
+      : USE_CASE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
   const relatedCompare = COMPARE_SPECS[spec.relatedCompareSlug];
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
 
@@ -243,16 +249,16 @@ export function UseCaseDetailView({
                 to="/use-cases"
                 className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
-                View all agency use cases{" "}
+                View all {USE_CASE_LIST.length} agency use cases{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
               {siblingCases.map((sibling) => (
                 <article
                   key={sibling.slug}
-                  className="flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
+                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
                 >
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
@@ -307,9 +313,10 @@ export function UseCaseDetailView({
                 </Link>
                 <Link
                   to="/for-agencies"
+                  hash="stack-consolidation"
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
-                  For Agencies overview
+                  Stack Consolidation Builder
                 </Link>
               </div>
             </div>
