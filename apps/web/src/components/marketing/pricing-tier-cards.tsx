@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { PLAN_CATALOG_LIST } from "@/lib/marketing-content";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
+import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
 import type { PlanId } from "../../../convex/lib/plans";
 
 export function PricingTierCards({
@@ -9,12 +10,14 @@ export function PricingTierCards({
   highlightedPlan = null,
   activePlan = null,
   hasActiveSubscription = false,
+  attributionSource = null,
   headingAs = "h3",
 }: {
   auth: MarketingAuthState;
   highlightedPlan?: PlanId | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
+  attributionSource?: PlanAttributionSource | null;
   headingAs?: "h2" | "h3";
 }) {
   const { isReadySignedIn, needsAgencySetup } = auth;
@@ -147,7 +150,7 @@ export function PricingTierCards({
             {needsAgencySetup ? (
               <Link
                 to="/select-agency"
-                search={{ plan: p.id }}
+                search={buildMarketingSearch(p.id, attributionSource)}
                 className={ctaClass}
               >
                 {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -155,7 +158,7 @@ export function PricingTierCards({
             ) : isReadySignedIn ? (
               <Link
                 to="/app/settings"
-                search={{ plan: p.id }}
+                search={buildMarketingSearch(p.id, attributionSource)}
                 className={ctaClass}
               >
                 {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -163,7 +166,7 @@ export function PricingTierCards({
             ) : (
               <Link
                 to="/sign-up"
-                search={{ plan: p.id }}
+                search={buildMarketingSearch(p.id, attributionSource)}
                 className={ctaClass}
               >
                 {ctaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

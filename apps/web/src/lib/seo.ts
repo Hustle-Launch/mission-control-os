@@ -6,12 +6,17 @@
 
 import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
 import {
+  COMPARE_HUB_FAQS,
+  COMPARE_HUB_META,
+  COMPARE_LIST,
+  COMPARE_SPECS,
   FOR_AGENCIES_FAQS,
   LANDING_FAQS,
   PRICING_FAQS,
   USE_CASE_LIST,
   USE_CASE_SPECS,
   USE_CASES_HUB_FAQS,
+  type CompareSlug,
   type FaqItem,
   type UseCaseSlug,
 } from "./marketing-content";
@@ -35,6 +40,10 @@ export const OG_IMAGES = {
   localSeoAudits: "/og/local-seo-audits.png",
   agencyClientPortal: "/og/agency-client-portal.png",
   socialApprovalsAndReporting: "/og/social-approvals-and-reporting.png",
+  compare: "/og/compare.png",
+  compareSeoCrawlers: "/og/compare-seo-crawlers.png",
+  compareAgencyCrmPortals: "/og/compare-agency-crm-portals.png",
+  compareSocialDelivery: "/og/compare-social-delivery.png",
 } as const;
 
 export const ALL_OG_IMAGE_PATHS: ReadonlyArray<string> = Object.values(OG_IMAGES);
@@ -380,6 +389,75 @@ export function buildUseCaseDetailJsonLd(slug: UseCaseSlug): Record<string, unkn
       buildBreadcrumbNode(canonicalUrl, [
         { name: "Home", path: "/" },
         { name: "Use Cases", path: "/use-cases" },
+        { name: spec.breadcrumbLabel, path: spec.path },
+      ]),
+      buildFaqPageNode(canonicalUrl, spec.faqs),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for `/compare` Agency Stack Comparison Hub.
+ * Uses `CollectionPage` with an `ItemList` of the 3 comparison guides, plus BreadcrumbList and FAQPage.
+ */
+export function buildCompareIndexJsonLd(): Record<string, unknown> {
+  const canonicalUrl = `${CANONICAL_ORIGIN}/compare`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        pageType: "CollectionPage",
+        name: COMPARE_HUB_META.title,
+        description: COMPARE_HUB_META.description,
+        ogImage: OG_IMAGES.compare,
+        ogImageAlt: COMPARE_HUB_META.ogImageAlt,
+        hasBreadcrumb: true,
+        mainEntity: {
+          "@type": "ItemList",
+          "@id": `${canonicalUrl}#compare-list`,
+          name: "Mission Control OS Agency Stack Comparisons",
+          itemListElement: COMPARE_LIST.map((item, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            name: item.navLabel,
+            description: item.hubSummary,
+            url: `${CANONICAL_ORIGIN}${item.path}`,
+          })),
+        },
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: "Compare", path: "/compare" },
+      ]),
+      buildFaqPageNode(canonicalUrl, COMPARE_HUB_FAQS),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for an individual `/compare/*` buyer comparison page.
+ * Includes 3-level BreadcrumbList (`Home -> Compare -> Page`) and 1:1 visible FAQPage.
+ */
+export function buildCompareDetailJsonLd(slug: CompareSlug): Record<string, unknown> {
+  const spec = COMPARE_SPECS[slug];
+  const canonicalUrl = `${CANONICAL_ORIGIN}${spec.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        name: spec.metaTitle,
+        description: spec.metaDescription,
+        ogImage: spec.ogImage,
+        ogImageAlt: spec.ogImageAlt,
+        hasBreadcrumb: true,
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: "Compare", path: "/compare" },
         { name: spec.breadcrumbLabel, path: spec.path },
       ]),
       buildFaqPageNode(canonicalUrl, spec.faqs),

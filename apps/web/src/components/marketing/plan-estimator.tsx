@@ -19,6 +19,7 @@ import {
   STAFF_SLIDER_MAX,
   staffSeatsToSliderPosition,
 } from "@/lib/plan-estimator";
+import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
 import type { PlanId } from "../../../convex/lib/plans";
 
 export function PlanEstimator({
@@ -26,6 +27,7 @@ export function PlanEstimator({
   initialPlan = null,
   activePlan = null,
   hasActiveSubscription = false,
+  attributionSource = null,
   showPricingLink = false,
   onPlanChange,
   className = "",
@@ -34,6 +36,7 @@ export function PlanEstimator({
   initialPlan?: PlanId | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
+  attributionSource?: PlanAttributionSource | null;
   showPricingLink?: boolean;
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
@@ -508,7 +511,7 @@ export function PlanEstimator({
               ) : auth.needsAgencySetup ? (
                 <Link
                   to="/select-agency"
-                  search={{ plan: rec.planId }}
+                  search={buildMarketingSearch(rec.planId, attributionSource)}
                   className={ctaButtonClass}
                 >
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -516,7 +519,7 @@ export function PlanEstimator({
               ) : auth.isReadySignedIn ? (
                 <Link
                   to="/app/settings"
-                  search={{ plan: rec.planId }}
+                  search={buildMarketingSearch(rec.planId, attributionSource)}
                   className={ctaButtonClass}
                 >
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -524,7 +527,7 @@ export function PlanEstimator({
               ) : (
                 <Link
                   to="/sign-up"
-                  search={{ plan: rec.planId }}
+                  search={buildMarketingSearch(rec.planId, attributionSource)}
                   className={ctaButtonClass}
                 >
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -547,7 +550,7 @@ export function PlanEstimator({
                             ? "/app/settings"
                             : "/sign-up"
                       }
-                      search={{ plan: "enterprise" }}
+                      search={buildMarketingSearch("enterprise", attributionSource)}
                       className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
                     >
                       start on Enterprise (100 seats) now
@@ -559,7 +562,7 @@ export function PlanEstimator({
                     Explore free without a card, or{" "}
                     <Link
                       to="/pricing"
-                      search={{ plan: rec.planId }}
+                      search={buildMarketingSearch(rec.planId, attributionSource)}
                       className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
                     >
                       compare {rec.plan.label} on Pricing

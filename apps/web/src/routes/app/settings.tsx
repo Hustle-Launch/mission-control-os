@@ -69,9 +69,18 @@ function SettingsPage() {
   const billingLoaded = billing !== undefined;
 
   const [localOnboardingDone, setLocalOnboardingDone] = useState(false);
+  const prevOrgIdRef = useRef<string | null | undefined>(orgId);
+  const strippedOrgRef = useRef<string | null>(null);
+  const hasOrgSearchParams = Boolean(
+    search.plan || search.src || search.billing || search.session_id,
+  );
+  const isOrgSwitching = Boolean(
+    prevOrgIdRef.current && orgId && prevOrgIdRef.current !== orgId,
+  );
   const { planIntent: highlightedPlan, clear: clearHighlightedPlan } = usePlanIntent({
     urlPlan: search.plan,
-    suppressed: search.billing === "success",
+    urlSrc: search.src,
+    suppressed: search.billing === "success" || isOrgSwitching,
     rehydrateDeps: [isLoaded, isSignedIn, userId, orgId],
   });
 
@@ -108,22 +117,25 @@ function SettingsPage() {
   const wasConfirmOpenRef = useRef(false);
   const billBusy = billBusyAction !== null;
 
-  const prevOrgIdRef = useRef<string | null | undefined>(orgId);
   const lastReloadedSyncRef = useRef<string | null>(null);
 
   // Clear org-scoped banners and stale URL params when switching orgs while on /app/settings
   useEffect(() => {
-    const prev = prevOrgIdRef.current;
-    prevOrgIdRef.current = orgId;
-    if (prev && orgId && prev !== orgId) {
+    if (isOrgSwitching) {
       clearHighlightedPlan();
       setBillNote(null);
       setBillError(null);
-      if (search.plan || search.billing || search.session_id) {
-        void navigate({ to: "/app/settings", search: {}, replace: true });
+      if (hasOrgSearchParams) {
+        if (strippedOrgRef.current !== orgId) {
+          strippedOrgRef.current = orgId ?? null;
+          void navigate({ to: "/app/settings", search: {}, replace: true });
+        }
+        return;
       }
     }
-  }, [orgId, search.plan, search.billing, search.session_id, clearHighlightedPlan, navigate]);
+    strippedOrgRef.current = null;
+    prevOrgIdRef.current = orgId;
+  }, [orgId, isOrgSwitching, hasOrgSearchParams, clearHighlightedPlan, navigate]);
 
   // Checkout callback banners: scoped strictly to search callback params so auth ticks never wipe errors
   useEffect(() => {

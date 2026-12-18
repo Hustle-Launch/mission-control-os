@@ -102,6 +102,8 @@ function renderCardChrome(opts: {
   }).join("  ·  ");
 
   const secondaryGlow = opts.accentGlow === "green" ? C.green : C.flamingo;
+  const routeFontSize =
+    opts.routeDisplay.length > 78 ? 14 : opts.routeDisplay.length > 60 ? 15 : 18;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">
@@ -183,7 +185,7 @@ function renderCardChrome(opts: {
   ${opts.bodySvg}
 
   <!-- Bottom footer strip -->
-  <text x="64" y="584" font-family="${FONT_FAMILY}" font-size="18" font-weight="700" fill="${C.sky}">${escapeXml(opts.routeDisplay)}</text>
+  <text x="64" y="584" font-family="${FONT_FAMILY}" font-size="${routeFontSize}" font-weight="700" fill="${C.sky}">${escapeXml(opts.routeDisplay)}</text>
   <text x="1136" y="584" text-anchor="end" font-family="${FONT_FAMILY}" font-size="17" font-weight="500" fill="${C.subtext0}">${escapeXml(`${planStrip} /mo`)}</text>
 </svg>`;
 }
@@ -489,6 +491,146 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             tag: "Durable Ops",
             title: "Workflows & Hooks",
             desc: "Templates, Trigger.dev recovery\n& HTTPS-only webhooks",
+            accent: C.green,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare.png",
+    routePath: "/compare",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/compare",
+        badgeText: "Stack Comparisons",
+        eyebrow: "Compare Agency Stacks",
+        titleLines: ["One flat agency cockpit.", "Compare every workflow."],
+        subtitleLines: [
+          "See how Mission Control OS compares to standalone crawlers, sub-account CRMs, and PM tools.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "SEO Crawlers",
+            title: "vs. Screaming Frog",
+            desc: "Local Rust mc-agent +\nSemrush audit alternative",
+            accent: C.sky,
+          },
+          {
+            tag: "CRM & Portals",
+            title: "vs. GoHighLevel",
+            desc: "Dual CRM + unlimited /portal\n& AgencyAnalytics alternative",
+            accent: C.green,
+          },
+          {
+            tag: "Social & Delivery",
+            title: "vs. Buffer & ClickUp",
+            desc: "Look-ahead calendar, tasks,\nreports & HTTPS webhooks",
+            accent: C.flamingo,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare-seo-crawlers.png",
+    routePath: "/compare/mission-control-os-vs-screaming-frog-and-semrush",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
+        badgeText: "SEO Crawler Compare",
+        eyebrow: "Compare · Technical SEO & AEO",
+        titleLines: ["vs. Screaming Frog", "& Semrush Audits"],
+        subtitleLines: [
+          "Local Rust mc-agent crawling with Playwright CWV sampling, Fix Next triage, and /portal sharing.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Local Execution",
+            title: "Zero Crawl Credits",
+            desc: "Rust mc-agent on your hardware\nwith CLI --max-pages caps",
+            accent: C.sky,
+          },
+          {
+            tag: "Rendered + Fast",
+            title: "Playwright CWV",
+            desc: "LCP, CLS, FCP, TTFB sampling +\nautomatic HTTP fallback",
+            accent: C.green,
+          },
+          {
+            tag: "Live Cockpit",
+            title: "Clusters & Diffs",
+            desc: "Fix Next, run comparisons,\ntask creation & /portal share",
+            accent: C.lavender,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare-agency-crm-portals.png",
+    routePath: "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+        badgeText: "CRM & Portal Compare",
+        eyebrow: "Compare · Dual CRM & Portals",
+        titleLines: ["vs. GoHighLevel", "& AgencyAnalytics"],
+        subtitleLines: [
+          "Partitioned Agency + Client CRM, won-deal conversion, and unlimited /portal users ($0 extra).",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Zero Bleed",
+            title: "Partitioned CRMs",
+            desc: "Separate Agency pipeline &\nper-client CRM workspaces",
+            accent: C.sky,
+          },
+          {
+            tag: "Zero Extra Seats",
+            title: "Unlimited /portal",
+            desc: "Convex grants outside staff org\nfor findings, trends & CSVs",
+            accent: C.green,
+          },
+          {
+            tag: "1-Step Handoff",
+            title: "Won Deal -> Client",
+            desc: "Convert pipeline wins into\nfull SEO & delivery spaces",
+            accent: C.flamingo,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
+    filename: "compare-social-delivery.png",
+    routePath: "/compare/mission-control-os-vs-buffer-and-clickup",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup",
+        badgeText: "Social & PM Compare",
+        eyebrow: "Compare · Social & Delivery Ops",
+        titleLines: ["vs. Buffer & ClickUp", "for Digital Agencies"],
+        subtitleLines: [
+          "Unify delivery tasks, 1–12 week social approvals, saved audit reports, and durable automations.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Client Delivery",
+            title: "Tasks & Projects",
+            desc: "CRM nurture + Client PM lenses\n& audit finding task creation",
+            accent: C.sky,
+          },
+          {
+            tag: "Look-Ahead Queue",
+            title: "Social Approvals",
+            desc: "Default-approved calendar,\nre-approve & +14d recycle",
+            accent: C.flamingo,
+          },
+          {
+            tag: "Reports & Hooks",
+            title: "Snapshots & Ops",
+            desc: "Saved CSV reports, templates,\nTrigger.dev & HTTPS webhooks",
             accent: C.green,
           },
         ]),

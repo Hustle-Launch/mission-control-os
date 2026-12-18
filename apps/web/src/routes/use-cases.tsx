@@ -8,7 +8,7 @@ import {
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingAuth } from "@/lib/marketing-auth";
 import { USE_CASE_LIST, USE_CASES_HUB_FAQS } from "@/lib/marketing-content";
-import { validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildUseCasesIndexJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
 
@@ -33,6 +33,7 @@ export const Route = createFileRoute("/use-cases")({
 function UseCasesHubPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
+  const ctaSearch = buildMarketingSearch(search.plan ?? null, "use_cases");
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -73,7 +74,7 @@ function UseCasesHubPage() {
                 {auth.needsAgencySetup ? (
                   <Link
                     to="/select-agency"
-                    search={search.plan ? { plan: search.plan } : {}}
+                    search={ctaSearch}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -88,7 +89,7 @@ function UseCasesHubPage() {
                 ) : (
                   <Link
                     to="/sign-up"
-                    search={search.plan ? { plan: search.plan } : {}}
+                    search={ctaSearch}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     Create agency — free <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -97,7 +98,7 @@ function UseCasesHubPage() {
 
                 <Link
                   to="/pricing"
-                  search={search.plan ? { plan: search.plan } : {}}
+                  search={ctaSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
@@ -179,7 +180,13 @@ function UseCasesHubPage() {
                   with the Agency Seat &amp; Plan Estimator.
                 </p>
               </div>
-              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+                <Link
+                  to="/compare"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Compare Stacks <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
                 <Link
                   to="/for-agencies"
                   className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
@@ -188,6 +195,7 @@ function UseCasesHubPage() {
                 </Link>
                 <Link
                   to="/pricing"
+                  search={ctaSearch}
                   className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Pricing &amp; Estimator{" "}

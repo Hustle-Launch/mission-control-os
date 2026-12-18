@@ -84,6 +84,10 @@ for (const rel of [
   "apps/web/src/routes/use-cases_.local-seo-audits.tsx",
   "apps/web/src/routes/use-cases_.agency-client-portal.tsx",
   "apps/web/src/routes/use-cases_.social-approvals-and-reporting.tsx",
+  "apps/web/src/routes/compare.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-screaming-frog-and-semrush.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
   "apps/web/src/components/marketing/public-chrome.tsx",
   "apps/web/src/components/legal-page.tsx",
 ]) {

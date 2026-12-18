@@ -16,6 +16,10 @@ import {
   getPlanDisplayMeta,
 } from "../src/lib/billing-ui";
 import {
+  COMPARE_HUB_FAQS,
+  COMPARE_HUB_META,
+  COMPARE_LIST,
+  COMPARE_SPECS,
   COMPARISON_ROWS,
   CRAWLER_CHECK_GROUPS,
   FOR_AGENCIES_FAQS,
@@ -27,6 +31,8 @@ import {
   USE_CASES_HUB_FAQS,
 } from "../src/lib/marketing-content";
 import {
+  buildCompareDetailJsonLd,
+  buildCompareIndexJsonLd,
   buildForAgenciesJsonLd,
   buildLandingJsonLd,
   buildPricingJsonLd,
@@ -42,10 +48,18 @@ import { PUBLIC_MARKETING_PATHS } from "../src/server/security-headers";
 import { handleApi } from "../src/server/api";
 import {
   buildAuthPath,
+  buildMarketingSearch,
   buildPathWithPlan,
+  clearPlanAttribution,
+  getPlanAttributionLabel,
+  isPlanAttributionSource,
+  loadPlanAttribution,
   loadPlanIntent,
   normalizeAuthNext,
+  normalizePlanAttributionSource,
+  PLAN_ATTRIBUTION_SOURCES,
   reconcilePlanIntentSession,
+  savePlanAttribution,
   savePlanIntent,
   validatePlanSearch,
   validateSettingsSearch,
@@ -130,14 +144,24 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       }>;
     };
 
-    const pageConfigs = [
+    const pageConfigs: ReadonlyArray<{
+      path: string;
+      canonicalUrl: string;
+      jsonLd: Record<string, unknown>;
+      faqs: ReadonlyArray<{ readonly question: string; readonly answer: string }>;
+      pageType: "WebPage" | "CollectionPage";
+      expectedBreadcrumbs: ReadonlyArray<string>;
+      expectedItemListId?: string;
+      expectedItemListUrls?: ReadonlyArray<string>;
+      ogImage: string;
+    }> = [
       {
         path: "/",
         canonicalUrl: "https://mc.hustlelaunch.com/",
         jsonLd: buildLandingJsonLd(),
         faqs: LANDING_FAQS,
-        pageType: "WebPage" as const,
-        breadcrumbDepth: 0,
+        pageType: "WebPage",
+        expectedBreadcrumbs: [],
         ogImage: OG_IMAGES.home,
       },
       {
@@ -145,8 +169,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         canonicalUrl: "https://mc.hustlelaunch.com/pricing",
         jsonLd: buildPricingJsonLd(),
         faqs: PRICING_FAQS,
-        pageType: "WebPage" as const,
-        breadcrumbDepth: 2,
+        pageType: "WebPage",
+        expectedBreadcrumbs: ["https://mc.hustlelaunch.com/", "https://mc.hustlelaunch.com/pricing"],
         ogImage: OG_IMAGES.pricing,
       },
       {
@@ -154,8 +178,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         canonicalUrl: "https://mc.hustlelaunch.com/for-agencies",
         jsonLd: buildForAgenciesJsonLd(),
         faqs: FOR_AGENCIES_FAQS,
-        pageType: "WebPage" as const,
-        breadcrumbDepth: 2,
+        pageType: "WebPage",
+        expectedBreadcrumbs: [
+          "https://mc.hustlelaunch.com/",
+          "https://mc.hustlelaunch.com/for-agencies",
+        ],
         ogImage: OG_IMAGES.forAgencies,
       },
       {
@@ -163,8 +190,13 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         canonicalUrl: "https://mc.hustlelaunch.com/use-cases",
         jsonLd: buildUseCasesIndexJsonLd(),
         faqs: USE_CASES_HUB_FAQS,
-        pageType: "CollectionPage" as const,
-        breadcrumbDepth: 2,
+        pageType: "CollectionPage",
+        expectedBreadcrumbs: [
+          "https://mc.hustlelaunch.com/",
+          "https://mc.hustlelaunch.com/use-cases",
+        ],
+        expectedItemListId: "https://mc.hustlelaunch.com/use-cases#use-cases-list",
+        expectedItemListUrls: USE_CASE_LIST.map((uc) => `https://mc.hustlelaunch.com${uc.path}`),
         ogImage: OG_IMAGES.useCases,
       },
       ...USE_CASE_LIST.map((uc) => ({
@@ -173,8 +205,36 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         jsonLd: buildUseCaseDetailJsonLd(uc.slug),
         faqs: uc.faqs,
         pageType: "WebPage" as const,
-        breadcrumbDepth: 3,
+        expectedBreadcrumbs: [
+          "https://mc.hustlelaunch.com/",
+          "https://mc.hustlelaunch.com/use-cases",
+          `https://mc.hustlelaunch.com${uc.path}`,
+        ],
         ogImage: uc.ogImage,
+      })),
+      {
+        path: "/compare",
+        canonicalUrl: "https://mc.hustlelaunch.com/compare",
+        jsonLd: buildCompareIndexJsonLd(),
+        faqs: COMPARE_HUB_FAQS,
+        pageType: "CollectionPage",
+        expectedBreadcrumbs: ["https://mc.hustlelaunch.com/", "https://mc.hustlelaunch.com/compare"],
+        expectedItemListId: "https://mc.hustlelaunch.com/compare#compare-list",
+        expectedItemListUrls: COMPARE_LIST.map((cmp) => `https://mc.hustlelaunch.com${cmp.path}`),
+        ogImage: OG_IMAGES.compare,
+      },
+      ...COMPARE_LIST.map((cmp) => ({
+        path: cmp.path,
+        canonicalUrl: `https://mc.hustlelaunch.com${cmp.path}`,
+        jsonLd: buildCompareDetailJsonLd(cmp.slug),
+        faqs: cmp.faqs,
+        pageType: "WebPage" as const,
+        expectedBreadcrumbs: [
+          "https://mc.hustlelaunch.com/",
+          "https://mc.hustlelaunch.com/compare",
+          `https://mc.hustlelaunch.com${cmp.path}`,
+        ],
+        ogImage: cmp.ogImage,
       })),
     ];
 
@@ -229,13 +289,14 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       if (cfg.pageType === "CollectionPage") {
         const itemList = webPage?.mainEntity as {
           "@type": string;
+          "@id": string;
           itemListElement: Array<{ position: number; name: string; url: string }>;
         };
         expect(itemList?.["@type"]).toBe("ItemList");
-        expect(itemList?.itemListElement).toHaveLength(3);
-        expect(itemList.itemListElement.map((el) => el.url)).toEqual(
-          USE_CASE_LIST.map((uc) => `https://mc.hustlelaunch.com${uc.path}`),
-        );
+        expect(itemList?.["@id"]).toBe(cfg.expectedItemListId ?? "");
+        expect(itemList?.itemListElement).toHaveLength(cfg.expectedItemListUrls!.length);
+        expect(itemList.itemListElement.map((el) => el.position)).toEqual([1, 2, 3]);
+        expect(itemList.itemListElement.map((el) => el.url)).toEqual(cfg.expectedItemListUrls);
       }
 
       const faqEntities = faqPage?.mainEntity as Array<{
@@ -250,20 +311,19 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         const actualFaq = faqEntities[i]!;
         expect(actualFaq.name).toBe(expectedFaq.question);
         expect(actualFaq.acceptedAnswer.text).toBe(expectedFaq.answer);
-        expect(seenQuestions.has(expectedFaq.question)).toBe(false);
-        seenQuestions.add(expectedFaq.question);
+        const normalizedQuestion = expectedFaq.question.trim().toLowerCase();
+        expect(seenQuestions.has(normalizedQuestion)).toBe(false);
+        seenQuestions.add(normalizedQuestion);
       }
 
       const breadcrumb = graph.find((n) => n["@type"] === "BreadcrumbList");
-      if (cfg.breadcrumbDepth > 0) {
+      if (cfg.expectedBreadcrumbs.length > 0) {
         expect(breadcrumb?.["@id"]).toBe(`${cfg.canonicalUrl}#breadcrumb`);
         expect(webPage?.breadcrumb?.["@id"]).toBe(`${cfg.canonicalUrl}#breadcrumb`);
-        expect(breadcrumb?.itemListElement).toHaveLength(cfg.breadcrumbDepth);
-        expect(breadcrumb?.itemListElement?.[0]?.item).toBe("https://mc.hustlelaunch.com/");
-        if (cfg.breadcrumbDepth === 3) {
-          expect(breadcrumb?.itemListElement?.[1]?.item).toBe("https://mc.hustlelaunch.com/use-cases");
-        }
-        expect(breadcrumb?.itemListElement?.[cfg.breadcrumbDepth - 1]?.item).toBe(cfg.canonicalUrl);
+        expect(breadcrumb?.itemListElement?.map((el) => el.item)).toEqual(cfg.expectedBreadcrumbs);
+        expect(breadcrumb?.itemListElement?.map((el) => el.position)).toEqual(
+          cfg.expectedBreadcrumbs.map((_, idx) => idx + 1),
+        );
       } else {
         expect(breadcrumb).toBeUndefined();
       }
@@ -271,12 +331,16 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       const serializedHead = publicPageHead({
         title: "Test",
         description: "Desc",
-        path: `${cfg.path}?plan=pro#ignored`,
+        path: `${cfg.path}?plan=pro&src=compare_seo_crawlers#ignored`,
         ogImage: cfg.ogImage,
         ogImageAlt: "Alt text",
         jsonLd: cfg.jsonLd,
       });
       expect(serializedHead.links[0]).toEqual({ rel: "canonical", href: cfg.canonicalUrl });
+      expect(serializedHead.meta).toContainEqual({
+        property: "og:url",
+        content: cfg.canonicalUrl,
+      });
       expect(serializedHead.meta).toContainEqual({
         property: "og:image",
         content: `https://mc.hustlelaunch.com${cfg.ogImage}`,
@@ -316,12 +380,49 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       expect(() => JSON.parse(scriptText)).not.toThrow();
     }
 
-    // Strict title & meta description length hygiene on all /use-cases/* specs
+    // Strict title & meta description length hygiene on all /use-cases/* and /compare* specs
     for (const uc of USE_CASE_LIST) {
       expect(uc.metaTitle.length).toBeLessThanOrEqual(65);
       expect(uc.metaDescription.length).toBeGreaterThanOrEqual(120);
       expect(uc.metaDescription.length).toBeLessThanOrEqual(160);
       expect(uc.breadcrumbLabel.length).toBeLessThanOrEqual(22);
+    }
+
+    expect(COMPARE_HUB_META.title.length).toBeLessThanOrEqual(65);
+    expect(COMPARE_HUB_META.description.length).toBeGreaterThanOrEqual(120);
+    expect(COMPARE_HUB_META.description.length).toBeLessThanOrEqual(160);
+
+    const competitorPriceRe = /\$\s*\d+|\b\d+\s*(?:usd|dollars?)\b/i;
+    const allowedCompareDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+
+    for (const cmp of COMPARE_LIST) {
+      expect(cmp.metaTitle.length).toBeLessThanOrEqual(65);
+      expect(cmp.metaDescription.length).toBeGreaterThanOrEqual(120);
+      expect(cmp.metaDescription.length).toBeLessThanOrEqual(160);
+      expect(cmp.breadcrumbLabel.length).toBeLessThanOrEqual(22);
+
+      // Zero fabricated competitor dollar figures in competitor-only fields
+      for (const item of cmp.whenAlternativeFits) {
+        expect(competitorPriceRe.test(item)).toBe(false);
+      }
+      for (const row of cmp.matrixRows) {
+        expect(competitorPriceRe.test(row.alternativeStack)).toBe(false);
+      }
+    }
+
+    // Every dollar figure across all /compare* copy & FAQs must belong strictly to {$0, $99, $299, $699}
+    const allCompareText = JSON.stringify({
+      COMPARE_HUB_META,
+      COMPARE_HUB_FAQS,
+      COMPARE_SPECS,
+    });
+    for (const amt of allCompareText.match(/\$\d+/g) ?? []) {
+      expect(allowedCompareDollarFigures.has(amt)).toBe(true);
     }
 
     // Comparison matrix seat parity & zero internal WRR/MRR/ARR leaks across marketing copy
@@ -338,12 +439,21 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       FOR_AGENCIES_FAQS,
       USE_CASES_HUB_FAQS,
       USE_CASE_SPECS,
+      COMPARE_HUB_META,
+      COMPARE_HUB_FAQS,
+      COMPARE_SPECS,
       STACK_REPLACEMENTS,
       CRAWLER_CHECK_GROUPS,
     });
     expect(internalRevenueLeakRe.test(allMarketingText)).toBe(false);
     // Outbound webhooks in convex/webhooks.ts are SSRF-hardened HTTPS-only, not HMAC-signed
     expect(/signed https webhooks/i.test(allMarketingText)).toBe(false);
+    const compareRouteSources = [
+      "../src/routes/compare.tsx",
+      "../src/routes/compare_.mission-control-os-vs-screaming-frog-and-semrush.tsx",
+      "../src/routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics.tsx",
+      "../src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
+    ] as const;
     for (const relSource of [
       "../src/lib/seo.ts",
       "../src/routes/index.tsx",
@@ -353,12 +463,18 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/routes/use-cases_.local-seo-audits.tsx",
       "../src/routes/use-cases_.agency-client-portal.tsx",
       "../src/routes/use-cases_.social-approvals-and-reporting.tsx",
+      ...compareRouteSources,
       "../src/components/marketing/use-case-detail-view.tsx",
+      "../src/components/marketing/compare-detail-view.tsx",
       "../src/components/marketing/plan-estimator.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
       expect(/signed https webhooks/i.test(src)).toBe(false);
       expect(internalRevenueLeakRe.test(src)).toBe(false);
+    }
+    for (const relCompare of compareRouteSources) {
+      const src = readFileSync(new URL(relCompare, import.meta.url), "utf8");
+      expect(src).toContain("useMarketingAuth");
     }
 
     // Canonical path sanitizer & strict OG image allowlist
@@ -403,7 +519,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       content: "https://mc.hustlelaunch.com/og/home.png",
     });
 
-    // Static sitemap.xml (10 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt
+    // Static sitemap.xml (14 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt
     const sitemapXml = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
     expect(sitemapXml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
     const locMatches = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
@@ -415,6 +531,10 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "https://mc.hustlelaunch.com/use-cases/local-seo-audits",
       "https://mc.hustlelaunch.com/use-cases/agency-client-portal",
       "https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting",
+      "https://mc.hustlelaunch.com/compare",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup",
       "https://mc.hustlelaunch.com/terms",
       "https://mc.hustlelaunch.com/privacy",
       "https://mc.hustlelaunch.com/refunds",
@@ -434,6 +554,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(robotsTxt).not.toContain("Disallow: /pricing");
     expect(robotsTxt).not.toContain("Disallow: /for-agencies");
     expect(robotsTxt).not.toContain("Disallow: /use-cases");
+    expect(robotsTxt).not.toContain("Disallow: /compare");
     expect(robotsTxt).not.toContain("Disallow: /og");
 
     const prevAllow = process.env.MC_ALLOW_MEMORY_API;
@@ -546,25 +667,74 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
   });
 });
 
-describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
-  test("validatePlanSearch preserves Clerk/OAuth params, allowlists next=/portal, and blocks prototype mutation", () => {
+describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
+  test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(14);
+    for (const src of PLAN_ATTRIBUTION_SOURCES) {
+      expect(isPlanAttributionSource(src)).toBe(true);
+      expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
+      const label = getPlanAttributionLabel(src);
+      expect(label).not.toBeNull();
+      expect(label!.length).toBeGreaterThan(0);
+      expect(label!.length).toBeLessThanOrEqual(24);
+    }
+
+    for (const invalid of [
+      "user@example.com",
+      "<script>alert(1)</script>",
+      "https://evil.example",
+      "//evil.example",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "utm_campaign=launch",
+      "compare_unknown",
+      "",
+      "   ",
+      123,
+      null,
+      undefined,
+      {},
+    ]) {
+      expect(isPlanAttributionSource(invalid)).toBe(false);
+      expect(normalizePlanAttributionSource(invalid)).toBeNull();
+      expect(getPlanAttributionLabel(invalid as never)).toBeNull();
+    }
+
+    expect(buildMarketingSearch("pro", "compare_seo_crawlers")).toEqual({
+      plan: "pro",
+      src: "compare_seo_crawlers",
+    });
+    expect(buildMarketingSearch(null, "compare")).toEqual({ src: "compare" });
+    expect(buildMarketingSearch("bad" as never, "user@example.com" as never)).toEqual({});
+  });
+
+  test("validatePlanSearch preserves Clerk/OAuth params, allowlists plan/src/next, and blocks case-variant & prototype mutation", () => {
     expect(
       validatePlanSearch({
         plan: "PRO",
+        src: " COMPARE_SEO_CRAWLERS ",
         next: "/portal",
         __clerk_ticket: "tok_123",
         code: "oauth_code",
       }),
     ).toEqual({
       plan: "pro",
+      src: "compare_seo_crawlers",
       next: "/portal",
       __clerk_ticket: "tok_123",
       code: "oauth_code",
     });
 
+    // Drop arbitrary/PII/case-variant src, plan, next fail-closed while preserving Clerk callback state
     expect(
       validatePlanSearch({
         plan: "__proto__",
+        src: "owner@agency.com",
+        SRC: "pii@agency.com",
+        PLAN: "enterprise",
+        NEXT: "//evil.example",
         next: "https://evil.example/portal",
         state: "abc",
       }),
@@ -572,19 +742,30 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
       state: "abc",
     });
 
-    const protoPayload = JSON.parse('{"__proto__":{"plan":"evil","polluted":true}}') as Record<
-      string,
-      unknown
-    >;
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"plan":"evil","src":"evil","polluted":true}}',
+    ) as Record<string, unknown>;
     const sanitized = validatePlanSearch(protoPayload);
     expect(sanitized.plan).toBeUndefined();
+    expect(sanitized.src).toBeUndefined();
     expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
     expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
 
-    expect(validateStrictPlanSearch({ plan: "PRO", evil: "1", next: "/portal" })).toEqual({
+    expect(
+      validateStrictPlanSearch({
+        plan: "PRO",
+        src: "COMPARE",
+        evil: "1",
+        email: "lead@agency.com",
+        next: "/portal",
+      }),
+    ).toEqual({
       plan: "pro",
+      src: "compare",
     });
-    expect(validateStrictPlanSearch({ plan: "bad", evil: "1" })).toEqual({});
+    expect(
+      validateStrictPlanSearch({ plan: "bad", src: "lead@agency.com", evil: "1" }),
+    ).toEqual({});
 
     expect(normalizeAuthNext("/portal")).toBe("/portal");
     expect(normalizeAuthNext(" /portal ")).toBe("/portal");
@@ -592,16 +773,18 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
     expect(normalizeAuthNext("/app")).toBeNull();
   });
 
-  test("validateSettingsSearch sanitizes plan, billing, and bounded session_id", () => {
+  test("validateSettingsSearch sanitizes plan, src, billing, and bounded session_id", () => {
     expect(
       validateSettingsSearch({
         plan: "enterprise",
+        src: "compare_agency_crm_portals",
         billing: "cancel",
         session_id: "cs_test_123",
         evil: "1",
       }),
     ).toEqual({
       plan: "enterprise",
+      src: "compare_agency_crm_portals",
       billing: "cancel",
       session_id: "cs_test_123",
     });
@@ -609,6 +792,7 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
     expect(
       validateSettingsSearch({
         plan: "bad",
+        src: "user@example.com",
         billing: "refunded",
         session_id: "   ",
       }),
@@ -621,25 +805,37 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
     ).toEqual({});
   });
 
-  test("buildPathWithPlan & buildAuthPath preserve hash fragments and block open redirects", () => {
+  test("buildPathWithPlan & buildAuthPath deduplicate params, preserve hash fragments, support src-only, and block open redirects", () => {
     expect(buildPathWithPlan("/onboarding", "pro")).toBe("/onboarding?plan=pro");
-    expect(buildPathWithPlan("/app/settings?billing=cancel", "starter")).toBe(
-      "/app/settings?billing=cancel&plan=starter",
+    expect(buildPathWithPlan("/onboarding", "pro", "compare_seo_crawlers")).toBe(
+      "/onboarding?plan=pro&src=compare_seo_crawlers",
     );
-    expect(buildPathWithPlan("/#pricing", "pro")).toBe("/?plan=pro#pricing");
+    expect(buildPathWithPlan("/onboarding", null, "compare")).toBe("/onboarding?src=compare");
+    expect(buildPathWithPlan("/app/settings?plan=starter&billing=cancel", "pro", "pricing")).toBe(
+      "/app/settings?plan=pro&billing=cancel&src=pricing",
+    );
+    expect(buildPathWithPlan("/#pricing", "pro", "home")).toBe("/?plan=pro&src=home#pricing");
     expect(buildPathWithPlan("/app", null)).toBe("/app");
+    expect(buildPathWithPlan("/app", null, "user@example.com" as never)).toBe("/app");
     expect(buildPathWithPlan("/app", "javascript:alert(1)" as never)).toBe("/app");
-    expect(buildPathWithPlan("https://evil.example", "pro")).toBe("/");
-    expect(buildPathWithPlan("//evil.example", "pro")).toBe("/");
+    expect(buildPathWithPlan("https://evil.example", "pro", "home")).toBe("/");
+    expect(buildPathWithPlan("//evil.example", "pro", "home")).toBe("/");
+    expect(buildPathWithPlan("/\\evil.example", "pro", "home")).toBe("/");
+    expect(buildPathWithPlan("/onboarding\r\nLocation: https://evil.example", "pro")).toBe("/");
 
-    expect(buildAuthPath("/sign-in", { plan: "pro", next: "/portal" })).toBe(
+    expect(buildAuthPath("/sign-in", { plan: "pro", src: "compare", next: "/portal" })).toBe(
       "/sign-in?next=%2Fportal",
     );
-    expect(buildAuthPath("/sign-up", { plan: "pro", next: null })).toBe("/sign-up?plan=pro");
-    expect(buildAuthPath("/sign-in", { plan: null, next: null })).toBe("/sign-in");
+    expect(buildAuthPath("/sign-up", { plan: "pro", src: "compare", next: null })).toBe(
+      "/sign-up?plan=pro&src=compare",
+    );
+    expect(buildAuthPath("/sign-up", { plan: null, src: "compare", next: null })).toBe(
+      "/sign-up?src=compare",
+    );
+    expect(buildAuthPath("/sign-in", { plan: null, src: null, next: null })).toBe("/sign-in");
   });
 
-  test("reconcilePlanIntentSession handles pendingOrgTask userId resolution, user switches, org switches, and storage errors", () => {
+  test("reconcilePlanIntentSession handles plan + attribution across pendingOrgTask, user switches, org switches, and storage errors", () => {
     const store = new Map<string, string>();
     const prevWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
@@ -650,8 +846,11 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
       },
     };
     try {
-      // 0. isLoaded: false is a complete no-op
+      // 0. isLoaded: false is a complete no-op; invalid attribution never writes to storage
       savePlanIntent("pro");
+      savePlanAttribution("compare_seo_crawlers");
+      savePlanAttribution("pii@agency.com" as never);
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
       reconcilePlanIntentSession({
         isLoaded: false,
         isSignedIn: false,
@@ -660,8 +859,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
-      // 1. Anonymous user picking a plan on `/` -> `/sign-up?plan=pro` keeps intent
+      // 1. Anonymous user picking a plan on `/compare*` -> `/sign-up?plan=pro&src=...` keeps both
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: false,
@@ -670,8 +870,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
-      // 2. Pending org task before userId resolves (`"signed_in"` -> `"user_1"` -> `"org_A"`) MUST keep intent
+      // 2. Pending org task before userId resolves (`"signed_in"` -> `"user_1"` -> `"org_A"`) MUST keep both
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: false,
@@ -680,6 +881,7 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
       reconcilePlanIntentSession({
         isLoaded: true,
@@ -689,8 +891,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
-      // Transient null userId while still signed in / pending must NOT wipe user_1's intent
+      // Transient null userId while still signed in / pending must NOT wipe user_1's intent or attribution
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: false,
@@ -699,8 +902,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
-      // 3. Initial org activation (null -> org_A) keeps intent
+      // 3. Initial org activation (null -> org_A) keeps both
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: true,
@@ -709,8 +913,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: "org_A",
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("compare_seo_crawlers");
 
-      // 4. Real org-to-org switch (org_A -> org_B) clears intent
+      // 4. Real org-to-org switch (org_A -> org_B) clears BOTH plan intent and attribution
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: true,
@@ -719,9 +924,11 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: "org_B",
       });
       expect(loadPlanIntent()).toBeNull();
+      expect(loadPlanAttribution()).toBeNull();
 
-      // 5. Concrete user_1 -> user_2 switch clears both intent and stale org marker
+      // 5. Concrete user_1 -> user_2 switch clears both intent, attribution, and stale org marker
       savePlanIntent("enterprise");
+      savePlanAttribution("compare_agency_crm_portals");
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: true,
@@ -730,8 +937,11 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: "org_C",
       });
       expect(loadPlanIntent()).toBeNull();
-      // Subsequent anonymous sign-out clears markers cleanly, then new anonymous plan saves cleanly
+      expect(loadPlanAttribution()).toBeNull();
+
+      // Subsequent anonymous sign-out clears both markers cleanly, then new anonymous session saves cleanly
       savePlanIntent("starter");
+      savePlanAttribution("compare_social_delivery");
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: false,
@@ -740,8 +950,10 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBeNull();
+      expect(loadPlanAttribution()).toBeNull();
 
       savePlanIntent("pro");
+      savePlanAttribution("pricing_estimator");
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: false,
@@ -750,6 +962,9 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         orgId: null,
       });
       expect(loadPlanIntent()).toBe("pro");
+      expect(loadPlanAttribution()).toBe("pricing_estimator");
+      clearPlanAttribution();
+      expect(loadPlanAttribution()).toBeNull();
 
       // 6. Resilient to throwing sessionStorage (private mode / quota errors)
       (globalThis as { window?: unknown }).window = {
@@ -766,7 +981,10 @@ describe("plan-intent validateSearch, buildPathWithPlan, buildAuthPath & session
         },
       };
       expect(loadPlanIntent()).toBeNull();
+      expect(loadPlanAttribution()).toBeNull();
       savePlanIntent("pro");
+      savePlanAttribution("compare");
+      clearPlanAttribution();
       reconcilePlanIntentSession({
         isLoaded: true,
         isSignedIn: true,

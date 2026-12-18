@@ -88,6 +88,12 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/use-cases/local-seo-audits")).toBe(false);
     expect(isPrivatePath("/use-cases/agency-client-portal")).toBe(false);
     expect(isPrivatePath("/use-cases/social-approvals-and-reporting")).toBe(false);
+    expect(isPrivatePath("/compare")).toBe(false);
+    expect(isPrivatePath("/compare/mission-control-os-vs-screaming-frog-and-semrush")).toBe(false);
+    expect(isPrivatePath("/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics")).toBe(
+      false,
+    );
+    expect(isPrivatePath("/compare/mission-control-os-vs-buffer-and-clickup")).toBe(false);
     expect(isPrivatePath("/terms")).toBe(false);
     expect(isPrivatePath("/apple")).toBe(false);
     expect(isPrivatePath("/application-guide")).toBe(false);
@@ -166,7 +172,7 @@ describe("security-headers middleware helpers", () => {
     expect(rawCookies).toHaveLength(2);
   });
 
-  test("/pricing, /for-agencies, and /use-cases* SSR 200 emit index/follow on canonical, noindex on preview, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
+  test("/pricing, /for-agencies, /use-cases*, and /compare* SSR 200 emit index/follow on canonical, noindex on preview & 404, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
     for (const path of [
       "/pricing",
       "/pricing?plan=pro",
@@ -175,6 +181,11 @@ describe("security-headers middleware helpers", () => {
       "/use-cases/local-seo-audits",
       "/use-cases/agency-client-portal",
       "/use-cases/social-approvals-and-reporting",
+      "/compare",
+      "/compare?plan=pro&src=compare",
+      "/compare/mission-control-os-vs-screaming-frog-and-semrush",
+      "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+      "/compare/mission-control-os-vs-buffer-and-clickup",
     ]) {
       const canonical = applySecurityHeaders(
         new Response("<!doctype html><html></html>", {
@@ -226,6 +237,14 @@ describe("security-headers middleware helpers", () => {
       );
       expect(bearer.headers.get("Cache-Control")).toBe("private, no-store");
     }
+
+    // 404 on unknown /compare/* slug must emit noindex + private, no-store
+    const unknownCompare = applySecurityHeaders(
+      new Response("not found", { status: 404 }),
+      new Request("https://mc.hustlelaunch.com/compare/unknown-slug"),
+    );
+    expect(unknownCompare.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(unknownCompare.headers.get("Cache-Control")).toBe("private, no-store");
 
     // __clerk* callback query param must force private, no-store even without cookies
     const clerkParam = applySecurityHeaders(
@@ -298,11 +317,60 @@ describe("security-headers middleware helpers", () => {
         }),
       ),
     ).toBe(true);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/compare"))).toBe(
+      true,
+    );
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?plan=pro&src=compare"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup", {
+          method: "HEAD",
+        }),
+      ),
+    ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/terms"))).toBe(true);
 
-    // Unknown /use-cases/* slugs and /og/* stay fail-closed (never in PUBLIC_MARKETING_PATHS)
+    // Unknown /use-cases/*, /compare/* slugs and /og/* stay fail-closed (never in PUBLIC_MARKETING_PATHS)
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/unknown-slug")),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/compare/unknown-slug")),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare", { method: "POST" }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare", {
+          headers: { Authorization: "Bearer token" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?__clerk_ticket=tok"),
+      ),
     ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/og/home.png"))).toBe(
       false,
@@ -340,6 +408,7 @@ describe("security-headers middleware helpers", () => {
     expect(pricingSlash).not.toBeNull();
     expect(pricingSlash!.status).toBe(301);
     expect(pricingSlash!.headers.get("Location")).toBe("/pricing?plan=pro");
+    expect(pricingSlash!.headers.get("Cache-Control")).toBe("private, no-store");
 
     const agenciesSlashHead = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/for-agencies/", { method: "HEAD" }),
@@ -347,6 +416,86 @@ describe("security-headers middleware helpers", () => {
     expect(agenciesSlashHead).not.toBeNull();
     expect(agenciesSlashHead!.status).toBe(301);
     expect(agenciesSlashHead!.headers.get("Location")).toBe("/for-agencies");
+    expect(agenciesSlashHead!.headers.get("Cache-Control")).toBe("public, max-age=300");
+
+    const compareCleanSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/"),
+    );
+    expect(compareCleanSlash?.status).toBe(301);
+    expect(compareCleanSlash?.headers.get("Location")).toBe("/compare");
+    expect(compareCleanSlash?.headers.get("Cache-Control")).toBe("public, max-age=300");
+
+    const compareQueryReq = new Request("https://mc.hustlelaunch.com/compare/?plan=pro&src=compare");
+    const compareQuerySlash = buildTrailingSlashRedirectResponse(compareQueryReq);
+    expect(compareQuerySlash?.status).toBe(301);
+    expect(compareQuerySlash?.headers.get("Location")).toBe("/compare?plan=pro&src=compare");
+    expect(compareQuerySlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      applySecurityHeaders(compareQuerySlash!, compareQueryReq).headers.get("Cache-Control"),
+    ).toBe("private, no-store");
+
+    const compareCookieReq = new Request("https://mc.hustlelaunch.com/compare/", {
+      headers: { cookie: "__session=jwt_tok" },
+    });
+    const compareCookieSlash = buildTrailingSlashRedirectResponse(compareCookieReq);
+    expect(compareCookieSlash?.status).toBe(301);
+    expect(compareCookieSlash?.headers.get("Location")).toBe("/compare");
+    expect(compareCookieSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      applySecurityHeaders(compareCookieSlash!, compareCookieReq).headers.get("Cache-Control"),
+    ).toBe("private, no-store");
+
+    const compareMultiSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare///"),
+    );
+    expect(compareMultiSlash?.status).toBe(301);
+    expect(compareMultiSlash?.headers.get("Location")).toBe("/compare");
+
+    const compareSeoMixed = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/COMPARE/Mission-Control-OS-vs-Screaming-Frog-and-Semrush/",
+      ),
+    );
+    expect(compareSeoMixed?.status).toBe(301);
+    expect(compareSeoMixed?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-screaming-frog-and-semrush",
+    );
+
+    const compareCrmSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/",
+      ),
+    );
+    expect(compareCrmSlash?.status).toBe(301);
+    expect(compareCrmSlash?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    );
+
+    const compareSocialSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup/"),
+    );
+    expect(compareSocialSlash?.status).toBe(301);
+    expect(compareSocialSlash?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-buffer-and-clickup",
+    );
+
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/compare/unknown-slug/"),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/compare/?__clerk_ticket=secret_tok"),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/compare/", {
+          headers: { Authorization: "Bearer tok" },
+        }),
+      ),
+    ).toBeNull();
 
     const useCasesMultiSlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/use-cases///"),

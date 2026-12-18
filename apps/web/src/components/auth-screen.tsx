@@ -8,8 +8,10 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import {
   buildAuthPath,
+  buildMarketingSearch,
   buildPathWithPlan,
   normalizeAuthNext,
+  normalizePlanAttributionSource,
 } from "@/lib/plan-intent";
 import { usePlanIntent } from "@/lib/use-plan-intent";
 import { normalizePlanIntent, PLANS } from "../../convex/lib/plans";
@@ -47,6 +49,9 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const urlPlan =
     normalizePlanIntent(routeSearch.plan) ??
     normalizePlanIntent(urlSearchParams?.get("plan"));
+  const urlSrc =
+    normalizePlanAttributionSource(routeSearch.src) ??
+    normalizePlanAttributionSource(urlSearchParams?.get("src"));
   const portalNext =
     normalizeAuthNext(routeSearch.next) ??
     normalizeAuthNext(urlSearchParams?.get("next"));
@@ -54,13 +59,16 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
 
   const pendingOrgTask = session?.currentTask?.key === "choose-organization";
 
-  const { planIntent, markSigningOut } = usePlanIntent({
+  const { planIntent, attributionSource, markSigningOut } = usePlanIntent({
     urlPlan,
+    urlSrc,
     suppressed: isPortalFlow,
     rehydrateDeps: [mounted, isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId],
   });
 
-  const effectivePlan = isPortalFlow ? null : (urlPlan ?? planIntent);
+  // Read strictly from hook state so markSigningOut(true) and portal suppression cannot be bypassed by URL params
+  const effectivePlan = isPortalFlow ? null : planIntent;
+  const effectiveSrc = isPortalFlow ? null : attributionSource;
   const selectedPlanMeta = effectivePlan ? PLANS[effectivePlan] : null;
   const hasCallbackParam = AUTH_CALLBACK_PARAMS.some(
     (key) => key in routeSearch || Boolean(urlSearchParams?.has(key)),
@@ -85,11 +93,11 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const signInFallbackUrl = isPortalFlow
     ? "/portal"
     : effectivePlan
-      ? buildPathWithPlan("/app/settings", effectivePlan)
+      ? buildPathWithPlan("/app/settings", effectivePlan, effectiveSrc)
       : "/app";
   const signUpFallbackUrl = isPortalFlow
     ? "/portal"
-    : buildPathWithPlan("/onboarding", effectivePlan);
+    : buildPathWithPlan("/onboarding", effectivePlan, effectiveSrc);
 
   return (
     <main className="min-h-dvh flex flex-col items-center justify-center px-3 py-8 sm:px-4 sm:py-12 gap-6 sm:gap-8">
@@ -155,14 +163,17 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
               <Button asChild className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center">
                 <Link
                   to="/select-agency"
-                  search={effectivePlan ? { plan: effectivePlan } : {}}
+                  search={buildMarketingSearch(effectivePlan, effectiveSrc)}
                 >
                   Select or create agency
                 </Link>
               </Button>
             ) : effectivePlan ? (
               <Button asChild className="min-h-[44px] w-full whitespace-normal h-auto py-2.5 text-center">
-                <Link to="/app/settings" search={{ plan: effectivePlan }}>
+                <Link
+                  to="/app/settings"
+                  search={buildMarketingSearch(effectivePlan, effectiveSrc)}
+                >
                   Continue to {PLANS[effectivePlan].label} billing
                 </Link>
               </Button>
@@ -193,7 +204,11 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             <SignIn
               routing="path"
               path="/sign-in"
-              signUpUrl={buildAuthPath("/sign-up", { plan: effectivePlan, next: portalNext })}
+              signUpUrl={buildAuthPath("/sign-up", {
+                plan: effectivePlan,
+                src: effectiveSrc,
+                next: portalNext,
+              })}
               // fallback (not force): session tasks like choose-organization can run
               fallbackRedirectUrl={signInFallbackUrl}
               appearance={clerkAppearance}
@@ -202,7 +217,11 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             <SignUp
               routing="path"
               path="/sign-up"
-              signInUrl={buildAuthPath("/sign-in", { plan: effectivePlan, next: portalNext })}
+              signInUrl={buildAuthPath("/sign-in", {
+                plan: effectivePlan,
+                src: effectiveSrc,
+                next: portalNext,
+              })}
               fallbackRedirectUrl={signUpFallbackUrl}
               appearance={clerkAppearance}
             />
@@ -221,7 +240,7 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         {!isPortalFlow ? (
           <Link
             to="/pricing"
-            search={effectivePlan ? { plan: effectivePlan } : {}}
+            search={buildMarketingSearch(effectivePlan, effectiveSrc)}
             className="inline-flex min-h-[44px] items-center px-3 text-[var(--color-brand-sky)] underline underline-offset-4 hover:text-[var(--color-mocha-text)]"
           >
             Compare plans

@@ -1,0 +1,532 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, CheckCircle2, Info } from "lucide-react";
+import {
+  MarketingBreadcrumb,
+  PublicFooter,
+  PublicHeader,
+} from "@/components/marketing/public-chrome";
+import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
+import { FaqSection } from "@/components/marketing/faq-section";
+import type { MarketingAuthState } from "@/lib/marketing-auth";
+import {
+  COMPARE_LIST,
+  USE_CASE_SPECS,
+  type CompareSpec,
+} from "@/lib/marketing-content";
+import { buildMarketingSearch } from "@/lib/plan-intent";
+import { PLANS, type PlanId } from "../../../convex/lib/plans";
+
+export function CompareDetailView({
+  spec,
+  auth,
+  selectedPlan = null,
+  activePlan = null,
+  hasActiveSubscription = false,
+}: {
+  spec: CompareSpec;
+  auth: MarketingAuthState;
+  selectedPlan?: PlanId | null;
+  activePlan?: PlanId | null;
+  hasActiveSubscription?: boolean;
+}) {
+  const siblingCompares = COMPARE_LIST.filter((item) => item.slug !== spec.slug);
+  const relatedUseCase = USE_CASE_SPECS[spec.relatedUseCaseSlug];
+  const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
+
+  const primaryLabel = auth.needsAgencySetup
+    ? "Finish agency setup"
+    : auth.isReadySignedIn
+      ? "Open Cockpit"
+      : "Create agency — free";
+
+  return (
+    <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-[#0b0b0f] focus:px-4 focus:py-2 focus:text-[14px] focus:font-semibold focus:text-white dark:focus:bg-white dark:focus:text-zinc-900"
+      >
+        Skip to content
+      </a>
+
+      <PublicHeader auth={auth} />
+
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
+        {/* Hero */}
+        <section className="relative overflow-hidden px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-12 lg:px-8 lg:pt-14">
+          <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+            <div className="absolute left-1/2 top-[-120px] h-[360px] w-[680px] -translate-x-1/2 rounded-full bg-gradient-to-r from-[#89dceb]/20 via-[#cba6f7]/15 to-[#f2cdcd]/20 blur-[70px] dark:from-[#89dceb]/10 dark:via-[#cba6f7]/10 dark:to-[#f2cdcd]/10" />
+          </div>
+
+          <div className="mx-auto max-w-[1040px]">
+            <MarketingBreadcrumb
+              items={[
+                { label: "Home", to: "/" },
+                { label: "Compare", to: "/compare" },
+                { label: spec.breadcrumbLabel },
+              ]}
+            />
+
+            <div className="mx-auto max-w-[780px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                {spec.eyebrow}
+              </p>
+              <h1 className="mt-2.5 text-[28px] font-bold leading-[1.06] tracking-[-0.03em] text-[#0b0b0f] sm:text-[44px] lg:text-[52px] dark:text-white">
+                {spec.headline}
+              </h1>
+              <p className="mx-auto mt-3.5 max-w-[660px] text-[15px] leading-6 text-zinc-600 sm:text-[17px] sm:leading-7 dark:text-zinc-300">
+                {spec.subheadline}
+              </p>
+
+              <div className="mx-auto mt-6 flex max-w-[420px] flex-col items-stretch gap-3 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
+                {auth.needsAgencySetup ? (
+                  <Link
+                    to="/select-agency"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    {primaryLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link
+                    to="/app"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    {primaryLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/sign-up"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    {primaryLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
+
+                <Link
+                  to="/pricing"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
+                </Link>
+              </div>
+
+              <p className="mt-3 text-[13px] text-zinc-600 dark:text-zinc-400">
+                Every core module included on Starter (${PLANS.starter.priceMonthly}/mo), Agency Pro
+                (${PLANS.pro.priceMonthly}/mo), and Enterprise (${PLANS.enterprise.priceMonthly}/mo)
+                + unlimited Client Portal users at $0 extra.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Honest Verdict & Fit Boundaries */}
+        <section
+          id="verdict"
+          aria-labelledby="compare-verdict-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1040px]">
+            <div className="mx-auto max-w-[720px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Transparent fit breakdown
+              </p>
+              <h2
+                id="compare-verdict-heading"
+                className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+              >
+                {spec.verdictHeading}
+              </h2>
+              <p className="mt-3 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                {spec.verdictBody}
+              </p>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+              <article className="rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 sm:p-6 dark:border-white/10 dark:bg-zinc-800/60">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  Best fit
+                </p>
+                <h3 className="mt-2 text-[17px] font-semibold text-zinc-900 dark:text-white">
+                  When Mission Control OS fits best
+                </h3>
+                <ul className="mt-3 space-y-2.5 text-[13px] leading-6 text-zinc-700 dark:text-zinc-300">
+                  {spec.whenMissionControlFits.map((point) => (
+                    <li key={point} className="flex items-start gap-2.5">
+                      <CheckCircle2
+                        className="mt-1 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+
+              <article className="rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 sm:p-6 dark:border-white/10 dark:bg-zinc-800/60">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                  Honest boundaries
+                </p>
+                <h3 className="mt-2 text-[17px] font-semibold text-zinc-900 dark:text-white">
+                  When you might keep {spec.competitorsLabel}
+                </h3>
+                <ul className="mt-3 space-y-2.5 text-[13px] leading-6 text-zinc-700 dark:text-zinc-300">
+                  {spec.whenAlternativeFits.map((point) => (
+                    <li key={point} className="flex items-start gap-2.5">
+                      <Info
+                        className="mt-1 h-4 w-4 shrink-0 text-sky-700 dark:text-sky-400"
+                        aria-hidden="true"
+                      />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* Side-by-Side Architecture & Workflow Matrix */}
+        <section
+          id="matrix"
+          aria-labelledby="compare-matrix-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 bg-[#FCFCF9] px-4 py-12 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1040px]">
+            <div className="mx-auto max-w-[700px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Side-by-side architecture
+              </p>
+              <h2
+                id="compare-matrix-heading"
+                className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+              >
+                {spec.matrixHeading}
+              </h2>
+              <p className="mt-3 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                Workflow comparison grounded strictly in implemented Mission Control OS
+                architecture—no fabricated competitor price estimates or unverified benchmarks.
+              </p>
+            </div>
+
+            <div className="mt-8 overflow-hidden rounded-2xl border border-black/[0.08] bg-white dark:border-white/10 dark:bg-zinc-900">
+              <table
+                role="table"
+                className="block w-full border-collapse text-left md:table"
+              >
+                <caption className="sr-only">
+                  Workflow and architecture comparison between Mission Control OS and{" "}
+                  {spec.competitorsLabel}
+                </caption>
+                <thead
+                  role="rowgroup"
+                  className="sr-only md:not-sr-only md:table-header-group md:border-b md:border-black/[0.08] md:bg-zinc-100/80 md:dark:border-white/10 md:dark:bg-zinc-950"
+                >
+                  <tr role="row" className="md:table-row">
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="md:table-cell md:w-[26%] md:px-5 md:py-4 md:text-[12px] md:font-semibold md:uppercase md:tracking-wider md:text-zinc-700 md:dark:text-zinc-300"
+                    >
+                      Workflow Dimension
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="md:table-cell md:w-[37%] md:px-5 md:py-4 md:text-[12px] md:font-semibold md:uppercase md:tracking-wider md:text-sky-800 md:dark:text-sky-300"
+                    >
+                      Mission Control OS
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="md:table-cell md:w-[37%] md:px-5 md:py-4 md:text-[12px] md:font-semibold md:uppercase md:tracking-wider md:text-zinc-700 md:dark:text-zinc-300"
+                    >
+                      {spec.competitorsLabel}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody
+                  role="rowgroup"
+                  className="block divide-y divide-black/[0.08] md:table-row-group dark:divide-white/10"
+                >
+                  {spec.matrixRows.map((row) => (
+                    <tr
+                      key={row.id}
+                      role="row"
+                      className="block p-4 md:table-row md:p-0 odd:bg-[#FCFCF9]/70 dark:odd:bg-zinc-950/40"
+                    >
+                      <th
+                        role="rowheader"
+                        scope="row"
+                        className="block pb-3 text-[14px] font-semibold text-zinc-900 md:table-cell md:w-[26%] md:px-5 md:py-4 md:align-top dark:text-white"
+                      >
+                        {row.dimension}
+                      </th>
+                      <td
+                        role="cell"
+                        className="flex flex-col gap-1 border-t border-black/[0.05] py-3 text-left text-[13px] leading-5 text-zinc-800 md:table-cell md:w-[37%] md:border-t-0 md:px-5 md:py-4 md:align-top dark:border-white/[0.06] dark:text-zinc-200"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 md:hidden dark:text-sky-300"
+                        >
+                          Mission Control OS
+                        </span>
+                        <span>{row.missionControl}</span>
+                      </td>
+                      <td
+                        role="cell"
+                        className="flex flex-col gap-1 border-t border-black/[0.05] py-3 text-left text-[13px] leading-5 text-zinc-600 md:table-cell md:w-[37%] md:border-t-0 md:px-5 md:py-4 md:align-top dark:border-white/[0.06] dark:text-zinc-300"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600 md:hidden dark:text-zinc-400"
+                        >
+                          {spec.competitorsLabel}
+                        </span>
+                        <span>{row.alternativeStack}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        {/* Core Capabilities */}
+        <section
+          id="capabilities"
+          aria-labelledby="compare-highlights-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1040px]">
+            <div className="mx-auto max-w-[680px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Built into one workspace
+              </p>
+              <h2
+                id="compare-highlights-heading"
+                className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+              >
+                What your agency gets out of the box
+              </h2>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {spec.highlights.map((item) => (
+                <article
+                  key={item.title}
+                  className="rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 dark:border-white/10 dark:bg-zinc-800/60"
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                    {item.badge}
+                  </p>
+                  <h3 className="mt-2 text-[16px] font-semibold text-zinc-900 dark:text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
+                    {item.body}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 3-Step Migration Path */}
+        <section
+          id="migration"
+          aria-labelledby="compare-migration-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 bg-[#FCFCF9] px-4 py-12 dark:bg-[#09090b] sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1040px]">
+            <div className="mx-auto max-w-[680px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Low-friction rollout
+              </p>
+              <h2
+                id="compare-migration-heading"
+                className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+              >
+                How agencies transition without halting client delivery
+              </h2>
+            </div>
+
+            <ol className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
+              {spec.migrationSteps.map((step) => (
+                <li
+                  key={step.step}
+                  className="rounded-2xl border border-black/[0.08] bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
+                >
+                  <p className="text-[12px] font-bold tracking-widest text-sky-700 tabular-nums dark:text-sky-400">
+                    STEP {step.step}
+                  </p>
+                  <h3 className="mt-2 text-[16px] font-semibold text-zinc-900 dark:text-white">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
+                    {step.detail}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* Flat Monthly Pricing Tiers */}
+        <section
+          id="compare-pricing"
+          aria-labelledby="compare-pricing-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[960px] text-center">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+              Flat monthly agency plans
+            </p>
+            <h2
+              id="compare-pricing-heading"
+              className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+            >
+              Every module included. Zero per-page or per-client taxes.
+            </h2>
+            <p className="mx-auto mt-3 max-w-[620px] text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+              Scale cleanly by agency staff seats synced to your Clerk Organization. Explore free
+              without a card and activate or switch tiers anytime in the Stripe Billing Portal.
+            </p>
+
+            <div className="mt-8">
+              <PricingTierCards
+                auth={auth}
+                highlightedPlan={selectedPlan}
+                activePlan={activePlan}
+                hasActiveSubscription={hasActiveSubscription}
+                attributionSource={spec.attributionSource}
+                headingAs="h3"
+              />
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[14px]">
+              <Link
+                to="/pricing"
+                hash="plan-estimator"
+                search={ctaSearch}
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              >
+                Open the Agency Seat &amp; Plan Estimator{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to={relatedUseCase.path}
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              >
+                Read the {relatedUseCase.breadcrumbLabel} deep dive{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Visible SSR FAQ matching FAQPage JSON-LD 1:1 */}
+        <FaqSection
+          id={`${spec.slug}-faq`}
+          eyebrow="Comparison FAQ"
+          heading={`Common questions: Mission Control OS vs. ${spec.competitorsLabel}`}
+          items={spec.faqs}
+          className="bg-[#FCFCF9] dark:bg-[#09090b]"
+        />
+
+        {/* Sibling comparisons & cross-links */}
+        <section
+          aria-labelledby="related-comparisons-heading"
+          className="border-t border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1040px]">
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                  More stack comparisons
+                </p>
+                <h2
+                  id="related-comparisons-heading"
+                  className="mt-2 text-[22px] font-semibold tracking-[-0.02em] text-zinc-900 sm:text-[26px] dark:text-white"
+                >
+                  Compare the rest of your agency stack
+                </h2>
+              </div>
+              <Link
+                to="/compare"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              >
+                View all stack comparisons{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {siblingCompares.map((sibling) => (
+                <article
+                  key={sibling.slug}
+                  className="flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 dark:border-white/10 dark:bg-zinc-800/60"
+                >
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                      {sibling.eyebrow}
+                    </p>
+                    <h3 className="mt-2 text-[17px] font-semibold text-zinc-900 dark:text-white">
+                      {sibling.navLabel}
+                    </h3>
+                    <p className="mt-2 text-[13px] leading-6 text-zinc-600 dark:text-zinc-300">
+                      {sibling.hubSummary}
+                    </p>
+                  </div>
+                  <div className="mt-4">
+                    <Link
+                      to={sibling.path}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                    >
+                      Compare {sibling.breadcrumbLabel}{" "}
+                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div className="mt-8 flex flex-col items-start justify-between gap-5 rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-5 sm:flex-row sm:items-center sm:p-6 dark:border-white/10 dark:bg-zinc-800/70">
+              <div className="space-y-1">
+                <h3 className="text-[18px] font-semibold text-zinc-900 dark:text-white">
+                  See the complete multi-tenant agency architecture
+                </h3>
+                <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                  Review our full 6-tool replacement breakdown on For Agencies or explore the
+                  interactive Agency Seat &amp; Plan Estimator.
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+                <Link
+                  to="/for-agencies"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  For Agencies overview
+                </Link>
+                <Link
+                  to="/pricing"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Pricing &amp; Estimator{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <PublicFooter auth={auth} />
+    </div>
+  );
+}

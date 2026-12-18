@@ -15,7 +15,7 @@ import {
   PLAN_CATALOG_LIST,
   PRICING_FAQS,
 } from "@/lib/marketing-content";
-import { validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildPricingJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
 
@@ -84,6 +84,7 @@ function PricingPage() {
                 highlightedPlan={effectivePlan}
                 activePlan={activePlan}
                 hasActiveSubscription={hasActiveSubscription}
+                attributionSource="pricing"
                 headingAs="h2"
               />
             </div>
@@ -115,6 +116,7 @@ function PricingPage() {
           initialPlan={search.plan ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
+          attributionSource="pricing_estimator"
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
@@ -245,7 +247,13 @@ function PricingPage() {
                   tasks, and isolated Client Portal inside one Clerk multi-tenant cockpit.
                 </p>
               </div>
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+                <Link
+                  to="/compare"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Compare Stacks <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
                 <Link
                   to="/use-cases"
                   className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
@@ -287,7 +295,7 @@ function PricingPage() {
               {auth.needsAgencySetup ? (
                 <Link
                   to="/select-agency"
-                  search={effectivePlan ? { plan: effectivePlan } : {}}
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -302,7 +310,7 @@ function PricingPage() {
               ) : (
                 <Link
                   to="/sign-up"
-                  search={effectivePlan ? { plan: effectivePlan } : {}}
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Create agency — free{" "}

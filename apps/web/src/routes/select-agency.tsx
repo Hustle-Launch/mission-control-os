@@ -12,9 +12,12 @@ import { LogoLockup } from "@/components/mc/logo";
 import { Button } from "@/components/mc/button";
 import { Input } from "@/components/mc/input";
 import {
+  buildMarketingSearch,
   buildPathWithPlan,
+  savePlanAttribution,
   savePlanIntent,
   validatePlanSearch,
+  type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import { usePlanIntent } from "@/lib/use-plan-intent";
 import { privatePageHead } from "@/lib/seo";
@@ -63,13 +66,17 @@ type AgencyDest = "/app" | "/onboarding" | "/app/settings";
  * Prefer hard navigation after org activation — Clerk TaskChooseOrganization
  * hangs forever on Continue when SPA routerPush/setActive never settles under Start.
  */
-function goToApp(dest: AgencyDest = "/app", plan: PlanId | null = null) {
+function goToApp(
+  dest: AgencyDest = "/app",
+  plan: PlanId | null = null,
+  src: PlanAttributionSource | null = null,
+) {
   if (dest === "/onboarding") {
-    window.location.assign(buildPathWithPlan("/onboarding", plan));
+    window.location.assign(buildPathWithPlan("/onboarding", plan, src));
   } else if (dest === "/app/settings") {
-    window.location.assign(buildPathWithPlan("/app/settings", plan));
+    window.location.assign(buildPathWithPlan("/app/settings", plan, src));
   } else if (plan) {
-    window.location.assign(buildPathWithPlan("/app/settings", plan));
+    window.location.assign(buildPathWithPlan("/app/settings", plan, src));
   } else {
     window.location.assign("/app");
   }
@@ -112,10 +119,12 @@ function SelectAgencyPage() {
 
   // Hydrate plan intent post-mount (after __root.tsx PlanIntentSessionSync reconciles).
   // Effect order in this component guarantees planIntentRef is populated before auto-redirect runs.
-  const { planIntent, planIntentRef, markSigningOut } = usePlanIntent({
-    urlPlan: search.plan,
-    rehydrateDeps: [isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId],
-  });
+  const { planIntent, planIntentRef, attributionSource, attributionSourceRef, markSigningOut } =
+    usePlanIntent({
+      urlPlan: search.plan,
+      urlSrc: search.src,
+      rehydrateDeps: [isLoaded, sessionLoaded, isSignedIn, pendingOrgTask, userId, orgId],
+    });
 
   const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
 
@@ -139,8 +148,10 @@ function SelectAgencyPage() {
     if (navigatedRef.current) return;
     navigatedRef.current = true;
     const plan = planIntentRef.current;
+    const src = attributionSourceRef.current;
     if (plan) savePlanIntent(plan);
-    goToApp(dest, plan);
+    if (src) savePlanAttribution(src);
+    goToApp(dest, plan, src);
   }
 
   useEffect(() => {
@@ -248,7 +259,7 @@ function SelectAgencyPage() {
             Sign in to continue
           </h1>
           <Button asChild className="min-h-[44px] w-full">
-            <Link to="/sign-in" search={planIntent ? { plan: planIntent } : {}}>
+            <Link to="/sign-in" search={buildMarketingSearch(planIntent, attributionSource)}>
               Sign in
             </Link>
           </Button>

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
+import { Route as CompareRouteImport } from './routes/compare'
 import { Route as ForAgenciesRouteImport } from './routes/for-agencies'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
@@ -38,6 +39,9 @@ import { Route as AppReportsRouteImport } from './routes/app/reports'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
 import { Route as AppSocialRouteImport } from './routes/app/social'
 import { Route as AppTasksRouteImport } from './routes/app/tasks'
+import { Route as CompareMissionControlOsVsBufferAndClickupRouteImport } from './routes/compare_.mission-control-os-vs-buffer-and-clickup'
+import { Route as CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport } from './routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics'
+import { Route as CompareMissionControlOsVsScreamingFrogAndSemrushRouteImport } from './routes/compare_.mission-control-os-vs-screaming-frog-and-semrush'
 import { Route as PortalOnboardingRouteImport } from './routes/portal_.onboarding'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
 import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
@@ -53,6 +57,11 @@ const IndexRoute = IndexRouteImport.update({
 const AppRoute = AppRouteImport.update({
   id: '/app',
   path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForAgenciesRoute = ForAgenciesRouteImport.update({
@@ -190,6 +199,24 @@ const AppTasksRoute = AppTasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => AppRoute,
 } as any)
+const CompareMissionControlOsVsBufferAndClickupRoute =
+  CompareMissionControlOsVsBufferAndClickupRouteImport.update({
+    id: '/compare_/mission-control-os-vs-buffer-and-clickup',
+    path: '/compare/mission-control-os-vs-buffer-and-clickup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute =
+  CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport.update({
+    id: '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics',
+    path: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const CompareMissionControlOsVsScreamingFrogAndSemrushRoute =
+  CompareMissionControlOsVsScreamingFrogAndSemrushRouteImport.update({
+    id: '/compare_/mission-control-os-vs-screaming-frog-and-semrush',
+    path: '/compare/mission-control-os-vs-screaming-frog-and-semrush',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const PortalOnboardingRoute = PortalOnboardingRouteImport.update({
   id: '/portal_/onboarding',
   path: '/portal/onboarding',
@@ -226,6 +253,7 @@ const UseCasesSocialApprovalsAndReportingRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/compare': typeof CompareRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
@@ -252,6 +280,9 @@ export interface FileRoutesByFullPath {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
+  '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -262,6 +293,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/compare': typeof CompareRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
@@ -288,6 +320,9 @@ export interface FileRoutesByTo {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
+  '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -300,6 +335,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
+  '/compare': typeof CompareRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
@@ -326,6 +362,9 @@ export interface FileRoutesById {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare_/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
+  '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare_/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal_/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
   '/sign-up/$': typeof SignUpSplatRoute
@@ -339,6 +378,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/app'
+    | '/compare'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
@@ -365,6 +405,9 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare/mission-control-os-vs-buffer-and-clickup'
+    | '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -375,6 +418,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/compare'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
@@ -401,6 +445,9 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare/mission-control-os-vs-buffer-and-clickup'
+    | '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -412,6 +459,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/app'
+    | '/compare'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
@@ -438,6 +486,9 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare_/mission-control-os-vs-buffer-and-clickup'
+    | '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare_/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal_/onboarding'
     | '/sign-in/$'
     | '/sign-up/$'
@@ -450,6 +501,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  CompareRoute: typeof CompareRoute
   ForAgenciesRoute: typeof ForAgenciesRoute
   OnboardingRoute: typeof OnboardingRoute
   PortalRoute: typeof PortalRoute
@@ -462,6 +514,9 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   UseCasesRoute: typeof UseCasesRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  CompareMissionControlOsVsBufferAndClickupRoute: typeof CompareMissionControlOsVsBufferAndClickupRoute
+  CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute: typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  CompareMissionControlOsVsScreamingFrogAndSemrushRoute: typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   PortalOnboardingRoute: typeof PortalOnboardingRoute
   UseCasesAgencyClientPortalRoute: typeof UseCasesAgencyClientPortalRoute
   UseCasesLocalSeoAuditsRoute: typeof UseCasesLocalSeoAuditsRoute
@@ -482,6 +537,13 @@ declare module '@tanstack/react-router' {
       path: '/app'
       fullPath: '/app'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/for-agencies': {
@@ -673,6 +735,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksRouteImport
       parentRoute: typeof AppRoute
     }
+    '/compare_/mission-control-os-vs-buffer-and-clickup': {
+      id: '/compare_/mission-control-os-vs-buffer-and-clickup'
+      path: '/compare/mission-control-os-vs-buffer-and-clickup'
+      fullPath: '/compare/mission-control-os-vs-buffer-and-clickup'
+      preLoaderRoute: typeof CompareMissionControlOsVsBufferAndClickupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics': {
+      id: '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+      path: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+      fullPath: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+      preLoaderRoute: typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare_/mission-control-os-vs-screaming-frog-and-semrush': {
+      id: '/compare_/mission-control-os-vs-screaming-frog-and-semrush'
+      path: '/compare/mission-control-os-vs-screaming-frog-and-semrush'
+      fullPath: '/compare/mission-control-os-vs-screaming-frog-and-semrush'
+      preLoaderRoute: typeof CompareMissionControlOsVsScreamingFrogAndSemrushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/portal_/onboarding': {
       id: '/portal_/onboarding'
       path: '/portal/onboarding'
@@ -781,6 +864,7 @@ const SignUpRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  CompareRoute: CompareRoute,
   ForAgenciesRoute: ForAgenciesRoute,
   OnboardingRoute: OnboardingRoute,
   PortalRoute: PortalRoute,
@@ -793,6 +877,12 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   UseCasesRoute: UseCasesRoute,
   ApiSplatRoute: ApiSplatRoute,
+  CompareMissionControlOsVsBufferAndClickupRoute:
+    CompareMissionControlOsVsBufferAndClickupRoute,
+  CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute:
+    CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute,
+  CompareMissionControlOsVsScreamingFrogAndSemrushRoute:
+    CompareMissionControlOsVsScreamingFrogAndSemrushRoute,
   PortalOnboardingRoute: PortalOnboardingRoute,
   UseCasesAgencyClientPortalRoute: UseCasesAgencyClientPortalRoute,
   UseCasesLocalSeoAuditsRoute: UseCasesLocalSeoAuditsRoute,

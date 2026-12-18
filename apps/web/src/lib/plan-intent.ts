@@ -1,19 +1,92 @@
 /**
- * Pure plan-intent persistence & TanStack Router `validateSearch` helpers.
+ * Pure plan-intent & closed-allowlist zero-PII attribution persistence + TanStack Router
+ * `validateSearch` helpers.
  * Zero React/Convex imports — safe in SSR, browser routes, and bun unit tests.
  */
 
 import { normalizePlanIntent, type PlanId } from "../../convex/lib/plans";
 
 export const PLAN_INTENT_STORAGE_KEY = "mc.plan.intent";
+export const PLAN_ATTRIBUTION_STORAGE_KEY = "mc.plan.src";
 export const PLAN_INTENT_USER_KEY = "mc.plan.intent.user";
 export const PLAN_INTENT_ORG_KEY = "mc.plan.intent.org";
 
 export type BillingCallbackStatus = "success" | "cancel";
 export type AuthNextTarget = "/portal";
 
-const BLOCKED_SEARCH_KEYS = new Set(["plan", "next", "__proto__", "constructor", "prototype"]);
+/**
+ * Strictly closed allowlist of zero-PII acquisition surfaces.
+ * Any unrecognized, arbitrary, or user-supplied string is discarded fail-closed.
+ */
+export const PLAN_ATTRIBUTION_SOURCES = [
+  "home",
+  "pricing",
+  "pricing_estimator",
+  "for_agencies",
+  "for_agencies_estimator",
+  "use_cases",
+  "use_case_seo_audits",
+  "use_case_client_portal",
+  "use_case_social_reporting",
+  "compare",
+  "compare_estimator",
+  "compare_seo_crawlers",
+  "compare_agency_crm_portals",
+  "compare_social_delivery",
+] as const;
+
+export type PlanAttributionSource = (typeof PLAN_ATTRIBUTION_SOURCES)[number];
+
+const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
+
+/**
+ * Static, concise (<= 24 chars), zero-PII display labels for subtle onboarding context.
+ */
+export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
+  home: "Home",
+  pricing: "Pricing",
+  pricing_estimator: "Seat Estimator",
+  for_agencies: "For Agencies",
+  for_agencies_estimator: "Agency Estimator",
+  use_cases: "Use Cases",
+  use_case_seo_audits: "Local SEO Audits",
+  use_case_client_portal: "Client Portal & CRM",
+  use_case_social_reporting: "Social & Reporting",
+  compare: "Stack Comparisons",
+  compare_estimator: "Compare Estimator",
+  compare_seo_crawlers: "SEO Crawler Compare",
+  compare_agency_crm_portals: "CRM & Portal Compare",
+  compare_social_delivery: "Social & PM Compare",
+};
+
+const BLOCKED_SEARCH_KEYS = new Set([
+  "plan",
+  "src",
+  "next",
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 const SAFE_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
+
+/** Strictly check membership in the closed attribution allowlist (never `in` on objects). */
+export function isPlanAttributionSource(value: unknown): value is PlanAttributionSource {
+  return typeof value === "string" && PLAN_ATTRIBUTION_SOURCE_SET.has(value);
+}
+
+/** Normalize a query-param or storage attribution string into a canonical allowlisted ID or null. */
+export function normalizePlanAttributionSource(raw: unknown): PlanAttributionSource | null {
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase();
+  return isPlanAttributionSource(normalized) ? normalized : null;
+}
+
+/** Look up a static, zero-PII display label for an allowlisted attribution source. */
+export function getPlanAttributionLabel(
+  src: PlanAttributionSource | null | undefined,
+): string | null {
+  return isPlanAttributionSource(src) ? PLAN_ATTRIBUTION_LABELS[src] : null;
+}
 
 /** Strictly allowlist post-auth return destinations (currently only `/portal`). */
 export function normalizeAuthNext(raw: unknown): AuthNextTarget | null {
@@ -23,60 +96,99 @@ export function normalizeAuthNext(raw: unknown): AuthNextTarget | null {
 }
 
 /**
+ * Build a cleanly typed TanStack Router search object containing only allowlisted `plan` and `src`.
+ */
+export function buildMarketingSearch(
+  plan?: PlanId | null,
+  src?: PlanAttributionSource | null,
+): { plan?: PlanId; src?: PlanAttributionSource } {
+  const normalizedPlan = normalizePlanIntent(plan);
+  const normalizedSrc = normalizePlanAttributionSource(src);
+  return {
+    ...(normalizedPlan ? { plan: normalizedPlan } : {}),
+    ...(normalizedSrc ? { src: normalizedSrc } : {}),
+  };
+}
+
+/**
  * Validate route search params for auth/onboarding routes without stripping
  * unrelated Clerk/OAuth callback params (`__clerk_ticket`, `code`, `state`, etc.).
- * Blocks prototype-mutating keys and drops invalid `plan` / `next` values cleanly.
+ * Blocks prototype-mutating keys and case-variant `plan`/`src`/`next` keys,
+ * dropping invalid values fail-closed.
  */
 export function validatePlanSearch(
   search: Record<string, unknown>,
-): Record<string, unknown> & { plan?: PlanId; next?: AuthNextTarget } {
+): Record<string, unknown> & {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  next?: AuthNextTarget;
+} {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(search)) {
-    if (BLOCKED_SEARCH_KEYS.has(k)) continue;
+    if (BLOCKED_SEARCH_KEYS.has(k.toLowerCase())) continue;
     out[k] = v;
   }
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
-  const normalized = normalizePlanIntent(rawPlan);
-  if (normalized) {
-    out.plan = normalized;
+  const normalizedPlan = normalizePlanIntent(rawPlan);
+  if (normalizedPlan) {
+    out.plan = normalizedPlan;
+  }
+  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const normalizedSrc = normalizePlanAttributionSource(rawSrc);
+  if (normalizedSrc) {
+    out.src = normalizedSrc;
   }
   const rawNext = Object.prototype.hasOwnProperty.call(search, "next") ? search.next : undefined;
   const normalizedNext = normalizeAuthNext(rawNext);
   if (normalizedNext) {
     out.next = normalizedNext;
   }
-  return out as Record<string, unknown> & { plan?: PlanId; next?: AuthNextTarget };
+  return out as Record<string, unknown> & {
+    plan?: PlanId;
+    src?: PlanAttributionSource;
+    next?: AuthNextTarget;
+  };
 }
 
 /**
- * Strict search validator for public marketing routes like `/pricing` and `/for-agencies`:
- * discards unknown query parameters instead of passing them through into validated search state.
+ * Strict search validator for public marketing routes (`/pricing`, `/for-agencies`, `/use-cases*`,
+ * `/compare*`): discards unknown query parameters instead of passing them into validated search state.
  */
 export function validateStrictPlanSearch(
   search: Record<string, unknown>,
-): { plan?: PlanId } {
+): { plan?: PlanId; src?: PlanAttributionSource } {
+  const out: { plan?: PlanId; src?: PlanAttributionSource } = {};
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
   const plan = normalizePlanIntent(rawPlan);
-  return plan ? { plan } : {};
+  if (plan) out.plan = plan;
+  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const src = normalizePlanAttributionSource(rawSrc);
+  if (src) out.src = src;
+  return out;
 }
 
 /**
- * Validate `/app/settings` search params (`plan`, `billing`, `session_id`)
+ * Validate `/app/settings` search params (`plan`, `src`, `billing`, `session_id`)
  * while discarding invalid keys cleanly instead of letting malformed values overwrite state.
  */
 export function validateSettingsSearch(search: Record<string, unknown>): {
   plan?: PlanId;
+  src?: PlanAttributionSource;
   billing?: BillingCallbackStatus;
   session_id?: string;
 } {
   const out: {
     plan?: PlanId;
+    src?: PlanAttributionSource;
     billing?: BillingCallbackStatus;
     session_id?: string;
   } = {};
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
   const plan = normalizePlanIntent(rawPlan);
   if (plan) out.plan = plan;
+  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const src = normalizePlanAttributionSource(rawSrc);
+  if (src) out.src = src;
   const rawBilling = Object.prototype.hasOwnProperty.call(search, "billing")
     ? search.billing
     : undefined;
@@ -96,35 +208,62 @@ export function validateSettingsSearch(search: Record<string, unknown>): {
 }
 
 /**
- * Append allowlisted `?plan=` onto a relative destination path safely,
- * preserving any `#hash` fragment after the query string and rejecting non-relative paths.
+ * Append allowlisted `plan` and/or `src` onto a relative destination path safely via `URLSearchParams`
+ * (deduplicating existing keys), preserving any `#hash` fragment and unrelated query params while
+ * rejecting non-relative, protocol-relative (`//`), backslash-prefixed (`/\`), or control-char paths.
  */
-export function buildPathWithPlan(basePath: string, plan: PlanId | null | undefined): string {
-  if (!basePath.startsWith("/") || basePath.startsWith("//")) {
+export function buildPathWithPlan(
+  basePath: string,
+  plan: PlanId | null | undefined,
+  src?: PlanAttributionSource | null | undefined,
+): string {
+  if (
+    !basePath.startsWith("/") ||
+    basePath.startsWith("//") ||
+    basePath.startsWith("/\\") ||
+    /[\r\n\0]/.test(basePath)
+  ) {
     return "/";
   }
-  const normalized = normalizePlanIntent(plan);
-  if (!normalized) return basePath;
+  const normalizedPlan = normalizePlanIntent(plan);
+  const normalizedSrc = normalizePlanAttributionSource(src);
+  if (!normalizedPlan && !normalizedSrc) return basePath;
+
   const hashIdx = basePath.indexOf("#");
   const pathAndQuery = hashIdx >= 0 ? basePath.slice(0, hashIdx) : basePath;
   const hash = hashIdx >= 0 ? basePath.slice(hashIdx) : "";
-  const sep = pathAndQuery.includes("?") ? "&" : "?";
-  return `${pathAndQuery}${sep}plan=${normalized}${hash}`;
+  const queryIdx = pathAndQuery.indexOf("?");
+  const pathname = queryIdx >= 0 ? pathAndQuery.slice(0, queryIdx) : pathAndQuery;
+  const existingQuery = queryIdx >= 0 ? pathAndQuery.slice(queryIdx + 1) : "";
+
+  const params = new URLSearchParams(existingQuery);
+  if (normalizedPlan) {
+    params.set("plan", normalizedPlan);
+  }
+  if (normalizedSrc) {
+    params.set("src", normalizedSrc);
+  }
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}${hash}` : `${pathname}${hash}`;
 }
 
 /**
- * Build a safe relative auth route URL carrying allowlisted `next` (takes precedence for portal)
- * or `plan` intent.
+ * Build a safe relative auth route URL carrying allowlisted `next` (takes strict precedence for portal,
+ * omitting both `plan` and `src`) or `plan` + `src` intent.
  */
 export function buildAuthPath(
   basePath: "/sign-in" | "/sign-up",
-  opts: { plan?: PlanId | null; next?: AuthNextTarget | null },
+  opts: {
+    plan?: PlanId | null;
+    src?: PlanAttributionSource | null;
+    next?: AuthNextTarget | null;
+  },
 ): string {
   const safeNext = normalizeAuthNext(opts.next);
   if (safeNext) {
     return `${basePath}?next=${encodeURIComponent(safeNext)}`;
   }
-  return buildPathWithPlan(basePath, opts.plan);
+  return buildPathWithPlan(basePath, opts.plan, opts.src);
 }
 
 export function savePlanIntent(plan: PlanId | null | undefined): void {
@@ -158,10 +297,43 @@ export function clearPlanIntent(): void {
   }
 }
 
+export function savePlanAttribution(src: PlanAttributionSource | null | undefined): void {
+  if (typeof window === "undefined") return;
+  const normalized = normalizePlanAttributionSource(src);
+  if (!normalized) return;
+  try {
+    if (window.sessionStorage.getItem(PLAN_ATTRIBUTION_STORAGE_KEY) !== normalized) {
+      window.sessionStorage.setItem(PLAN_ATTRIBUTION_STORAGE_KEY, normalized);
+    }
+  } catch {
+    /* ignore storage quota or private-mode restrictions */
+  }
+}
+
+export function loadPlanAttribution(): PlanAttributionSource | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return normalizePlanAttributionSource(
+      window.sessionStorage.getItem(PLAN_ATTRIBUTION_STORAGE_KEY),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function clearPlanAttribution(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PLAN_ATTRIBUTION_STORAGE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
- * Sync stored session markers to clear stale plan intent ONLY on:
+ * Sync stored session markers to clear stale plan intent AND attribution ONLY on:
  * 1. Signed-in -> signed-out transitions (including hard-reload `<UserButton />` sign-out),
- *    never wiping anonymous `/sign-up?plan=...` sessions.
+ *    never wiping anonymous `/sign-up?plan=...&src=...` sessions.
  * 2. Concrete user-to-user switches (`prevUser !== "signed_in" && currentUser !== prevUser`),
  *    never wiping intent when a pending session resolves its `userId` (`"signed_in" -> "user_1"`).
  * 3. Real org-to-org switches (`prevOrgId !== null && orgId !== null && prevOrgId !== orgId`),
@@ -182,6 +354,7 @@ export function reconcilePlanIntentSession(opts: {
     if (!opts.isSignedIn && !opts.pendingOrgTask) {
       if (prevUser) {
         window.sessionStorage.removeItem(PLAN_INTENT_STORAGE_KEY);
+        window.sessionStorage.removeItem(PLAN_ATTRIBUTION_STORAGE_KEY);
         window.sessionStorage.removeItem(PLAN_INTENT_USER_KEY);
         window.sessionStorage.removeItem(PLAN_INTENT_ORG_KEY);
       }
@@ -193,6 +366,7 @@ export function reconcilePlanIntentSession(opts: {
     if (currentUser) {
       if (prevUser && prevUser !== "signed_in" && prevUser !== currentUser) {
         window.sessionStorage.removeItem(PLAN_INTENT_STORAGE_KEY);
+        window.sessionStorage.removeItem(PLAN_ATTRIBUTION_STORAGE_KEY);
         window.sessionStorage.removeItem(PLAN_INTENT_ORG_KEY);
         effectivePrevOrg = null;
       }
@@ -207,6 +381,7 @@ export function reconcilePlanIntentSession(opts: {
     if (currentOrg) {
       if (effectivePrevOrg && effectivePrevOrg !== currentOrg) {
         window.sessionStorage.removeItem(PLAN_INTENT_STORAGE_KEY);
+        window.sessionStorage.removeItem(PLAN_ATTRIBUTION_STORAGE_KEY);
       }
       if (effectivePrevOrg !== currentOrg) {
         window.sessionStorage.setItem(PLAN_INTENT_ORG_KEY, currentOrg);

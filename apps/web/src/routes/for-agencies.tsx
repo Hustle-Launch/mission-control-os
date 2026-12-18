@@ -24,7 +24,7 @@ import {
   FOR_AGENCIES_FAQS,
   STACK_REPLACEMENTS,
 } from "@/lib/marketing-content";
-import { validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import {
   buildForAgenciesJsonLd,
   GITHUB_REPO_URL,
@@ -94,19 +94,33 @@ function ForAgenciesPage() {
               </p>
 
               <div className="mx-auto mt-7 flex max-w-[420px] flex-col items-stretch gap-3 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
-                <Link
-                  to={auth.cockpitDest}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                >
-                  {auth.needsAgencySetup
-                    ? "Finish agency setup"
-                    : auth.isReadySignedIn
-                      ? "Open Cockpit"
-                      : "Create agency — free"}{" "}
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </Link>
+                {auth.needsAgencySetup ? (
+                  <Link
+                    to="/select-agency"
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link
+                    to="/app"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Open Cockpit <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/sign-up"
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Create agency — free <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
                 <Link
                   to="/pricing"
+                  search={buildMarketingSearch(effectivePlan, "for_agencies")}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[15px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto sm:text-[14px] dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   View flat pricing ($99–$699/mo)
@@ -329,16 +343,24 @@ function ForAgenciesPage() {
                 highlightedPlan={effectivePlan}
                 activePlan={activePlan}
                 hasActiveSubscription={hasActiveSubscription}
+                attributionSource="for_agencies"
               />
             </div>
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[14px]">
               <Link
                 to="/pricing"
-                search={effectivePlan ? { plan: effectivePlan } : {}}
+                search={buildMarketingSearch(effectivePlan, "for_agencies")}
                 className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
                 Compare full feature matrix &amp; billing FAQ{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/compare"
+                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              >
+                Compare vs. agency tool stacks{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <Link
@@ -366,6 +388,7 @@ function ForAgenciesPage() {
           initialPlan={search.plan ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
+          attributionSource="for_agencies_estimator"
           showPricingLink
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"

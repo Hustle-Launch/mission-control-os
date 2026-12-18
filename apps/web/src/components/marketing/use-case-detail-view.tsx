@@ -7,7 +7,8 @@ import {
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { USE_CASE_LIST, type UseCaseSpec } from "@/lib/marketing-content";
+import { COMPARE_SPECS, USE_CASE_LIST, type UseCaseSpec } from "@/lib/marketing-content";
+import { buildMarketingSearch } from "@/lib/plan-intent";
 import { PLANS, type PlanId } from "../../../convex/lib/plans";
 
 export function UseCaseDetailView({
@@ -20,6 +21,8 @@ export function UseCaseDetailView({
   selectedPlan?: PlanId | null;
 }) {
   const siblingCases = USE_CASE_LIST.filter((item) => item.slug !== spec.slug);
+  const relatedCompare = COMPARE_SPECS[spec.relatedCompareSlug];
+  const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
 
   const primaryLabel = auth.needsAgencySetup
     ? "Finish agency setup"
@@ -69,7 +72,7 @@ export function UseCaseDetailView({
                 {auth.needsAgencySetup ? (
                   <Link
                     to="/select-agency"
-                    search={selectedPlan ? { plan: selectedPlan } : {}}
+                    search={ctaSearch}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     {primaryLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -84,7 +87,7 @@ export function UseCaseDetailView({
                 ) : (
                   <Link
                     to="/sign-up"
-                    search={selectedPlan ? { plan: selectedPlan } : {}}
+                    search={ctaSearch}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     {primaryLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -93,7 +96,7 @@ export function UseCaseDetailView({
 
                 <Link
                   to="/pricing"
-                  search={selectedPlan ? { plan: selectedPlan } : {}}
+                  search={ctaSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
@@ -286,9 +289,17 @@ export function UseCaseDetailView({
                   disconnected agency tools.
                 </p>
               </div>
-              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
+              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+                <Link
+                  to={relatedCompare.path}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Compare vs. {relatedCompare.competitorsLabel}{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
                 <Link
                   to="/pricing"
+                  search={ctaSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Estimate seats &amp; pricing{" "}

@@ -29,6 +29,10 @@ export const PUBLIC_MARKETING_PATHS: ReadonlySet<string> = new Set([
   "/use-cases/local-seo-audits",
   "/use-cases/agency-client-portal",
   "/use-cases/social-approvals-and-reporting",
+  "/compare",
+  "/compare/mission-control-os-vs-screaming-frog-and-semrush",
+  "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+  "/compare/mission-control-os-vs-buffer-and-clickup",
   "/terms",
   "/privacy",
   "/refunds",
@@ -124,11 +128,16 @@ export function buildTrailingSlashRedirectResponse(request: Request): Response |
     return null;
   }
 
+  const cacheControl =
+    hasClerkSessionCookie(request.headers) || url.search.length > 0
+      ? "private, no-store"
+      : "public, max-age=300";
+
   return new Response(null, {
     status: 301,
     headers: {
       Location: `${canonicalPath}${url.search}`,
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": cacheControl,
     },
   });
 }

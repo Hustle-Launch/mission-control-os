@@ -1,0 +1,296 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
+import {
+  MarketingBreadcrumb,
+  PublicFooter,
+  PublicHeader,
+} from "@/components/marketing/public-chrome";
+import { PlanEstimator } from "@/components/marketing/plan-estimator";
+import { FaqSection } from "@/components/marketing/faq-section";
+import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
+import {
+  COMPARE_HUB_FAQS,
+  COMPARE_HUB_META,
+  COMPARE_LIST,
+} from "@/lib/marketing-content";
+import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildCompareIndexJsonLd, publicPageHead } from "@/lib/seo";
+import { PLANS } from "../../convex/lib/plans";
+
+const COMPARE_HUB_JSON_LD = buildCompareIndexJsonLd();
+
+export const Route = createFileRoute("/compare")({
+  validateSearch: validateStrictPlanSearch,
+  head: () =>
+    publicPageHead({
+      title: COMPARE_HUB_META.title,
+      description: COMPARE_HUB_META.description,
+      path: "/compare",
+      ogImage: COMPARE_HUB_META.ogImage,
+      ogImageAlt: COMPARE_HUB_META.ogImageAlt,
+      jsonLd: COMPARE_HUB_JSON_LD,
+    }),
+  component: CompareHubPage,
+});
+
+function CompareHubPage() {
+  const search = Route.useSearch();
+  const auth = useMarketingAuth();
+  const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const hubCtaSearch = buildMarketingSearch(search.plan ?? null, "compare");
+
+  return (
+    <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-[#0b0b0f] focus:px-4 focus:py-2 focus:text-[14px] focus:font-semibold focus:text-white dark:focus:bg-white dark:focus:text-zinc-900"
+      >
+        Skip to content
+      </a>
+
+      <PublicHeader auth={auth} />
+
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
+        {/* Hero */}
+        <section className="relative overflow-hidden px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-12 lg:px-8 lg:pt-14">
+          <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+            <div className="absolute left-1/2 top-[-120px] h-[360px] w-[680px] -translate-x-1/2 rounded-full bg-gradient-to-r from-[#89dceb]/20 via-[#cba6f7]/15 to-[#f2cdcd]/20 blur-[70px] dark:from-[#89dceb]/10 dark:via-[#cba6f7]/10 dark:to-[#f2cdcd]/10" />
+          </div>
+
+          <div className="mx-auto max-w-[1040px]">
+            <MarketingBreadcrumb
+              items={[{ label: "Home", to: "/" }, { label: "Compare" }]}
+            />
+
+            <div className="mx-auto max-w-[780px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Agency stack comparisons
+              </p>
+              <h1 className="mt-2.5 text-[28px] font-bold leading-[1.06] tracking-[-0.03em] text-[#0b0b0f] sm:text-[44px] lg:text-[52px] dark:text-white">
+                How Mission Control OS compares to stitching six agency tools together.
+              </h1>
+              <p className="mx-auto mt-3.5 max-w-[660px] text-[15px] leading-6 text-zinc-600 sm:text-[17px] sm:leading-7 dark:text-zinc-300">
+                Consolidate local Rust technical SEO crawling (mc-agent), partitioned Agency and
+                per-client CRMs, delivery projects, a look-ahead social approval calendar, saved
+                audit snapshots, automations, webhooks, and an isolated unlimited Client Portal into
+                one flat tier (${PLANS.starter.priceMonthly} / ${PLANS.pro.priceMonthly} / $
+                {PLANS.enterprise.priceMonthly}).
+              </p>
+
+              <div className="mx-auto mt-6 flex max-w-[420px] flex-col items-stretch gap-3 sm:max-w-none sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
+                {auth.needsAgencySetup ? (
+                  <Link
+                    to="/select-agency"
+                    search={hubCtaSearch}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link
+                    to="/app"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Open Cockpit <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/sign-up"
+                    search={hubCtaSearch}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3 text-[14px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition hover:bg-zinc-800 sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Create agency — free <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
+
+                <Link
+                  to="/pricing"
+                  search={hubCtaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
+                </Link>
+              </div>
+            </div>
+
+            {/* Flat Consolidation Pillars */}
+            <ul
+              role="list"
+              className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3"
+            >
+              <li className="rounded-2xl border border-black/[0.08] bg-white p-4 text-left dark:border-white/10 dark:bg-zinc-900">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                  Zero Crawl Credits
+                </p>
+                <p className="mt-1 text-[14px] font-semibold text-zinc-900 dark:text-white">
+                  Local Rust mc-agent + Playwright CWV
+                </p>
+                <p className="mt-1 text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                  Run audits on your own hardware with CLI --max-pages caps, automatic HTTP
+                  fallback, and live Convex triage.
+                </p>
+              </li>
+              <li className="rounded-2xl border border-black/[0.08] bg-white p-4 text-left dark:border-white/10 dark:bg-zinc-900">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  Unlimited Client Portal ($0)
+                </p>
+                <p className="mt-1 text-[14px] font-semibold text-zinc-900 dark:text-white">
+                  Isolated /portal outside staff seats
+                </p>
+                <p className="mt-1 text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                  Invite external stakeholders to shared findings, health trends, contacts, and CSV
+                  exports without touching Clerk staff seat caps.
+                </p>
+              </li>
+              <li className="rounded-2xl border border-black/[0.08] bg-white p-4 text-left dark:border-white/10 dark:bg-zinc-900">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                  Flat Agency Tiers
+                </p>
+                <p className="mt-1 text-[14px] font-semibold text-zinc-900 dark:text-white">
+                  ${PLANS.starter.priceMonthly} / ${PLANS.pro.priceMonthly} / $
+                  {PLANS.enterprise.priceMonthly} per month
+                </p>
+                <p className="mt-1 text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                  {PLANS.starter.seats}, {PLANS.pro.seats}, or {PLANS.enterprise.seats} Clerk-synced
+                  staff seats with every CRM, audit, social, reporting, and webhook module included.
+                </p>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        {/* 3 Comparison Guides */}
+        <section
+          id="comparisons"
+          aria-labelledby="compare-grid-heading"
+          className="scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-white px-4 py-12 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-16 lg:px-8"
+        >
+          <div className="mx-auto max-w-[1120px]">
+            <div className="mx-auto max-w-[700px] text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                Side-by-side buyer guides
+              </p>
+              <h2
+                id="compare-grid-heading"
+                className="mt-2.5 text-[24px] font-semibold tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+              >
+                Pick the part of your agency stack you want to compare
+              </h2>
+              <p className="mt-3 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                Every guide contrasts real Mission Control OS workflows against specialized stacks
+                and calls out transparently when keeping an existing tool makes sense.
+              </p>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
+              {COMPARE_LIST.map((item, idx) => (
+                <article
+                  key={item.slug}
+                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-6 dark:border-white/10 dark:bg-zinc-800/60"
+                >
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                      Comparison 0{idx + 1} · {item.breadcrumbLabel}
+                    </p>
+                    <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
+                      {item.navLabel}
+                    </h3>
+                    <p className="mt-2.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                      {item.hubSummary}
+                    </p>
+
+                    <ul className="mt-4 space-y-2 border-t border-black/[0.06] pt-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
+                      {item.highlights.slice(0, 3).map((hl) => (
+                        <li key={hl.title} className="flex items-start gap-2">
+                          <CheckCircle2
+                            className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                          <span>{hl.title}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="mt-6">
+                    <Link
+                      to={item.path}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                    >
+                      Read {item.breadcrumbLabel} guide{" "}
+                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Direct <main> child PlanEstimator (owns its own <section> + <h2>) */}
+        <PlanEstimator
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="compare_estimator"
+          showPricingLink
+          className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
+        {/* Explore Related Agency Pages */}
+        <section
+          aria-labelledby="compare-explore-heading"
+          className="border-b border-black/[0.06] bg-white px-4 py-10 dark:border-white/10 dark:bg-zinc-900 sm:px-6 sm:py-12 lg:px-8"
+        >
+          <div className="mx-auto flex max-w-[1040px] flex-col items-start justify-between gap-4 rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-5 sm:flex-row sm:items-center sm:p-6 dark:border-white/10 dark:bg-zinc-800/70">
+            <div className="space-y-1">
+              <h2
+                id="compare-explore-heading"
+                className="text-[18px] font-semibold text-zinc-900 dark:text-white"
+              >
+                Want workflow playbooks or the full feature matrix?
+              </h2>
+              <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                Dive into step-by-step agency use cases, our 6-tool replacement overview, or the
+                tier-by-tier Pricing feature comparison.
+              </p>
+            </div>
+            <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <Link
+                to="/use-cases"
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              >
+                Use Cases <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/for-agencies"
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              >
+                For Agencies <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/pricing"
+                search={hubCtaSearch}
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+              >
+                Full Pricing <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Visible SSR FAQ matching FAQPage JSON-LD 1:1 */}
+        <FaqSection
+          id="compare-faq"
+          eyebrow="Comparison FAQ"
+          heading="Questions about consolidating your agency stack"
+          items={COMPARE_HUB_FAQS}
+          className="bg-[#FCFCF9] dark:bg-[#09090b]"
+        />
+      </main>
+
+      <PublicFooter auth={auth} />
+    </div>
+  );
+}

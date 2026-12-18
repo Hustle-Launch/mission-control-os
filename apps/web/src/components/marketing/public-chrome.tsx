@@ -7,7 +7,7 @@ import { useMarketingAuth, type MarketingAuthState } from "@/lib/marketing-auth"
 
 export type BreadcrumbEntry = {
   readonly label: string;
-  readonly to?: "/" | "/use-cases";
+  readonly to?: "/" | "/use-cases" | "/compare";
 };
 
 export function MarketingBreadcrumb({ items }: { items: ReadonlyArray<BreadcrumbEntry> }) {
@@ -55,20 +55,21 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
   const { isReadySignedIn, needsAgencySetup } = auth ?? internalAuth;
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const isUseCasesChild = pathname.startsWith("/use-cases/");
+  const isCompareChild = pathname.startsWith("/compare/");
 
   const desktopLinkBase =
-    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full px-[10px] py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white";
+    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full px-[8px] xl:px-[10px] py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white";
   const desktopLinkActive =
-    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-[10px] py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white";
+    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-[8px] xl:px-[10px] py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white";
 
   const mobileLinkBase =
-    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[6px] transition hover:text-zinc-900 dark:hover:text-white";
+    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] transition hover:text-zinc-900 dark:hover:text-white";
   const mobileLinkActive =
-    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[6px] font-semibold text-zinc-900 underline underline-offset-4 dark:text-white";
+    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] font-semibold text-zinc-900 underline underline-offset-4 dark:text-white";
 
   return (
     <header className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#FCFCF9]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#FCFCF9]/80 dark:border-white/10 dark:bg-[#09090b]/90 dark:supports-[backdrop-filter]:bg-[#09090b]/80">
-      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-4 lg:px-8">
+      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-2 lg:px-6 xl:gap-4 xl:px-8">
         <Link
           to="/"
           activeOptions={{ exact: true }}
@@ -100,6 +101,14 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             activeProps={{ className: desktopLinkActive }}
           >
             Use Cases
+          </Link>
+          <Link
+            to="/compare"
+            activeOptions={{ exact: true }}
+            className={isCompareChild ? desktopLinkActive : desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
+          >
+            Compare
           </Link>
           <Link
             to="/for-agencies"
@@ -188,7 +197,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
       {/* Mobile & tablet secondary nav strip: zero overflow at 375px, >=44px touch targets */}
       <nav
         aria-label="Mobile quick links"
-        className="flex items-center justify-around border-t border-black/[0.06] px-[6px] text-[12px] font-medium text-zinc-700 sm:text-[13px] lg:hidden dark:border-white/10 dark:text-zinc-300"
+        className="flex items-center justify-around border-t border-black/[0.06] px-[4px] text-[12px] font-medium text-zinc-700 sm:px-[8px] sm:text-[13px] lg:hidden dark:border-white/10 dark:text-zinc-300"
       >
         <Link
           to="/use-cases"
@@ -197,6 +206,14 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
           activeProps={{ className: mobileLinkActive }}
         >
           Use Cases
+        </Link>
+        <Link
+          to="/compare"
+          activeOptions={{ exact: true }}
+          className={isCompareChild ? mobileLinkActive : mobileLinkBase}
+          activeProps={{ className: mobileLinkActive }}
+        >
+          Compare
         </Link>
         <Link
           to="/for-agencies"
@@ -286,6 +303,11 @@ export function PublicFooter({ auth }: { auth?: MarketingAuthState }) {
             <li>
               <Link to="/use-cases" activeOptions={{ exact: true }} className={linkClass}>
                 Use Cases
+              </Link>
+            </li>
+            <li>
+              <Link to="/compare" activeOptions={{ exact: true }} className={linkClass}>
+                Compare
               </Link>
             </li>
             <li>

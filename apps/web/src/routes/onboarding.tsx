@@ -12,7 +12,11 @@ import { Button } from "@/components/mc/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/mc/card";
 import { Input } from "@/components/mc/input";
 import { useMcAuth } from "@/lib/clerk-auth";
-import { validatePlanSearch } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  getPlanAttributionLabel,
+  validatePlanSearch,
+} from "@/lib/plan-intent";
 import { usePlanIntent } from "@/lib/use-plan-intent";
 import { privatePageHead } from "@/lib/seo";
 import { PLANS, resolvePlanSeats } from "../../convex/lib/plans";
@@ -60,23 +64,35 @@ function Onboarding() {
   const { organization } = useOrganization();
 
   const prevOrgIdRef = useRef<string | null | undefined>(orgId);
-  const { planIntent, clear: clearPlan } = usePlanIntent({
+  const strippedOrgRef = useRef<string | null>(null);
+  const hasOrgSearchParams = Boolean(search.plan || search.src);
+  const isOrgSwitching = Boolean(
+    prevOrgIdRef.current && orgId && prevOrgIdRef.current !== orgId,
+  );
+  const { planIntent, attributionSource, clear: clearPlan } = usePlanIntent({
     urlPlan: search.plan,
+    urlSrc: search.src,
+    suppressed: isOrgSwitching,
     rehydrateDeps: [isLoaded, isSignedIn, userId, orgId],
   });
 
   useEffect(() => {
-    const prev = prevOrgIdRef.current;
-    prevOrgIdRef.current = orgId;
-    if (prev && orgId && prev !== orgId) {
+    if (isOrgSwitching) {
       clearPlan();
-      if (search.plan) {
-        void navigate({ to: "/onboarding", search: {}, replace: true });
+      if (hasOrgSearchParams) {
+        if (strippedOrgRef.current !== orgId) {
+          strippedOrgRef.current = orgId ?? null;
+          void navigate({ to: "/onboarding", search: {}, replace: true });
+        }
+        return;
       }
     }
-  }, [orgId, search.plan, clearPlan, navigate]);
+    strippedOrgRef.current = null;
+    prevOrgIdRef.current = orgId;
+  }, [orgId, isOrgSwitching, hasOrgSearchParams, clearPlan, navigate]);
 
   const selectedPlanMeta = planIntent ? PLANS[planIntent] : null;
+  const attributionLabel = getPlanAttributionLabel(attributionSource);
 
   const canQuery = isAuthenticated && Boolean(orgId);
   const agency = useQuery(api.agencies.getMine, canQuery ? {} : "skip");
@@ -304,7 +320,7 @@ function Onboarding() {
       if (destination === "/app/settings") {
         await navigate({
           to: "/app/settings",
-          search: planIntent ? { plan: planIntent } : {},
+          search: buildMarketingSearch(planIntent, attributionSource),
         });
       } else {
         await navigate({ to: destination });
@@ -342,6 +358,12 @@ function Onboarding() {
             <span className="tabular-nums">${selectedPlanMeta.priceMonthly}</span>
             <span aria-hidden="true">/mo</span>
             <span className="sr-only"> per month</span> · up to {selectedPlanMeta.seats} seats)
+            {attributionLabel ? (
+              <span className="text-[var(--color-mocha-subtext0)]">
+                {" "}
+                · From {attributionLabel}
+              </span>
+            ) : null}
           </p>
           <button
             type="button"
@@ -350,7 +372,7 @@ function Onboarding() {
             onClick={() =>
               void navigate({
                 to: "/app/settings",
-                search: planIntent ? { plan: planIntent } : {},
+                search: buildMarketingSearch(planIntent, attributionSource),
               })
             }
             className="inline-flex min-h-[44px] items-center text-[13px] font-medium text-[var(--color-brand-sky)] underline underline-offset-4 hover:text-[var(--color-mocha-text)] disabled:opacity-50 sm:min-h-[36px]"
@@ -500,7 +522,7 @@ function Onboarding() {
                       {" "}
                       <Link
                         to="/app/settings"
-                        search={{ plan: planIntent }}
+                        search={buildMarketingSearch(planIntent, attributionSource)}
                         className="text-[var(--color-brand-sky)] underline underline-offset-2"
                       >
                         {selectedPlanMeta.label} includes {selectedPlanMeta.seats} seats →
@@ -511,7 +533,7 @@ function Onboarding() {
                       {" "}
                       <Link
                         to="/app/settings"
-                        search={{ plan: "pro" }}
+                        search={buildMarketingSearch("pro", attributionSource)}
                         className="text-[var(--color-brand-sky)] underline underline-offset-2"
                       >
                         {PLANS.pro.label} includes {PLANS.pro.seats} seats →
@@ -724,6 +746,26 @@ function Onboarding() {
           </form>
         </CardContent>
       </Card>
+
+      {!selectedPlanMeta &&
+      attributionLabel &&
+      isAdmin &&
+      billing !== undefined &&
+      !hasPaidPlan ? (
+        <div className="mt-4 max-w-[36rem] flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-mocha-surface1)] bg-[var(--color-mocha-surface0)]/60 px-3.5 py-2 text-[13px] text-[var(--color-mocha-subtext1)]">
+          <p className="min-w-0">
+            Arrived from <strong className="text-[var(--color-mocha-text)]">{attributionLabel}</strong>{" "}
+            · All modules included on flat plans.
+          </p>
+          <Link
+            to="/app/settings"
+            search={buildMarketingSearch(null, attributionSource)}
+            className="inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center font-medium text-[var(--color-brand-sky)] underline underline-offset-4 hover:text-[var(--color-mocha-text)] sm:min-h-[36px]"
+          >
+            Review plans →
+          </Link>
+        </div>
+      ) : null}
     </CockpitShell>
   );
 }

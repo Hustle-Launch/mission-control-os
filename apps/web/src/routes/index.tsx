@@ -5,6 +5,7 @@ import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { LANDING_FAQS } from "@/lib/marketing-content";
+import { buildMarketingSearch } from "@/lib/plan-intent";
 import {
   buildLandingJsonLd,
   DEFAULT_OG_IMAGE_ALT,
@@ -168,7 +169,7 @@ const WORKFLOW_PROOF = [
 
 function Landing() {
   const auth = useMarketingAuth();
-  const { isReadySignedIn, needsAgencySetup, cockpitDest } = auth;
+  const { isReadySignedIn, needsAgencySetup } = auth;
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(isReadySignedIn);
 
   return (
@@ -208,6 +209,7 @@ function Landing() {
               {needsAgencySetup ? (
                 <Link
                   to="/select-agency"
+                  search={buildMarketingSearch(null, "home")}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -223,6 +225,7 @@ function Landing() {
                 <>
                   <Link
                     to="/sign-up"
+                    search={buildMarketingSearch(null, "home")}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-[#0b0b0f] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.15)] transition hover:bg-zinc-800 sm:w-auto sm:py-3 sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                   >
                     Create agency — free <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -461,17 +464,30 @@ function Landing() {
             </div>
 
             <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Link
-                to={cockpitDest}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              >
-                {needsAgencySetup
-                  ? "Finish agency setup"
-                  : isReadySignedIn
-                    ? "Open Cockpit"
-                    : "Explore the cockpit"}{" "}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              {needsAgencySetup ? (
+                <Link
+                  to="/select-agency"
+                  search={buildMarketingSearch(null, "home")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              ) : isReadySignedIn ? (
+                <Link
+                  to="/app"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  Open Cockpit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              ) : (
+                <Link
+                  to="/sign-up"
+                  search={buildMarketingSearch(null, "home")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  Explore the cockpit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              )}
               <Link
                 to="/for-agencies"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-semibold text-zinc-800 underline-offset-4 transition hover:underline sm:w-auto dark:text-zinc-200"
@@ -533,17 +549,30 @@ function Landing() {
                 </li>
               </ul>
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:gap-3">
-                <Link
-                  to={cockpitDest}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                >
-                  {needsAgencySetup
-                    ? "Finish agency setup"
-                    : isReadySignedIn
-                      ? "Open app"
-                      : "Get started"}{" "}
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+                {needsAgencySetup ? (
+                  <Link
+                    to="/select-agency"
+                    search={buildMarketingSearch(null, "home")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                ) : isReadySignedIn ? (
+                  <Link
+                    to="/app"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Open app <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/sign-up"
+                    search={buildMarketingSearch(null, "home")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-medium text-white hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  >
+                    Get started <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                )}
                 <a
                   href={GITHUB_URL}
                   target="_blank"
@@ -721,6 +750,7 @@ function Landing() {
                   auth={auth}
                   activePlan={activePlan}
                   hasActiveSubscription={hasActiveSubscription}
+                  attributionSource="home"
                 />
               </div>
 
@@ -780,12 +810,19 @@ function Landing() {
                   </article>
                 ))}
               </div>
-              <div className="mt-5 text-center">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-5 text-center">
                 <Link
                   to="/use-cases"
                   className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
                 >
                   Browse all agency use cases{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/compare"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                >
+                  Compare agency tool stacks{" "}
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               </div>
@@ -813,22 +850,41 @@ function Landing() {
               </p>
             </div>
             <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-              <Link
-                to={cockpitDest}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-              >
-                {needsAgencySetup
-                  ? "Finish agency setup"
-                  : isReadySignedIn
-                    ? "Open Cockpit"
-                    : "Create agency"}{" "}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+              {needsAgencySetup ? (
+                <Link
+                  to="/select-agency"
+                  search={buildMarketingSearch(null, "home")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Finish agency setup <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              ) : isReadySignedIn ? (
+                <Link
+                  to="/app"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Open Cockpit <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              ) : (
+                <Link
+                  to="/sign-up"
+                  search={buildMarketingSearch(null, "home")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-6 py-3 text-[14px] font-semibold text-white shadow-sm hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                >
+                  Create agency <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              )}
               <Link
                 to="/use-cases"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
                 Use Cases
+              </Link>
+              <Link
+                to="/compare"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-700 hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                Compare
               </Link>
               <Link
                 to="/for-agencies"
