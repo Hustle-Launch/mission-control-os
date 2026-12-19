@@ -51,7 +51,9 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
     normalizePlanIntent(urlSearchParams?.get("plan"));
   const urlSrc =
     normalizePlanAttributionSource(routeSearch.src) ??
-    normalizePlanAttributionSource(urlSearchParams?.get("src"));
+    (urlSearchParams?.has("src")
+      ? normalizePlanAttributionSource(urlSearchParams.get("src"))
+      : normalizePlanAttributionSource(urlSearchParams?.get("from")));
   const portalNext =
     normalizeAuthNext(routeSearch.next) ??
     normalizeAuthNext(urlSearchParams?.get("next"));

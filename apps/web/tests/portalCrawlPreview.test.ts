@@ -1,0 +1,184 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { PLANS } from "../convex/lib/plans";
+import {
+  buildPortalSharedFindingsCsv,
+  doesFindingMatchFilter,
+  isPortalPreviewTab,
+  isPreviewSeverityFilter,
+  normalizePortalPreviewTab,
+  normalizePreviewSeverityFilter,
+  PORTAL_PREVIEW_TAB_SPECS,
+  PORTAL_PREVIEW_TABS,
+  PREVIEW_AEO_CHECKS,
+  PREVIEW_CRAWL_DIFF_METRICS,
+  PREVIEW_PLAN_OPTIONS,
+  PREVIEW_PORTAL_GRANTS,
+  PREVIEW_SAMPLE_CLIENT,
+  PREVIEW_SEVERITY_FILTERS,
+  PREVIEW_SHARED_FINDINGS,
+  resolvePreviewInitialPlan,
+} from "../src/lib/portal-crawl-preview";
+
+describe("Interactive pure-client Client Portal & Local Crawl Preview logic", () => {
+  test("strictly allowlists preview tabs & severity filters and rejects prototype keys fail-closed", () => {
+    expect(PORTAL_PREVIEW_TABS).toEqual([
+      "shared_findings",
+      "crawl_diff_aeo",
+      "portal_access_csv",
+    ]);
+    expect(PORTAL_PREVIEW_TAB_SPECS).toHaveLength(3);
+    expect(PREVIEW_SEVERITY_FILTERS).toEqual(["all", "high", "medium", "aeo"]);
+
+    for (const tab of PORTAL_PREVIEW_TABS) {
+      expect(isPortalPreviewTab(tab)).toBe(true);
+      expect(normalizePortalPreviewTab(` ${tab.toUpperCase()} `)).toBe(tab);
+    }
+    for (const filter of PREVIEW_SEVERITY_FILTERS) {
+      expect(isPreviewSeverityFilter(filter)).toBe(true);
+      expect(normalizePreviewSeverityFilter(` ${filter.toUpperCase()} `)).toBe(filter);
+    }
+
+    for (const bad of [
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "unknown_tab",
+      "",
+      null,
+      undefined,
+      123,
+      {},
+    ]) {
+      expect(isPortalPreviewTab(bad)).toBe(false);
+      expect(normalizePortalPreviewTab(bad, "crawl_diff_aeo")).toBe("crawl_diff_aeo");
+      expect(isPreviewSeverityFilter(bad)).toBe(false);
+      expect(normalizePreviewSeverityFilter(bad)).toBe("all");
+    }
+  });
+
+  test("filters sample findings accurately and resolves plan defaults strictly from PLANS", () => {
+    expect(PREVIEW_SHARED_FINDINGS).toHaveLength(4);
+    expect(
+      PREVIEW_SHARED_FINDINGS.find((r) => r.type === "missing_structured_data")?.severity,
+    ).toBe("low");
+    expect(PREVIEW_SHARED_FINDINGS.find((r) => r.type === "cwv_lcp_poor")?.severity).toBe("high");
+    expect(
+      PREVIEW_SHARED_FINDINGS.filter((r) => doesFindingMatchFilter(r, "all")),
+    ).toHaveLength(4);
+    expect(
+      PREVIEW_SHARED_FINDINGS.filter((r) => doesFindingMatchFilter(r, "high")),
+    ).toHaveLength(2);
+    expect(
+      PREVIEW_SHARED_FINDINGS.filter((r) => doesFindingMatchFilter(r, "medium")),
+    ).toHaveLength(1);
+    expect(
+      PREVIEW_SHARED_FINDINGS.filter((r) => doesFindingMatchFilter(r, "aeo")),
+    ).toHaveLength(2);
+
+    expect(PREVIEW_PLAN_OPTIONS.map((p) => p.priceMonthly)).toEqual([
+      PLANS.starter.priceMonthly,
+      PLANS.pro.priceMonthly,
+      PLANS.enterprise.priceMonthly,
+    ]);
+    expect(resolvePreviewInitialPlan("starter")).toBe("starter");
+    expect(resolvePreviewInitialPlan("enterprise")).toBe("enterprise");
+    expect(resolvePreviewInitialPlan(null)).toBe("pro");
+    expect(resolvePreviewInitialPlan("toString" as never)).toBe("pro");
+    expect(resolvePreviewInitialPlan("__proto__" as never)).toBe("pro");
+  });
+
+  test("uses strictly RFC-2606 fictional sample domains/emails and produces formula-safe RFC-4180 CSV", () => {
+    const rfc2606OriginRe = /^https:\/\/[a-z0-9-]+\.(?:example|example\.com)$/;
+    const rfc2606UrlRe = /^https:\/\/[a-z0-9-]+\.(?:example|example\.com)(?:\/.*)?$/;
+    const rfc2606EmailRe = /^[a-z0-9._+-]+@[a-z0-9-]+\.(?:example|example\.com)$/;
+
+    expect(PREVIEW_SAMPLE_CLIENT.origin).toMatch(rfc2606OriginRe);
+    for (const row of PREVIEW_SHARED_FINDINGS) {
+      expect(row.url).toMatch(rfc2606UrlRe);
+    }
+    for (const grant of PREVIEW_PORTAL_GRANTS) {
+      expect(grant.email).toMatch(rfc2606EmailRe);
+    }
+
+    const csv = buildPortalSharedFindingsCsv();
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("type,severity,status,url");
+    expect(lines).toHaveLength(5);
+    expect(lines[1]).toContain("broken_link,high,in_progress,https://northridge-dental.example/");
+
+    // Formula-injection neutralization through shared buildCsv
+    const hardened = buildPortalSharedFindingsCsv([
+      {
+        type: "=CMD|' /C calc'!A0" as never,
+        severity: "high",
+        status: "open",
+        url: " +https://northridge-dental.example/",
+      },
+    ]);
+    expect(hardened).toContain("'=CMD");
+    expect(hardened).toContain("' +https://northridge-dental.example/");
+  });
+
+  test("contains zero Convex/Clerk/Stripe runtime imports, zero network calls, zero XSS sinks, and zero leaked prices/WRR/client names", () => {
+    const allowedDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
+    const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
+    const excludedClientNamesRe = /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch)\b/i;
+
+    const fixtureText = JSON.stringify({
+      PORTAL_PREVIEW_TAB_SPECS,
+      PREVIEW_SAMPLE_CLIENT,
+      PREVIEW_SHARED_FINDINGS,
+      PREVIEW_CRAWL_DIFF_METRICS,
+      PREVIEW_AEO_CHECKS,
+      PREVIEW_PORTAL_GRANTS,
+    });
+    for (const amt of fixtureText.match(dollarRe) ?? []) {
+      expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+    }
+    expect(proseDollarRe.test(fixtureText)).toBe(false);
+    expect(internalRevenueLeakRe.test(fixtureText)).toBe(false);
+    expect(excludedClientNamesRe.test(fixtureText)).toBe(false);
+
+    for (const relPath of [
+      "../src/lib/portal-crawl-preview.ts",
+      "../src/components/marketing/portal-crawl-preview-widget.tsx",
+    ]) {
+      const src = readFileSync(new URL(relPath, import.meta.url), "utf8");
+      for (const amt of src.match(dollarRe) ?? []) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      expect(proseDollarRe.test(src)).toBe(false);
+      expect(internalRevenueLeakRe.test(src)).toBe(false);
+      expect(excludedClientNamesRe.test(src)).toBe(false);
+      expect(src).not.toMatch(/from\s+["']@clerk\//);
+      expect(src).not.toMatch(/from\s+["']convex\//);
+      expect(src).not.toMatch(/convex\/_generated/);
+      expect(src).not.toMatch(/from\s+["']stripe["']/);
+      expect(src).not.toMatch(/\bfetch\s*\(/);
+      expect(src).not.toContain("dangerouslySetInnerHTML");
+      expect(src).not.toContain("innerHTML");
+      expect(src).not.toContain('inert=""');
+    }
+
+    const widgetSrc = readFileSync(
+      new URL("../src/components/marketing/portal-crawl-preview-widget.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(widgetSrc).toContain('role="tablist"');
+    expect(widgetSrc).toContain('role="tab"');
+    expect(widgetSrc).toContain('role="tabpanel"');
+    expect(widgetSrc).toContain("inert={activeTab !==");
+    // Root font-size is 21px (`packages/tokens/src/theme.css`), so widget must use explicit px text sizes
+    expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl)\b/);
+  });
+});

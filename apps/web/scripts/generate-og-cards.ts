@@ -605,29 +605,29 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
     renderSvg: () =>
       renderCardChrome({
         routeDisplay: "mc.hustlelaunch.com/compare",
-        badgeText: "Stack Comparisons",
+        badgeText: "Six Stack Comparisons",
         eyebrow: "Compare Agency Stacks",
-        titleLines: ["One flat agency cockpit.", "Compare every workflow."],
+        titleLines: ["One flat agency cockpit.", "Six buyer stack guides."],
         subtitleLines: [
-          "See how Mission Control OS compares to standalone crawlers, sub-account CRMs, and PM tools.",
+          "Compare Mission Control OS against standalone crawlers, CRMs, client portals, BI & PM stacks.",
         ],
         bodySvg: renderFeatureGrid([
           {
-            tag: "SEO Crawlers",
-            title: "vs. Screaming Frog",
-            desc: "Local Rust mc-agent +\nSemrush audit alternative",
+            tag: "SEO & AEO Crawlers",
+            title: "vs. Ahrefs & Frog",
+            desc: "Screaming Frog, Semrush,\nAhrefs & Sitebulb guides",
             accent: C.sky,
           },
           {
-            tag: "CRM & Portals",
-            title: "vs. GoHighLevel",
-            desc: "Dual CRM + unlimited /portal\n& AgencyAnalytics alternative",
+            tag: "Dual CRM & PM",
+            title: "vs. HubSpot & GHL",
+            desc: "GoHighLevel, HubSpot,\nMonday.com & ClickUp",
             accent: C.green,
           },
           {
-            tag: "Social & Delivery",
-            title: "vs. Buffer & ClickUp",
-            desc: "Look-ahead calendar, tasks,\nreports & HTTPS webhooks",
+            tag: "Portals & Reports",
+            title: "vs. Basecamp & BI",
+            desc: "AgencyAnalytics, Buffer,\nBasecamp & Looker Studio",
             accent: C.flamingo,
           },
         ]),
@@ -663,6 +663,41 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             tag: "Live Cockpit",
             title: "Clusters & Diffs",
             desc: "Fix Next, run comparisons,\ntask creation & /portal share",
+            accent: C.lavender,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare-ahrefs-sitebulb.png",
+    routePath: "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb",
+        badgeText: "Ahrefs & Sitebulb",
+        eyebrow: "Compare · Technical SEO & AEO",
+        titleLines: ["vs. Ahrefs Site Audit", "& Sitebulb Crawls"],
+        subtitleLines: [
+          "Local Rust mc-agent crawls with Playwright CWV, AEO checks, zero URL fees & live /portal.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Zero Metering",
+            title: "Local Rust Agent",
+            desc: "CLI --max-pages on your\nhardware with zero URL fees",
+            accent: C.sky,
+          },
+          {
+            tag: "AEO + CWV",
+            title: "Schema & Fallback",
+            desc: "JSON-LD, H1/meta hygiene,\nPlaywright CWV + HTTP mode",
+            accent: C.green,
+          },
+          {
+            tag: "Client Proof",
+            title: "Tasks & /portal",
+            desc: "Fix Next queue, run diffs &\n$0 external client visibility",
             accent: C.lavender,
           },
         ]),
@@ -705,6 +740,42 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
       }),
   },
   {
+    filename: "compare-hubspot-monday.png",
+    routePath: "/compare/mission-control-os-vs-hubspot-and-monday",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-hubspot-and-monday",
+        badgeText: "HubSpot & Monday",
+        eyebrow: "Compare · Dual CRM & Delivery",
+        titleLines: ["vs. HubSpot", "& Monday.com"],
+        subtitleLines: [
+          "Partitioned Agency + Client CRM, won-deal conversion, delivery tasks & $0 Client Portal.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Strict Scope",
+            title: "Dual Agency CRM",
+            desc: "Private agency pipeline +\nisolated per-client CRMs",
+            accent: C.sky,
+          },
+          {
+            tag: "1-Step Handoff",
+            title: "Won Deal -> Client",
+            desc: "Pipeline wins create Client\nworkspaces & task lenses",
+            accent: C.flamingo,
+          },
+          {
+            tag: "Flat Staff Seats",
+            title: "$0 Client Portal",
+            desc: "Unlimited /portal grants\noutside Clerk staff orgs",
+            accent: C.green,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
     filename: "compare-social-delivery.png",
     routePath: "/compare/mission-control-os-vs-buffer-and-clickup",
     renderSvg: () =>
@@ -735,6 +806,145 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             title: "Snapshots & Ops",
             desc: "Saved CSV reports, templates,\nTrigger.dev & HTTPS webhooks",
             accent: C.green,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare-basecamp-looker.png",
+    routePath: "/compare/mission-control-os-vs-basecamp-and-looker-studio",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-basecamp-and-looker-studio",
+        badgeText: "Basecamp & Looker",
+        eyebrow: "Compare · Client Portal & Reports",
+        titleLines: ["vs. Basecamp", "& Looker Studio"],
+        subtitleLines: [
+          "Verified Convex /portal grants, curated findings, health trends, CSVs & agency delivery.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Verified Grants",
+            title: "Isolated /portal",
+            desc: "Convex email grants outside\nClerk staff seats ($0 extra)",
+            accent: C.green,
+          },
+          {
+            tag: "Zero Connectors",
+            title: "Live SEO Trends",
+            desc: "Shared findings, sparklines\n& instant CSV exports",
+            accent: C.sky,
+          },
+          {
+            tag: "Agency Delivery",
+            title: "Tasks & Snapshots",
+            desc: "1-click finding -> task +\nsaved /app/reports history",
+            accent: C.flamingo,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
+    filename: "terms.png",
+    routePath: "/terms",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/terms",
+        badgeText: "Legal · Terms",
+        eyebrow: "Legal Documentation",
+        titleLines: ["Terms of Service"],
+        subtitleLines: [
+          "Agency workspace responsibilities, authorized local crawling, Client Portal isolation & billing.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Multi-Tenant",
+            title: "Agency Accounts",
+            desc: "Isolated Clerk orgs, role\ncontrols & portal grants",
+            accent: C.sky,
+          },
+          {
+            tag: "Authorized Crawl",
+            title: "Local mc-agent",
+            desc: "Crawl only authorized sites;\nraw artifacts stay local",
+            accent: C.green,
+          },
+          {
+            tag: "Stripe Billing",
+            title: "Flat Subscriptions",
+            desc: "Transparent Checkout rates,\nrenewal & self-serve cancel",
+            accent: C.lavender,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "privacy.png",
+    routePath: "/privacy",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/privacy",
+        badgeText: "Legal · Privacy",
+        eyebrow: "Legal Documentation",
+        titleLines: ["Privacy Policy"],
+        subtitleLines: [
+          "How Mission Control OS isolates agency workspaces, local crawl artifacts, /portal & billing.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Org Isolation",
+            title: "Tenant Separation",
+            desc: "Agency orgs & /portal grants\nstrictly scoped server-side",
+            accent: C.green,
+          },
+          {
+            tag: "Local Hardware",
+            title: "Local Crawl Files",
+            desc: "Raw HTML stays on device;\nfindings sync to Convex",
+            accent: C.sky,
+          },
+          {
+            tag: "Card Security",
+            title: "Stripe-Only Cards",
+            desc: "Zero raw payment cards on\nMission Control OS servers",
+            accent: C.lavender,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
+    filename: "refunds.png",
+    routePath: "/refunds",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/refunds",
+        badgeText: "Legal · Refunds",
+        eyebrow: "Legal Documentation",
+        titleLines: ["Refund & Cancellation", "Policy"],
+        subtitleLines: [
+          "Self-serve Stripe renewal cancellation, transparent proration & 14-day initial-charge support.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Self-Serve",
+            title: "Cancel Anytime",
+            desc: "Stop next renewal via Billing\n& Settings or Stripe Portal",
+            accent: C.sky,
+          },
+          {
+            tag: "Plan Changes",
+            title: "Stripe Proration",
+            desc: "Upgrades & downgrades shown\ntransparently before confirm",
+            accent: C.green,
+          },
+          {
+            tag: "Billing Support",
+            title: "14-Day Window",
+            desc: "Errors, duplicates & initial\nonboarding issues via email",
+            accent: C.flamingo,
           },
         ]),
       }),

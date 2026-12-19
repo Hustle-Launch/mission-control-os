@@ -22,7 +22,10 @@ export declare const STATIC_SECURITY_RULE: Readonly<{
   continue: true;
 }>;
 
-export declare function normalizeBoaConfig(config: BoaConfig): {
+export declare function normalizeBoaConfig(
+  config: BoaConfig,
+  options?: { ogFiles?: ReadonlyArray<string> },
+): {
   config: BoaConfig & { routes: BoaRouteRule[] };
   injectedSecurityRule: boolean;
   normalizedHeaderRules: number;

@@ -89,8 +89,11 @@ for (const rel of [
   "apps/web/src/routes/use-cases_.multi-surface-agency-operations.tsx",
   "apps/web/src/routes/compare.tsx",
   "apps/web/src/routes/compare_.mission-control-os-vs-screaming-frog-and-semrush.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-ahrefs-and-sitebulb.tsx",
   "apps/web/src/routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-hubspot-and-monday.tsx",
   "apps/web/src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
+  "apps/web/src/routes/compare_.mission-control-os-vs-basecamp-and-looker-studio.tsx",
   "apps/web/src/components/marketing/public-chrome.tsx",
   "apps/web/src/components/legal-page.tsx",
 ]) {

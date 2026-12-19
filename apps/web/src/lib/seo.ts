@@ -12,6 +12,7 @@ import {
   COMPARE_SPECS,
   FOR_AGENCIES_FAQS,
   LANDING_FAQS,
+  LEGAL_PAGE_META,
   PRICING_FAQS,
   USE_CASE_LIST,
   USE_CASE_SPECS,
@@ -19,6 +20,7 @@ import {
   USE_CASES_HUB_META,
   type CompareSlug,
   type FaqItem,
+  type LegalPageSlug,
   type UseCaseSlug,
 } from "./marketing-content";
 
@@ -46,13 +48,19 @@ export const OG_IMAGES = {
   multiSurfaceAgencyOperations: "/og/multi-surface-agency-operations.png",
   compare: "/og/compare.png",
   compareSeoCrawlers: "/og/compare-seo-crawlers.png",
+  compareAhrefsSitebulb: "/og/compare-ahrefs-sitebulb.png",
   compareAgencyCrmPortals: "/og/compare-agency-crm-portals.png",
+  compareHubspotMonday: "/og/compare-hubspot-monday.png",
   compareSocialDelivery: "/og/compare-social-delivery.png",
+  compareBasecampLooker: "/og/compare-basecamp-looker.png",
+  terms: "/og/terms.png",
+  privacy: "/og/privacy.png",
+  refunds: "/og/refunds.png",
 } as const;
 
 export const ALL_OG_IMAGE_PATHS: ReadonlyArray<string> = Object.values(OG_IMAGES);
 
-const SAFE_OG_IMAGE_PATH_RE = /^\/og\/[a-z0-9][a-z0-9-]*\.png$/;
+const OG_IMAGE_PATH_SET: ReadonlySet<string> = new Set(ALL_OG_IMAGE_PATHS);
 
 const ORG_ID = `${CANONICAL_ORIGIN}/#organization`;
 const WEBSITE_ID = `${CANONICAL_ORIGIN}/#website`;
@@ -83,14 +91,14 @@ export function normalizeCanonicalPath(rawPath: string): string {
 }
 
 /**
- * Strictly allowlist static PNG OG card paths under `/og/<slug>.png`.
- * Fails closed to `/og/home.png` on any external URL, protocol-relative path, traversal,
- * query/hash suffix, non-PNG extension, whitespace, or control characters.
+ * Strictly allowlist registered static PNG OG card paths in `ALL_OG_IMAGE_PATHS`.
+ * Fails closed to `/og/home.png` on any unregistered path, external URL, protocol-relative path,
+ * traversal, query/hash suffix, non-PNG extension, whitespace, or control characters.
  */
 export function normalizeOgImagePath(rawPath?: string | null): string {
   if (typeof rawPath !== "string") return DEFAULT_OG_IMAGE_PATH;
   const trimmed = rawPath.trim();
-  return SAFE_OG_IMAGE_PATH_RE.test(trimmed) ? trimmed : DEFAULT_OG_IMAGE_PATH;
+  return OG_IMAGE_PATH_SET.has(trimmed) ? trimmed : DEFAULT_OG_IMAGE_PATH;
 }
 
 /**
@@ -230,6 +238,8 @@ function buildWebPageNode(opts: {
   ogImageAlt?: string;
   pageType?: "WebPage" | "CollectionPage";
   hasBreadcrumb?: boolean;
+  hasFaq?: boolean;
+  dateModified?: string;
   mainEntity?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
@@ -242,8 +252,9 @@ function buildWebPageNode(opts: {
     isPartOf: { "@id": WEBSITE_ID },
     about: { "@id": SOFTWARE_ID },
     primaryImageOfPage: buildImageObject(opts.ogImage ?? DEFAULT_OG_IMAGE_PATH, opts.ogImageAlt),
-    hasPart: { "@id": `${opts.canonicalUrl}#faq` },
+    ...(opts.hasFaq !== false ? { hasPart: { "@id": `${opts.canonicalUrl}#faq` } } : {}),
     ...(opts.hasBreadcrumb ? { breadcrumb: { "@id": `${opts.canonicalUrl}#breadcrumb` } } : {}),
+    ...(opts.dateModified ? { dateModified: opts.dateModified } : {}),
     ...(opts.mainEntity ? { mainEntity: opts.mainEntity } : {}),
   };
 }
@@ -400,7 +411,7 @@ export function buildUseCaseDetailJsonLd(slug: UseCaseSlug): Record<string, unkn
 
 /**
  * Schema.org JSON-LD graph for `/compare` Agency Stack Comparison Hub.
- * Uses `CollectionPage` with an `ItemList` of the 3 comparison guides, plus BreadcrumbList and FAQPage.
+ * Uses `CollectionPage` with an `ItemList` of all 6 comparison guides, plus BreadcrumbList and FAQPage.
  */
 export function buildCompareIndexJsonLd(): Record<string, unknown> {
   const canonicalUrl = `${CANONICAL_ORIGIN}/compare`;
@@ -463,6 +474,37 @@ export function buildCompareDetailJsonLd(slug: CompareSlug): Record<string, unkn
         { name: spec.breadcrumbLabel, path: spec.path },
       ]),
       buildFaqPageNode(canonicalUrl, spec.faqs),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for public legal pages (`/terms`, `/privacy`, `/refunds`).
+ * Includes core entity nodes, `WebPage` (`hasFaq: false` — zero dangling `#faq`),
+ * dedicated 1200x630 `primaryImageOfPage`, `dateModified`, and 2-level `BreadcrumbList`
+ * matching the visible `MarketingBreadcrumb` 1:1.
+ */
+export function buildLegalPageJsonLd(slug: LegalPageSlug): Record<string, unknown> {
+  const meta = LEGAL_PAGE_META[slug];
+  const canonicalUrl = `${CANONICAL_ORIGIN}${meta.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        name: meta.metaTitle,
+        description: meta.metaDescription,
+        ogImage: meta.ogImage,
+        ogImageAlt: meta.ogImageAlt,
+        hasBreadcrumb: true,
+        hasFaq: false,
+        dateModified: meta.dateModified,
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: meta.breadcrumbLabel, path: meta.path },
+      ]),
     ],
   };
 }

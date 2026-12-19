@@ -249,6 +249,17 @@ function ForAgenciesPage() {
                     </span>
                   </li>
                 </ul>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <Link
+                    to="/use-cases/local-seo-audits"
+                    hash="crawl-preview"
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  >
+                    Preview Local Crawl Diff &amp; AEO Checks{" "}
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-1">
@@ -330,6 +341,18 @@ function ForAgenciesPage() {
                   with verified webhooks syncing authoritative seat limits directly to Clerk.
                 </p>
               </article>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to="/use-cases/agency-client-portal"
+                hash="portal-preview"
+                search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              >
+                Preview Isolated Client Portal &amp; CSV Export{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </section>

@@ -24,6 +24,8 @@ import {
   CRAWLER_CHECK_GROUPS,
   FOR_AGENCIES_FAQS,
   LANDING_FAQS,
+  LEGAL_PAGE_LIST,
+  LEGAL_PAGE_META,
   PRICING_FAQS,
   STACK_REPLACEMENTS,
   USE_CASE_LIST,
@@ -36,6 +38,7 @@ import {
   buildCompareIndexJsonLd,
   buildForAgenciesJsonLd,
   buildLandingJsonLd,
+  buildLegalPageJsonLd,
   buildPricingJsonLd,
   buildUseCaseDetailJsonLd,
   buildUseCasesIndexJsonLd,
@@ -155,6 +158,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       expectedItemListId?: string;
       expectedItemListUrls?: ReadonlyArray<string>;
       ogImage: string;
+      hasFaq?: boolean;
+      expectedDateModified?: string;
     }> = [
       {
         path: "/",
@@ -237,13 +242,59 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         ],
         ogImage: cmp.ogImage,
       })),
+      ...LEGAL_PAGE_LIST.map((legal) => ({
+        path: legal.path,
+        canonicalUrl: `https://mc.hustlelaunch.com${legal.path}`,
+        jsonLd: buildLegalPageJsonLd(legal.slug),
+        faqs: [] as const,
+        pageType: "WebPage" as const,
+        expectedBreadcrumbs: [
+          "https://mc.hustlelaunch.com/",
+          `https://mc.hustlelaunch.com${legal.path}`,
+        ],
+        ogImage: legal.ogImage,
+        hasFaq: false,
+        expectedDateModified: legal.dateModified,
+      })),
     ];
+
+    expect(pageConfigs).toHaveLength(20);
+    expect(new Set(pageConfigs.map((c) => c.path))).toEqual(new Set(PUBLIC_MARKETING_PATHS));
+
+    function collectReferencedIds(node: unknown, out: Set<string>) {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const item of node) collectReferencedIds(item, out);
+        return;
+      }
+      const entries = Object.entries(node as Record<string, unknown>);
+      if (entries.length === 1 && entries[0]![0] === "@id" && typeof entries[0]![1] === "string") {
+        out.add(entries[0]![1]);
+        return;
+      }
+      for (const [k, v] of entries) {
+        if (k === "@id") continue;
+        collectReferencedIds(v, out);
+      }
+    }
 
     const seenQuestions = new Set<string>();
     const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
 
     for (const cfg of pageConfigs) {
       const graph = (cfg.jsonLd as { "@graph": JsonLdGraphNode[] })["@graph"];
+      // Graph-wide @id referential integrity: every referenced { "@id": ... } must exist in @graph
+      const definedIds = new Set(
+        graph
+          .map((n) => n["@id"])
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      const referencedIds = new Set<string>();
+      collectReferencedIds(graph, referencedIds);
+      for (const refId of referencedIds) {
+        expect(definedIds.has(refId)).toBe(true);
+      }
+
       const org = graph.find((n) => n["@type"] === "Organization");
       expect(org?.logo?.url).toBe("https://mc.hustlelaunch.com/og/home.png");
       expect(org?.logo?.width).toBe(1200);
@@ -283,9 +334,15 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       expect(webPage?.primaryImageOfPage?.url).toBe(`https://mc.hustlelaunch.com${cfg.ogImage}`);
       expect(webPage?.primaryImageOfPage?.width).toBe(1200);
       expect(webPage?.primaryImageOfPage?.height).toBe(630);
-      expect(webPage?.hasPart?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
-      expect(faqPage?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
-      expect(faqPage?.isPartOf?.["@id"]).toBe(`${cfg.canonicalUrl}#webpage`);
+      if (cfg.hasFaq === false) {
+        expect(webPage?.hasPart).toBeUndefined();
+        expect(faqPage).toBeUndefined();
+        expect((webPage as { dateModified?: string })?.dateModified).toBe(cfg.expectedDateModified);
+      } else {
+        expect(webPage?.hasPart?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
+        expect(faqPage?.["@id"]).toBe(`${cfg.canonicalUrl}#faq`);
+        expect(faqPage?.isPartOf?.["@id"]).toBe(`${cfg.canonicalUrl}#webpage`);
+      }
 
       if (cfg.pageType === "CollectionPage") {
         const itemList = webPage?.mainEntity as {
@@ -303,25 +360,27 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         if (cfg.path === "/use-cases") {
           expect(itemList.itemListElement).toHaveLength(6);
         } else if (cfg.path === "/compare") {
-          expect(itemList.itemListElement).toHaveLength(3);
+          expect(itemList.itemListElement).toHaveLength(6);
         }
       }
 
-      const faqEntities = faqPage?.mainEntity as Array<{
-        "@type": string;
-        name: string;
-        acceptedAnswer: { "@type": string; text: string };
-      }>;
-      expect(faqEntities).toHaveLength(cfg.faqs.length);
+      if (cfg.hasFaq !== false) {
+        const faqEntities = faqPage?.mainEntity as Array<{
+          "@type": string;
+          name: string;
+          acceptedAnswer: { "@type": string; text: string };
+        }>;
+        expect(faqEntities).toHaveLength(cfg.faqs.length);
 
-      for (let i = 0; i < cfg.faqs.length; i++) {
-        const expectedFaq = cfg.faqs[i]!;
-        const actualFaq = faqEntities[i]!;
-        expect(actualFaq.name).toBe(expectedFaq.question);
-        expect(actualFaq.acceptedAnswer.text).toBe(expectedFaq.answer);
-        const normalizedQuestion = expectedFaq.question.trim().toLowerCase();
-        expect(seenQuestions.has(normalizedQuestion)).toBe(false);
-        seenQuestions.add(normalizedQuestion);
+        for (let i = 0; i < cfg.faqs.length; i++) {
+          const expectedFaq = cfg.faqs[i]!;
+          const actualFaq = faqEntities[i]!;
+          expect(actualFaq.name).toBe(expectedFaq.question);
+          expect(actualFaq.acceptedAnswer.text).toBe(expectedFaq.answer);
+          const normalizedQuestion = expectedFaq.question.trim().toLowerCase();
+          expect(seenQuestions.has(normalizedQuestion)).toBe(false);
+          seenQuestions.add(normalizedQuestion);
+        }
       }
 
       const breadcrumb = graph.find((n) => n["@type"] === "BreadcrumbList");
@@ -422,6 +481,21 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       `$${PLANS.enterprise.priceMonthly}`,
     ]);
 
+    // Strict 1:1 Use-Case <-> Compare cross-link bijection & legal metadata hygiene
+    expect(COMPARE_LIST).toHaveLength(6);
+    expect(new Set(USE_CASE_LIST.map((u) => u.relatedCompareSlug))).toEqual(
+      new Set(COMPARE_LIST.map((c) => c.slug)),
+    );
+    expect(new Set(COMPARE_LIST.map((c) => c.relatedUseCaseSlug))).toEqual(
+      new Set(USE_CASE_LIST.map((u) => u.slug)),
+    );
+    for (const legal of LEGAL_PAGE_LIST) {
+      expect(legal.metaTitle.length).toBeLessThanOrEqual(65);
+      expect(legal.metaDescription.length).toBeGreaterThanOrEqual(120);
+      expect(legal.metaDescription.length).toBeLessThanOrEqual(160);
+      expect(legal.breadcrumbLabel.length).toBeLessThanOrEqual(22);
+    }
+
     for (const cmp of COMPARE_LIST) {
       expect(cmp.metaTitle.length).toBeLessThanOrEqual(65);
       expect(cmp.metaDescription.length).toBeGreaterThanOrEqual(120);
@@ -455,6 +529,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       COMPARE_HUB_META,
       COMPARE_HUB_FAQS,
       COMPARE_SPECS,
+      LEGAL_PAGE_META,
       STACK_REPLACEMENTS,
       CRAWLER_CHECK_GROUPS,
     });
@@ -469,8 +544,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     const compareRouteSources = [
       "../src/routes/compare.tsx",
       "../src/routes/compare_.mission-control-os-vs-screaming-frog-and-semrush.tsx",
+      "../src/routes/compare_.mission-control-os-vs-ahrefs-and-sitebulb.tsx",
       "../src/routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics.tsx",
+      "../src/routes/compare_.mission-control-os-vs-hubspot-and-monday.tsx",
       "../src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
+      "../src/routes/compare_.mission-control-os-vs-basecamp-and-looker-studio.tsx",
     ] as const;
     const useCaseRouteSources = [
       "../src/routes/use-cases.tsx",
@@ -484,16 +562,22 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     for (const relSource of [
       "../src/lib/seo.ts",
       "../src/lib/stack-consolidation.ts",
+      "../src/lib/portal-crawl-preview.ts",
       "../scripts/generate-og-cards.ts",
       "../src/routes/index.tsx",
       "../src/routes/pricing.tsx",
       "../src/routes/for-agencies.tsx",
+      "../src/routes/terms.tsx",
+      "../src/routes/privacy.tsx",
+      "../src/routes/refunds.tsx",
+      "../src/components/legal-page.tsx",
       ...useCaseRouteSources,
       ...compareRouteSources,
       "../src/components/marketing/use-case-detail-view.tsx",
       "../src/components/marketing/compare-detail-view.tsx",
       "../src/components/marketing/plan-estimator.tsx",
       "../src/components/marketing/stack-consolidation-widget.tsx",
+      "../src/components/marketing/portal-crawl-preview-widget.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
       expect(/signed https webhooks/i.test(src)).toBe(false);
@@ -512,6 +596,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(normalizeCanonicalPath("///for-agencies///")).toBe("/for-agencies");
 
     expect(normalizeOgImagePath("/og/pricing.png")).toBe("/og/pricing.png");
+    expect(normalizeOgImagePath("/og/terms.png")).toBe("/og/terms.png");
+    expect(normalizeOgImagePath("/og/compare-ahrefs-sitebulb.png")).toBe(
+      "/og/compare-ahrefs-sitebulb.png",
+    );
+    expect(normalizeOgImagePath("/og/missing.png")).toBe("/og/home.png");
     expect(normalizeOgImagePath(undefined)).toBe("/og/home.png");
     expect(normalizeOgImagePath("https://evil.example/card.png")).toBe("/og/home.png");
     expect(normalizeOgImagePath("//evil.example/card.png")).toBe("/og/home.png");
@@ -541,13 +630,13 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       jsonLd: xssPayload,
     });
     expect(head.scripts[0]?.children).toBe(serialized);
-    // Default OG image fallback when omitted (e.g., /terms, /privacy, /refunds)
+    // Default OG image fallback when omitted
     expect(head.meta).toContainEqual({
       property: "og:image",
       content: "https://mc.hustlelaunch.com/og/home.png",
     });
 
-    // Static sitemap.xml (17 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt + llms.txt
+    // Static sitemap.xml (20 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt + llms.txt
     const sitemapXml = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
     expect(sitemapXml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
     const locMatches = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
@@ -564,13 +653,16 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "https://mc.hustlelaunch.com/use-cases/multi-surface-agency-operations",
       "https://mc.hustlelaunch.com/compare",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-hubspot-and-monday",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-basecamp-and-looker-studio",
       "https://mc.hustlelaunch.com/terms",
       "https://mc.hustlelaunch.com/privacy",
       "https://mc.hustlelaunch.com/refunds",
     ]);
-    expect(locMatches).toHaveLength(17);
+    expect(locMatches).toHaveLength(20);
     expect(new Set(locMatches).size).toBe(locMatches.length);
     const sitemapPaths = new Set(locMatches.map((u) => new URL(u).pathname));
     expect(sitemapPaths).toEqual(new Set(PUBLIC_MARKETING_PATHS));
@@ -609,6 +701,17 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     }
     for (const canonicalUrl of locMatches) {
       expect(llmsTxt).toContain(canonicalUrl);
+    }
+    // Bidirectional check: every mc.hustlelaunch.com URL in llms.txt must belong to sitemap.xml (or sitemap.xml / bare origin)
+    const allowedLlmsUrls = new Set([
+      ...locMatches,
+      "https://mc.hustlelaunch.com",
+      "https://mc.hustlelaunch.com/sitemap.xml",
+    ]);
+    const llmsUrls = llmsTxt.match(/https:\/\/mc\.hustlelaunch\.com[^\s)`"']*/g) ?? [];
+    for (const rawUrl of llmsUrls) {
+      const cleaned = rawUrl.replace(/[.,;:]$/, "");
+      expect(allowedLlmsUrls.has(cleaned)).toBe(true);
     }
     for (const amt of llmsTxt.match(dollarAmountRe) ?? []) {
       expect(allowedMarketingDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
@@ -741,7 +844,7 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(19);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(24);
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -799,12 +902,14 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       code: "oauth_code",
     });
 
-    // Drop arbitrary/PII/case-variant src, plan, next fail-closed while preserving Clerk callback state
+    // Drop arbitrary/PII/case-variant src, from, plan, next fail-closed while preserving Clerk callback state
     expect(
       validatePlanSearch({
         plan: "__proto__",
         src: "owner@agency.com",
         SRC: "pii@agency.com",
+        from: "pii@agency.com",
+        FROM: "compare_ahrefs_sitebulb",
         PLAN: "enterprise",
         NEXT: "//evil.example",
         next: "https://evil.example/portal",
@@ -812,6 +917,53 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       }),
     ).toEqual({
       state: "abc",
+    });
+
+    // Safe read-only `from` fallback into canonical `src` when `src` is absent; `src` takes strict precedence
+    expect(
+      validatePlanSearch({
+        plan: "pro",
+        from: "use_case_portal_preview",
+        state: "ok",
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "use_case_portal_preview",
+      state: "ok",
+    });
+    expect(
+      validatePlanSearch({
+        src: "invalid_pii@example.com",
+        from: "compare_ahrefs_sitebulb",
+      }),
+    ).toEqual({});
+    expect(
+      validatePlanSearch({
+        src: "compare_hubspot_monday",
+        from: "compare_basecamp_looker",
+      }),
+    ).toEqual({
+      src: "compare_hubspot_monday",
+    });
+    expect(validatePlanSearch({ from: "__proto__" })).toEqual({});
+    expect(
+      validateStrictPlanSearch({
+        plan: "pro",
+        from: "use_case_crawl_preview",
+        extra: "dropped",
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "use_case_crawl_preview",
+    });
+    expect(
+      validateSettingsSearch({
+        plan: "starter",
+        from: "compare_basecamp_looker",
+      }),
+    ).toEqual({
+      plan: "starter",
+      src: "compare_basecamp_looker",
     });
 
     const protoPayload = JSON.parse(
@@ -883,9 +1035,9 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "/onboarding?plan=pro&src=compare_seo_crawlers",
     );
     expect(buildPathWithPlan("/onboarding", null, "compare")).toBe("/onboarding?src=compare");
-    expect(buildPathWithPlan("/app/settings?plan=starter&billing=cancel", "pro", "pricing")).toBe(
-      "/app/settings?plan=pro&billing=cancel&src=pricing",
-    );
+    expect(
+      buildPathWithPlan("/app/settings?plan=starter&from=old_val&billing=cancel", "pro", "pricing"),
+    ).toBe("/app/settings?plan=pro&billing=cancel&src=pricing");
     expect(buildPathWithPlan("/#pricing", "pro", "home")).toBe("/?plan=pro&src=home#pricing");
     expect(buildPathWithPlan("/app", null)).toBe("/app");
     expect(buildPathWithPlan("/app", null, "user@example.com" as never)).toBe("/app");

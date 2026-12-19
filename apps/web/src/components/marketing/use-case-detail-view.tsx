@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
@@ -15,10 +16,12 @@ export function UseCaseDetailView({
   spec,
   auth,
   selectedPlan = null,
+  previewSlot,
 }: {
   spec: UseCaseSpec;
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  previewSlot?: ReactNode;
 }) {
   const currentIndex = USE_CASE_LIST.findIndex((item) => item.slug === spec.slug);
   const siblingCases =
@@ -161,6 +164,8 @@ export function UseCaseDetailView({
           </div>
         </section>
 
+        {previewSlot}
+
         {/* Step-by-step workflow */}
         <section
           id="workflow"
@@ -298,7 +303,7 @@ export function UseCaseDetailView({
               <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
                   to={relatedCompare.path}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-center text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
                 >
                   Compare vs. {relatedCompare.competitorsLabel}{" "}
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

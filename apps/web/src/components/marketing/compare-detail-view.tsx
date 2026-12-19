@@ -29,7 +29,13 @@ export function CompareDetailView({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
 }) {
-  const siblingCompares = COMPARE_LIST.filter((item) => item.slug !== spec.slug);
+  const currentIndex = COMPARE_LIST.findIndex((item) => item.slug === spec.slug);
+  const siblingCompares =
+    currentIndex >= 0
+      ? [1, 2, 3].map(
+          (offset) => COMPARE_LIST[(currentIndex + offset) % COMPARE_LIST.length]!,
+        )
+      : COMPARE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
   const relatedUseCase = USE_CASE_SPECS[spec.relatedUseCaseSlug];
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
 
@@ -460,16 +466,16 @@ export function CompareDetailView({
                 to="/compare"
                 className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
-                View all stack comparisons{" "}
+                View all {COMPARE_LIST.length} stack comparisons{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
               {siblingCompares.map((sibling) => (
                 <article
                   key={sibling.slug}
-                  className="flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 dark:border-white/10 dark:bg-zinc-800/60"
+                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 dark:border-white/10 dark:bg-zinc-800/60"
                 >
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">

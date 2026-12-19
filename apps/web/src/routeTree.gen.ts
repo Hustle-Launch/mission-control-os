@@ -39,8 +39,11 @@ import { Route as AppReportsRouteImport } from './routes/app/reports'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
 import { Route as AppSocialRouteImport } from './routes/app/social'
 import { Route as AppTasksRouteImport } from './routes/app/tasks'
+import { Route as CompareMissionControlOsVsAhrefsAndSitebulbRouteImport } from './routes/compare_.mission-control-os-vs-ahrefs-and-sitebulb'
+import { Route as CompareMissionControlOsVsBasecampAndLookerStudioRouteImport } from './routes/compare_.mission-control-os-vs-basecamp-and-looker-studio'
 import { Route as CompareMissionControlOsVsBufferAndClickupRouteImport } from './routes/compare_.mission-control-os-vs-buffer-and-clickup'
 import { Route as CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport } from './routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics'
+import { Route as CompareMissionControlOsVsHubspotAndMondayRouteImport } from './routes/compare_.mission-control-os-vs-hubspot-and-monday'
 import { Route as CompareMissionControlOsVsScreamingFrogAndSemrushRouteImport } from './routes/compare_.mission-control-os-vs-screaming-frog-and-semrush'
 import { Route as PortalOnboardingRouteImport } from './routes/portal_.onboarding'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
@@ -202,6 +205,18 @@ const AppTasksRoute = AppTasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => AppRoute,
 } as any)
+const CompareMissionControlOsVsAhrefsAndSitebulbRoute =
+  CompareMissionControlOsVsAhrefsAndSitebulbRouteImport.update({
+    id: '/compare_/mission-control-os-vs-ahrefs-and-sitebulb',
+    path: '/compare/mission-control-os-vs-ahrefs-and-sitebulb',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const CompareMissionControlOsVsBasecampAndLookerStudioRoute =
+  CompareMissionControlOsVsBasecampAndLookerStudioRouteImport.update({
+    id: '/compare_/mission-control-os-vs-basecamp-and-looker-studio',
+    path: '/compare/mission-control-os-vs-basecamp-and-looker-studio',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const CompareMissionControlOsVsBufferAndClickupRoute =
   CompareMissionControlOsVsBufferAndClickupRouteImport.update({
     id: '/compare_/mission-control-os-vs-buffer-and-clickup',
@@ -212,6 +227,12 @@ const CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute =
   CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport.update({
     id: '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics',
     path: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const CompareMissionControlOsVsHubspotAndMondayRoute =
+  CompareMissionControlOsVsHubspotAndMondayRouteImport.update({
+    id: '/compare_/mission-control-os-vs-hubspot-and-monday',
+    path: '/compare/mission-control-os-vs-hubspot-and-monday',
     getParentRoute: () => rootRouteImport,
   } as any)
 const CompareMissionControlOsVsScreamingFrogAndSemrushRoute =
@@ -301,8 +322,11 @@ export interface FileRoutesByFullPath {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare/mission-control-os-vs-ahrefs-and-sitebulb': typeof CompareMissionControlOsVsAhrefsAndSitebulbRoute
+  '/compare/mission-control-os-vs-basecamp-and-looker-studio': typeof CompareMissionControlOsVsBasecampAndLookerStudioRoute
   '/compare/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
   '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare/mission-control-os-vs-hubspot-and-monday': typeof CompareMissionControlOsVsHubspotAndMondayRoute
   '/compare/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
@@ -344,8 +368,11 @@ export interface FileRoutesByTo {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare/mission-control-os-vs-ahrefs-and-sitebulb': typeof CompareMissionControlOsVsAhrefsAndSitebulbRoute
+  '/compare/mission-control-os-vs-basecamp-and-looker-studio': typeof CompareMissionControlOsVsBasecampAndLookerStudioRoute
   '/compare/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
   '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare/mission-control-os-vs-hubspot-and-monday': typeof CompareMissionControlOsVsHubspotAndMondayRoute
   '/compare/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
@@ -389,8 +416,11 @@ export interface FileRoutesById {
   '/app/settings': typeof AppSettingsRoute
   '/app/social': typeof AppSocialRoute
   '/app/tasks': typeof AppTasksRoute
+  '/compare_/mission-control-os-vs-ahrefs-and-sitebulb': typeof CompareMissionControlOsVsAhrefsAndSitebulbRoute
+  '/compare_/mission-control-os-vs-basecamp-and-looker-studio': typeof CompareMissionControlOsVsBasecampAndLookerStudioRoute
   '/compare_/mission-control-os-vs-buffer-and-clickup': typeof CompareMissionControlOsVsBufferAndClickupRoute
   '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics': typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  '/compare_/mission-control-os-vs-hubspot-and-monday': typeof CompareMissionControlOsVsHubspotAndMondayRoute
   '/compare_/mission-control-os-vs-screaming-frog-and-semrush': typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   '/portal_/onboarding': typeof PortalOnboardingRoute
   '/sign-in/$': typeof SignInSplatRoute
@@ -435,8 +465,11 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare/mission-control-os-vs-ahrefs-and-sitebulb'
+    | '/compare/mission-control-os-vs-basecamp-and-looker-studio'
     | '/compare/mission-control-os-vs-buffer-and-clickup'
     | '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare/mission-control-os-vs-hubspot-and-monday'
     | '/compare/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal/onboarding'
     | '/sign-in/$'
@@ -478,8 +511,11 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare/mission-control-os-vs-ahrefs-and-sitebulb'
+    | '/compare/mission-control-os-vs-basecamp-and-looker-studio'
     | '/compare/mission-control-os-vs-buffer-and-clickup'
     | '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare/mission-control-os-vs-hubspot-and-monday'
     | '/compare/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal/onboarding'
     | '/sign-in/$'
@@ -522,8 +558,11 @@ export interface FileRouteTypes {
     | '/app/settings'
     | '/app/social'
     | '/app/tasks'
+    | '/compare_/mission-control-os-vs-ahrefs-and-sitebulb'
+    | '/compare_/mission-control-os-vs-basecamp-and-looker-studio'
     | '/compare_/mission-control-os-vs-buffer-and-clickup'
     | '/compare_/mission-control-os-vs-gohighlevel-and-agencyanalytics'
+    | '/compare_/mission-control-os-vs-hubspot-and-monday'
     | '/compare_/mission-control-os-vs-screaming-frog-and-semrush'
     | '/portal_/onboarding'
     | '/sign-in/$'
@@ -553,8 +592,11 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   UseCasesRoute: typeof UseCasesRoute
   ApiSplatRoute: typeof ApiSplatRoute
+  CompareMissionControlOsVsAhrefsAndSitebulbRoute: typeof CompareMissionControlOsVsAhrefsAndSitebulbRoute
+  CompareMissionControlOsVsBasecampAndLookerStudioRoute: typeof CompareMissionControlOsVsBasecampAndLookerStudioRoute
   CompareMissionControlOsVsBufferAndClickupRoute: typeof CompareMissionControlOsVsBufferAndClickupRoute
   CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute: typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute
+  CompareMissionControlOsVsHubspotAndMondayRoute: typeof CompareMissionControlOsVsHubspotAndMondayRoute
   CompareMissionControlOsVsScreamingFrogAndSemrushRoute: typeof CompareMissionControlOsVsScreamingFrogAndSemrushRoute
   PortalOnboardingRoute: typeof PortalOnboardingRoute
   UseCasesAeoAndAiSearchAuditsRoute: typeof UseCasesAeoAndAiSearchAuditsRoute
@@ -777,6 +819,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksRouteImport
       parentRoute: typeof AppRoute
     }
+    '/compare_/mission-control-os-vs-ahrefs-and-sitebulb': {
+      id: '/compare_/mission-control-os-vs-ahrefs-and-sitebulb'
+      path: '/compare/mission-control-os-vs-ahrefs-and-sitebulb'
+      fullPath: '/compare/mission-control-os-vs-ahrefs-and-sitebulb'
+      preLoaderRoute: typeof CompareMissionControlOsVsAhrefsAndSitebulbRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare_/mission-control-os-vs-basecamp-and-looker-studio': {
+      id: '/compare_/mission-control-os-vs-basecamp-and-looker-studio'
+      path: '/compare/mission-control-os-vs-basecamp-and-looker-studio'
+      fullPath: '/compare/mission-control-os-vs-basecamp-and-looker-studio'
+      preLoaderRoute: typeof CompareMissionControlOsVsBasecampAndLookerStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/compare_/mission-control-os-vs-buffer-and-clickup': {
       id: '/compare_/mission-control-os-vs-buffer-and-clickup'
       path: '/compare/mission-control-os-vs-buffer-and-clickup'
@@ -789,6 +845,13 @@ declare module '@tanstack/react-router' {
       path: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
       fullPath: '/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics'
       preLoaderRoute: typeof CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare_/mission-control-os-vs-hubspot-and-monday': {
+      id: '/compare_/mission-control-os-vs-hubspot-and-monday'
+      path: '/compare/mission-control-os-vs-hubspot-and-monday'
+      fullPath: '/compare/mission-control-os-vs-hubspot-and-monday'
+      preLoaderRoute: typeof CompareMissionControlOsVsHubspotAndMondayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compare_/mission-control-os-vs-screaming-frog-and-semrush': {
@@ -940,10 +1003,16 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   UseCasesRoute: UseCasesRoute,
   ApiSplatRoute: ApiSplatRoute,
+  CompareMissionControlOsVsAhrefsAndSitebulbRoute:
+    CompareMissionControlOsVsAhrefsAndSitebulbRoute,
+  CompareMissionControlOsVsBasecampAndLookerStudioRoute:
+    CompareMissionControlOsVsBasecampAndLookerStudioRoute,
   CompareMissionControlOsVsBufferAndClickupRoute:
     CompareMissionControlOsVsBufferAndClickupRoute,
   CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute:
     CompareMissionControlOsVsGohighlevelAndAgencyanalyticsRoute,
+  CompareMissionControlOsVsHubspotAndMondayRoute:
+    CompareMissionControlOsVsHubspotAndMondayRoute,
   CompareMissionControlOsVsScreamingFrogAndSemrushRoute:
     CompareMissionControlOsVsScreamingFrogAndSemrushRoute,
   PortalOnboardingRoute: PortalOnboardingRoute,

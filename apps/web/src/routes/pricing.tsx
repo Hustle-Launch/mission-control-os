@@ -270,6 +270,38 @@ function PricingPage() {
                 </Link>
               </div>
             </div>
+
+            <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 sm:flex-row sm:items-center sm:p-6 dark:border-white/10 dark:bg-zinc-950/60">
+              <div className="min-w-0 space-y-1">
+                <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white">
+                  Interactive product previews (zero login required)
+                </h3>
+                <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
+                  Inspect shared findings, crawl health diffs, AEO checks, and CSV exports on
+                  fictional sample data before creating an agency account.
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+                <Link
+                  to="/use-cases/agency-client-portal"
+                  hash="portal-preview"
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Client Portal Preview{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/local-seo-audits"
+                  hash="crawl-preview"
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                >
+                  Local Crawl Preview{" "}
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
           </div>
         </section>
 

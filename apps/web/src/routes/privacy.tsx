@@ -1,21 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage } from "@/components/legal-page";
-import { publicPageHead } from "@/lib/seo";
+import { LEGAL_PAGE_META } from "@/lib/marketing-content";
+import { buildLegalPageJsonLd, publicPageHead } from "@/lib/seo";
+
+const META = LEGAL_PAGE_META.privacy;
+const JSON_LD = buildLegalPageJsonLd("privacy");
 
 export const Route = createFileRoute("/privacy")({
   head: () =>
     publicPageHead({
-      title: "Privacy Policy · Mission Control OS",
-      description:
-        "How Mission Control OS collects, isolates, and protects agency workspace data, client portal records, and billing details.",
-      path: "/privacy",
+      title: META.metaTitle,
+      description: META.metaDescription,
+      path: META.path,
+      ogImage: META.ogImage,
+      ogImageAlt: META.ogImageAlt,
+      jsonLd: JSON_LD,
     }),
   component: PrivacyPage,
 });
 
 function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updatedAt="December 6, 2026">
+    <LegalPage
+      title={META.heading}
+      breadcrumbLabel={META.breadcrumbLabel}
+      updatedAt={META.updatedAt}
+    >
       <p>
         This Privacy Policy explains how Hustle Launch collects, uses, and protects information
         when agencies and invited client portal users access Mission Control OS.

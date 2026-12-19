@@ -6,7 +6,7 @@
  * `apps/web/.vercel/output`; the platform only auto-consumes `.vercel/output`
  * at the project root (STATIC_BUILD_NO_OUT_DIR if missing).
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeBoaConfig } from "./vercel-promote-boa-lib.mjs";
 
@@ -34,12 +34,14 @@ rmSync(dest, { recursive: true, force: true });
 mkdirSync(join(root, ".vercel"), { recursive: true });
 cpSync(src, dest, { recursive: true });
 
-// Ensure baseline security headers apply to static files under `vercel deploy --prebuilt`
-// and header-only Nitro route rules set `continue: true` so filesystem rules still execute.
+// Ensure baseline security headers apply to static files under `vercel deploy --prebuilt`,
+// header-only Nitro route rules set `continue: true`, and `/og/(.*)` is exact-anchored to built PNG files.
 const destConfigPath = join(dest, "config.json");
 if (existsSync(destConfigPath)) {
   const cfg = JSON.parse(readFileSync(destConfigPath, "utf8"));
-  const result = normalizeBoaConfig(cfg);
+  const ogStaticDir = join(dest, "static/og");
+  const ogFiles = existsSync(ogStaticDir) ? readdirSync(ogStaticDir) : undefined;
+  const result = normalizeBoaConfig(cfg, { ogFiles });
   if (result.changed) {
     writeFileSync(destConfigPath, `${JSON.stringify(result.config, null, 2)}\n`, "utf8");
     console.log(

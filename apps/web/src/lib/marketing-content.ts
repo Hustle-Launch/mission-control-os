@@ -608,7 +608,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
       },
     ],
     attributionSource: "use_case_aeo_audits",
-    relatedCompareSlug: "mission-control-os-vs-screaming-frog-and-semrush",
+    relatedCompareSlug: "mission-control-os-vs-ahrefs-and-sitebulb",
   },
   "agency-client-portal": {
     slug: "agency-client-portal",
@@ -700,7 +700,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
       },
     ],
     attributionSource: "use_case_client_portal",
-    relatedCompareSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    relatedCompareSlug: "mission-control-os-vs-basecamp-and-looker-studio",
   },
   "dual-agency-and-client-crm": {
     slug: "dual-agency-and-client-crm",
@@ -792,7 +792,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
       },
     ],
     attributionSource: "use_case_dual_crm",
-    relatedCompareSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    relatedCompareSlug: "mission-control-os-vs-hubspot-and-monday",
   },
   "social-approvals-and-reporting": {
     slug: "social-approvals-and-reporting",
@@ -976,7 +976,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
       },
     ],
     attributionSource: "use_case_multi_surface",
-    relatedCompareSlug: "mission-control-os-vs-buffer-and-clickup",
+    relatedCompareSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
   },
 };
 
@@ -991,13 +991,19 @@ export const USE_CASE_LIST: ReadonlyArray<UseCaseSpec> = [
 
 export type CompareSlug =
   | "mission-control-os-vs-screaming-frog-and-semrush"
+  | "mission-control-os-vs-ahrefs-and-sitebulb"
   | "mission-control-os-vs-gohighlevel-and-agencyanalytics"
-  | "mission-control-os-vs-buffer-and-clickup";
+  | "mission-control-os-vs-hubspot-and-monday"
+  | "mission-control-os-vs-buffer-and-clickup"
+  | "mission-control-os-vs-basecamp-and-looker-studio";
 
 export type CompareOgImagePath =
   | "/og/compare-seo-crawlers.png"
+  | "/og/compare-ahrefs-sitebulb.png"
   | "/og/compare-agency-crm-portals.png"
-  | "/og/compare-social-delivery.png";
+  | "/og/compare-hubspot-monday.png"
+  | "/og/compare-social-delivery.png"
+  | "/og/compare-basecamp-looker.png";
 
 export type CompareMatrixRow = {
   readonly id: string;
@@ -1048,10 +1054,10 @@ export type CompareSpec = {
 export const COMPARE_HUB_META = {
   title: "Compare Mission Control OS — Agency Stack Comparisons",
   description:
-    "Compare Mission Control OS against Screaming Frog, Semrush, GoHighLevel, AgencyAnalytics, Buffer, and ClickUp on flat agency plans.",
+    "Compare Mission Control OS against Screaming Frog, Semrush, Ahrefs, Sitebulb, GoHighLevel, HubSpot, Monday, Basecamp, Looker Studio, Buffer, and ClickUp.",
   ogImage: "/og/compare.png" as const,
   ogImageAlt:
-    "Mission Control OS Agency Stack Comparisons — compare local Rust SEO audits, isolated Client Portal & dual CRM, and social & delivery ops.",
+    "Mission Control OS Agency Stack Comparisons — compare local Rust SEO/AEO crawlers, dual CRM, isolated /portal, and delivery ops across six guides.",
 } as const;
 
 export const COMPARE_HUB_FAQS: ReadonlyArray<FaqItem> = [
@@ -1226,6 +1232,154 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
     relatedUseCaseSlug: "local-seo-audits",
     attributionSource: "compare_seo_crawlers",
   },
+  "mission-control-os-vs-ahrefs-and-sitebulb": {
+    slug: "mission-control-os-vs-ahrefs-and-sitebulb",
+    path: "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
+    ogImage: "/og/compare-ahrefs-sitebulb.png",
+    ogImageAlt:
+      "Mission Control OS vs Ahrefs Site Audit and Sitebulb — local Rust mc-agent technical SEO and AEO crawling, Playwright CWV + HTTP fallback, zero per-page fees, and live Client Portal sharing.",
+    metaTitle: "Mission Control OS vs Ahrefs & Sitebulb Audits",
+    metaDescription:
+      "Compare local Rust mc-agent crawls, Playwright CWV, AEO checks, zero per-page fees, and /portal sharing vs Ahrefs Site Audit and Sitebulb.",
+    breadcrumbLabel: "Ahrefs & Sitebulb",
+    eyebrow: "Technical SEO & AEO Crawler Comparison",
+    navLabel: "Mission Control OS vs. Ahrefs & Sitebulb",
+    competitorsLabel: "Ahrefs & Sitebulb",
+    hubSummary:
+      "Compare local Rust mc-agent crawling, Playwright CWV + HTTP fallback, AEO structured-data checks, zero per-page fees, and live Client Portal sharing against metered cloud site-audit seats and desktop-only spider reports.",
+    headline: "Mission Control OS vs. Ahrefs & Sitebulb for agency technical SEO and AEO.",
+    subheadline:
+      "Run rendered Playwright CWV and raw HTTP crawls on your own hardware via Rust mc-agent with zero per-page metering, then triage AEO issues, assign delivery tasks, and share findings in /portal.",
+    verdictHeading: "Unmetered local execution connected straight to agency triage and Client Portal proof",
+    verdictBody:
+      "Cloud site-audit plans meter monthly crawl credits and per-seat agency access, while desktop spiders produce rich audit snapshots that stay trapped on one analyst's machine until exported into slides or spreadsheets. Mission Control OS executes technical SEO and AEO crawls locally via Rust mc-agent and streams structured findings directly into your agency's shared Convex workspace and isolated Client Portal.",
+    whenMissionControlFits: [
+      "You audit multi-location client sites repeatedly for technical SEO and AEO readiness and want zero per-page crawl fees on flat monthly tiers ($99 / $299 / $699).",
+      "You want raw HTTP vs. Playwright-rendered crawlability checks, JSON-LD/microdata detection, Fix Next prioritization, run diffs, and internal link-graph depth tied straight to client delivery tasks.",
+      "You want external stakeholders to inspect curated shared audit findings, broken-link and missing-alt trends, and CSV exports in /portal at $0 extra.",
+    ],
+    whenAlternativeFits: [
+      "You need third-party backlink indexes, referring-domain history, keyword search-volume databases, content-explorer research, or daily SERP rank tracking (Mission Control OS does not include backlink indexes, keyword volume databases, or daily rank tracking).",
+      "You want standalone desktop hint visualizations or custom XPath/CSS scraping rules inside a dedicated single-workstation auditor.",
+    ],
+    matrixHeading: "Workflow & architecture comparison: site auditing, AEO & client delivery",
+    matrixRows: [
+      {
+        id: "ahrefs-crawl-metering",
+        dimension: "Crawl execution & URL metering",
+        missionControl:
+          "Local Rust mc-agent runs on your own machine with CLI --max-pages caps (default 25) and zero per-page SaaS fees; raw HTML and CWV artifacts stay local while structured findings sync to Convex.",
+        alternativeStack:
+          "Cloud site-audit tools meter monthly crawl credits and user seats across projects, while desktop spiders tie crawl history to a single workstation or paid cloud-server add-on.",
+      },
+      {
+        id: "ahrefs-cwv-http",
+        dimension: "Playwright CWV & raw HTTP fallback",
+        missionControl:
+          "Supports local Playwright rendered and CWV crawls (sampling LCP, CLS, FCP, TTFB on the origin and up to 4 shallow pages) plus automatic fast HTTP fallback to compare non-JS bot HTML against rendered DOM.",
+        alternativeStack:
+          "JS rendering in cloud auditors often consumes higher crawl credit multipliers, and desktop spiders require local Chromium setup per workstation without live shared triage.",
+      },
+      {
+        id: "ahrefs-aeo-checks",
+        dimension: "AEO & technical crawlability checks",
+        missionControl:
+          "Built-in checks for missing JSON-LD or microdata structured data, broken links, off-origin canonicals, accidental noindex, title/H1/meta/thin content (<200 chars), OpenGraph, hreflang, missing alt/lang, mixed content, and CWV.",
+        alternativeStack:
+          "Broad audit rules exist across separate tools, but checking structured data, tracking fixes across client tasks, and reporting progress to clients require manual exports.",
+      },
+      {
+        id: "ahrefs-diffs-graph",
+        dimension: "Fix Next, run diffs & recurring schedules",
+        missionControl:
+          "Shared /app/audit cockpit provides automated issue clusters, Fix Next scoring, consecutive run comparisons, internal link-graph depth (up to 200 nodes / 500 edges), logged robots.txt override, and 1–720h schedules.",
+        alternativeStack:
+          "Desktop audit exports require manually archiving and sharing project files across teammates; cloud suites separate audit logs from agency task execution.",
+      },
+      {
+        id: "ahrefs-portal-delivery",
+        dimension: "Delivery tasks & live Client Portal",
+        missionControl:
+          "Promote audit findings directly into client delivery tasks in /app/tasks, save immutable snapshots in /app/reports, and selectively share findings + health trends + CSV exports to /portal for unlimited stakeholders ($0).",
+        alternativeStack:
+          "Findings typically move via exported PDFs, CSV sheets, or static share links disconnected from agency task boards and client contacts.",
+      },
+      {
+        id: "ahrefs-scope",
+        dimension: "Off-page backlinks & rank databases",
+        missionControl:
+          "Focused strictly on on-site technical SEO/AEO crawling, Dual CRM, delivery PM, social calendars, and /portal — does not include backlink indexes, keyword volume databases, or daily SERP rank tracking.",
+        alternativeStack:
+          "Cloud SEO research suites provide large third-party link indexes, keyword volume estimates, and rank trackers that agencies can keep alongside Mission Control OS.",
+      },
+    ],
+    highlights: [
+      {
+        badge: "Zero Metering",
+        title: "Local Rust mc-agent with CLI --max-pages caps",
+        body: "Execute on-demand or 1–720h scheduled crawls on your own hardware without per-page crawl bills, keeping raw HTML artifacts local while streaming structured findings to Convex.",
+      },
+      {
+        badge: "AEO Readiness",
+        title: "JSON-LD, heading hygiene & HTTP vs Playwright checks",
+        body: "Catch missing JSON-LD/microdata, empty or multiple H1 tags, thin pages, canonical/noindex traps, and JS-only markup differences across every client website origin.",
+      },
+      {
+        badge: "Triage to Tasks",
+        title: "Fix Next queue, run diffs & 1-click task promotion",
+        body: "Rank highest-impact defects in Fix Next, verify regressions or improvements between runs, inspect internal link-graph depth, and promote findings straight into /app/tasks.",
+      },
+      {
+        badge: "Live /portal",
+        title: "Curated client findings & trends at $0 extra",
+        body: "Toggle approved findings for /portal so unlimited external client stakeholders can filter issues, inspect broken-link and missing-alt trends, and export CSVs outside staff seats.",
+      },
+    ],
+    migrationSteps: [
+      {
+        step: "01",
+        title: "Preview the Audit cockpit with the browser sample demo",
+        detail:
+          "Create your free agency workspace (no credit card required), add a domain under Self Client, and run the built-in sample audit demo to inspect clustering, Fix Next, link-graph depth, and portal sharing.",
+      },
+      {
+        step: "02",
+        title: "Pair mc-agent for local Playwright CWV & HTTP audits",
+        detail:
+          "Install the Rust mc-agent daemon on macOS, Linux, or Windows with your agency refresh token and configure recurring 1–720h schedules per client origin with zero per-page fees.",
+      },
+      {
+        step: "03",
+        title: "Route technical fixes to /app/tasks & proof to /portal",
+        detail:
+          "Promote open defects into delivery projects, save immutable snapshots in /app/reports, and invite client stakeholders to /portal while optionally keeping Ahrefs strictly for backlink/keyword research.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Does Mission Control OS replace Ahrefs backlink indexes or keyword volume databases?",
+        answer:
+          "No. Mission Control OS does not include third-party backlink indexes, keyword volume databases, or daily SERP rank tracking. Agencies use Mission Control OS to run unmetered local technical SEO and AEO site audits, manage Dual CRM and delivery tasks, and share live Client Portal progress while keeping a dedicated research tool if they need off-page link or keyword databases.",
+      },
+      {
+        question: "How does mc-agent compare to Sitebulb for local desktop technical SEO crawling?",
+        answer:
+          "Like Sitebulb, Rust mc-agent executes crawls on your own hardware without cloud per-URL fees and supports both Chromium-rendered checks (via local Playwright) and fast HTTP crawls. Unlike a standalone desktop spider, mc-agent streams structured findings directly into a multi-tenant web cockpit where your whole team triages Fix Next priorities, promotes delivery tasks, saves report snapshots, and shares approved issues in /portal.",
+      },
+      {
+        question: "Can we verify AEO structured data and raw HTML extractability for AI bots?",
+        answer:
+          "Yes. Rust mc-agent flags missing JSON-LD or microdata structured data, heading and title defects, thin content (<200 text characters), off-origin canonicals, and accidental noindex tags—and lets you run both raw http_only crawls and Playwright-rendered CWV crawls on your own hardware.",
+      },
+      {
+        question: "How are crawl page limits configured in mc-agent?",
+        answer:
+          "You control per-run page caps via the --max-pages CLI flag on mc-agent crawl and poll (defaulting to 25 pages per run) with zero per-page SaaS fees, alongside recurring 1–720 hour crawl schedules and an explicit logged robots.txt override toggle in /app/audit.",
+      },
+    ],
+    relatedUseCaseSlug: "aeo-and-ai-search-audits",
+    attributionSource: "compare_ahrefs_sitebulb",
+  },
   "mission-control-os-vs-gohighlevel-and-agencyanalytics": {
     slug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
     path: "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
@@ -1371,8 +1525,156 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
           "Yes. If an Agency Admin grants the same verified email access to multiple client workspaces (for example, a multi-brand owner), /portal provides workspace and website selectors covering only those granted clients.",
       },
     ],
-    relatedUseCaseSlug: "agency-client-portal",
+    relatedUseCaseSlug: "multi-surface-agency-operations",
     attributionSource: "compare_agency_crm_portals",
+  },
+  "mission-control-os-vs-hubspot-and-monday": {
+    slug: "mission-control-os-vs-hubspot-and-monday",
+    path: "/compare/mission-control-os-vs-hubspot-and-monday",
+    ogImage: "/og/compare-hubspot-monday.png",
+    ogImageAlt:
+      "Mission Control OS vs HubSpot and Monday.com — partitioned Dual Agency and Client CRM, won-deal client conversion, client-native delivery tasks, and unlimited $0 Client Portal seats.",
+    metaTitle: "Mission Control OS vs HubSpot & Monday.com",
+    metaDescription:
+      "Compare partitioned Agency and Client CRMs, won-deal client conversion, delivery tasks, and unlimited $0 /portal users vs HubSpot and Monday.com.",
+    breadcrumbLabel: "HubSpot & Monday",
+    eyebrow: "Dual CRM & Delivery PM Comparison",
+    navLabel: "Mission Control OS vs. HubSpot & Monday.com",
+    competitorsLabel: "HubSpot & Monday.com",
+    hubSummary:
+      "Compare partitioned Dual Agency & Client CRM, 1-step won-deal to Client conversion, client-native delivery projects/tasks, and unlimited $0 Client Portal seats against per-seat CRM and generic PM stacks.",
+    headline: "Mission Control OS vs. HubSpot & Monday.com for agency CRM and delivery.",
+    subheadline:
+      "Keep your agency sales pipeline strictly partitioned from per-client CRM workspaces, convert won deals into delivery clients in one step, and invite unlimited clients to /portal at $0 extra.",
+    verdictHeading: "Agency-native CRM-to-delivery continuity without per-seat CRM and PM sprawl",
+    verdictBody:
+      "Pairing a general enterprise CRM with a horizontal work-management board forces agencies to pay per seat in two platforms, hack multi-client boundaries with tags or custom workspaces, and glue deal wins to delivery boards with external zaps. Mission Control OS builds the Agency vs. Client CRM boundary, 5-stage pipeline handoff, client delivery tasks, local technical SEO audits, and unlimited Client Portal into one flat staff-seat plan.",
+    whenMissionControlFits: [
+      "You want strict Convex workspace separation between your private Agency CRM/pipeline and every client's own contacts, companies, and multi-channel threads.",
+      "You want marking an agency opportunity won in /app/pipeline to automatically create its delivery Client workspace ready for locations, sites, audits, and tasks.",
+      "You want flat monthly staff-seat tiers ($99 for 3 seats, $299 for 15 seats, $699 for 100 seats) with every module included and unlimited external Client Portal stakeholders at $0.",
+    ],
+    whenAlternativeFits: [
+      "You require enterprise marketing-automation attribution suites, custom-object CRM schema builders, native ad-platform ROI tracking, CMS landing-page hosting, or built-in meeting schedulers.",
+      "Your operations depend on complex Gantt charts, resource-capacity workload planners, native time-tracking/invoicing timers, or cross-department non-agency workflows.",
+    ],
+    matrixHeading: "Workflow & architecture comparison: dual CRM, deal handoff & client PM",
+    matrixRows: [
+      {
+        id: "hubspot-dual-crm",
+        dimension: "Agency vs. Client CRM partitioning",
+        missionControl:
+          "Native Dual CRM in /app/crm separates private Agency scope ({ kind: 'agency' }) from isolated per-client scopes ({ kind: 'client' }) for contacts, companies, deals, and 5-channel inbox threads.",
+        alternativeStack:
+          "Single-tenant CRMs mix agency prospects and client contacts in one database unless teams pay for separate portals or maintain brittle custom pipeline filters.",
+      },
+      {
+        id: "hubspot-won-handoff",
+        dimension: "Won-deal to delivery onboarding",
+        missionControl:
+          "Moving an agency opportunity to won in the 5-stage pipeline (qualified, proposal, negotiation, won, lost) automatically creates a delivery Client workspace in Convex.",
+        alternativeStack:
+          "Connecting closed-won CRM deals to new client boards, folders, and task templates in a separate PM tool typically requires manual checklists or external middleware.",
+      },
+      {
+        id: "hubspot-tasks-lenses",
+        dimension: "CRM nurture & Client delivery tasks",
+        missionControl:
+          "Unified /app/tasks with All, CRM nurture, and Client PM lenses across board (todo, in progress, blocked, done) and list views, plus 1-click nurture-to-project and audit-finding-to-task promotion.",
+        alternativeStack:
+          "Sales follow-ups stay isolated inside the CRM while fulfillment work lives in generic PM boards that have no native awareness of client locations, sites, or SEO audits.",
+      },
+      {
+        id: "hubspot-portal-seats",
+        dimension: "Client Portal seats & isolation",
+        missionControl:
+          "Unlimited external Client Portal users at $0 extra via Admin-managed Convex email grants outside your Clerk staff org — strictly scoped to shared findings, health trends, contacts, and CSV exports.",
+        alternativeStack:
+          "Sharing boards or dashboards across external stakeholders often triggers guest-seat ceilings, awkward board permissions, or another reporting tool subscription.",
+      },
+      {
+        id: "hubspot-automations",
+        dimension: "Automations, templates & email domains",
+        missionControl:
+          "Built-in reusable email/SMS templates, 7 CRM/deal/message/tag triggers, 7 step actions with Trigger.dev recovery handoffs, Admin Resend domain verification (/app/email), and HTTPS-only webhooks.",
+        alternativeStack:
+          "Advanced workflow automation, custom sending domains, and cross-tool webhooks are commonly gated behind higher CRM and PM subscription tiers.",
+      },
+      {
+        id: "hubspot-seat-pricing",
+        dimension: "Seat scaling & bundled modules",
+        missionControl:
+          "Three flat monthly tiers ($99 / $299 / $699 for 3 / 15 / 100 Clerk-synced staff seats) include Dual CRM, Pipeline, Tasks, local Rust SEO/AEO audits, Social Calendar, Reports, and /portal.",
+        alternativeStack:
+          "Running separate CRM and PM subscriptions compounds per-seat charges and feature-tier upgrades across hubs as an agency adds account managers and specialists.",
+      },
+    ],
+    highlights: [
+      {
+        badge: "Dual CRM Scope",
+        title: "Agency pipeline & per-client CRMs in /app/crm",
+        body: "Manage agency sales contacts, companies, and 5-channel threads (email, SMS, social DM, web form, live chat) completely separate from active client CRM records.",
+      },
+      {
+        badge: "Automatic Handoff",
+        title: "Won deals create delivery Client workspaces",
+        body: "Advance an agency deal to won in /app/pipeline to spin up a scoped Client workspace automatically — ready for locations, websites, projects, and audits.",
+      },
+      {
+        badge: "Client-Native PM",
+        title: "Nurture & delivery lenses tied to audits",
+        body: "Switch between CRM nurture and Client PM views in /app/tasks, promote nurture items into delivery projects, and convert technical audit findings into tasks in one click.",
+      },
+      {
+        badge: "$0 Client Seats",
+        title: "Unlimited external stakeholders in /portal",
+        body: "Invite every client executive or developer via Convex email grants outside your Clerk staff org without upgrading your seat tier or leaking internal CRM deals.",
+      },
+    ],
+    migrationSteps: [
+      {
+        step: "01",
+        title: "Launch your Clerk Org & Agency CRM pipeline",
+        detail:
+          "Sign up free without a credit card, invite internal staff under Clerk Admin/Member roles, and add active agency prospects into your private Agency CRM and 5-stage Pipeline.",
+      },
+      {
+        step: "02",
+        title: "Provision delivery Clients, projects & task lenses",
+        detail:
+          "Convert won pipeline deals straight into Client workspaces (or add active clients in /app/clients), create client delivery projects in /app/tasks, and verify sending domains in /app/email.",
+      },
+      {
+        step: "03",
+        title: "Connect technical audits, automations & /portal",
+        detail:
+          "Attach client website origins for local Rust mc-agent audits, wire repeatable triggers in /app/automations, and grant external stakeholders isolated /portal access at $0 extra.",
+      },
+    ],
+    faqs: [
+      {
+        question: "How does Mission Control OS keep agency prospects separate from client CRM records?",
+        answer:
+          "Every CRM record in Convex carries an explicit workspace scope — either Agency scope ({ kind: 'agency' }) for your own business development or Client scope ({ kind: 'client', clientId }) for a specific delivery account — preventing cross-client bleed without maintaining separate paid CRM portals.",
+      },
+      {
+        question: "What happens in Mission Control OS when an agency deal is marked won?",
+        answer:
+          "Moving an opportunity in your private Agency Pipeline (/app/pipeline) or Agency CRM to the won stage automatically creates a delivery Client workspace so your team can immediately attach locations, website origins, projects, tasks, and Client Portal email grants.",
+      },
+      {
+        question: "Does Mission Control OS include Gantt charts, time tracking, or marketing-automation attribution like HubSpot and Monday.com?",
+        answer:
+          "No. Mission Control OS focuses on partitioned Dual CRM, a 5-stage agency pipeline, client-native task boards/lists with CRM nurture and Client PM lenses, local technical SEO/AEO audits, look-ahead social calendars, saved reports, and an isolated Client Portal. Teams requiring Gantt timelines, billable time trackers, or enterprise ad-attribution suites can keep those specialized tools alongside Mission Control OS.",
+      },
+      {
+        question: "How do team seats scale compared to per-seat CRM and PM stacks?",
+        answer:
+          `Mission Control OS bundles every module into three flat monthly staff-seat tiers synced to your Clerk Organization: Starter ($${PLANS.starter.priceMonthly}/mo, up to ${PLANS.starter.seats} seats), Agency Pro ($${PLANS.pro.priceMonthly}/mo, up to ${PLANS.pro.seats} seats), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo, up to ${PLANS.enterprise.seats} seats) — with unlimited external Client Portal users at $0 extra.`,
+      },
+    ],
+    relatedUseCaseSlug: "dual-agency-and-client-crm",
+    attributionSource: "compare_hubspot_monday",
   },
   "mission-control-os-vs-buffer-and-clickup": {
     slug: "mission-control-os-vs-buffer-and-clickup",
@@ -1522,11 +1824,228 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
     relatedUseCaseSlug: "social-approvals-and-reporting",
     attributionSource: "compare_social_delivery",
   },
+  "mission-control-os-vs-basecamp-and-looker-studio": {
+    slug: "mission-control-os-vs-basecamp-and-looker-studio",
+    path: "/compare/mission-control-os-vs-basecamp-and-looker-studio",
+    ogImage: "/og/compare-basecamp-looker.png",
+    ogImageAlt:
+      "Mission Control OS vs Basecamp and Looker Studio — isolated /portal with Convex email grants, shared technical audit findings, health trends, CSV exports, saved snapshots, and delivery tasks.",
+    metaTitle: "Mission Control OS vs Basecamp & Looker Studio",
+    metaDescription:
+      "Compare isolated /portal email grants, shared technical audit findings, health trends, CSV exports, and delivery tasks vs Basecamp and Looker Studio.",
+    breadcrumbLabel: "Basecamp & Looker",
+    eyebrow: "Client Portal & Reporting Comparison",
+    navLabel: "Mission Control OS vs. Basecamp & Looker Studio",
+    competitorsLabel: "Basecamp & Looker Studio",
+    hubSummary:
+      "Compare an isolated Client Portal (/portal) with Convex email grants, curated technical audit findings, health trends, and CSV exports — paired with agency /app/reports snapshots and /app/tasks delivery — against stitched PM portals and manual BI dashboards.",
+    headline: "Mission Control OS vs. Basecamp & Looker Studio for client portals and SEO reporting.",
+    subheadline:
+      "Give unlimited external client stakeholders verified email-bound access to shared technical audit findings, health trend sparklines, workspace contacts, and CSV exports in /portal — connected directly to agency delivery work.",
+    verdictHeading: "Live technical SEO proof and agency delivery without brittle connector dashboards",
+    verdictBody:
+      "Many agencies stitch a general project portal together with manually maintained BI dashboards: clients bounce between a chat/to-do workspace that knows nothing about technical SEO crawls and a separate dashboard link whose third-party connectors break or drift out of sync. Mission Control OS pairs your agency's internal delivery tasks (/app/tasks) and saved audit snapshots (/app/reports) directly with a permission-scoped Client Portal (/portal) backed by real crawl data.",
+    whenMissionControlFits: [
+      "You want external clients to log into one isolated /portal (outside Clerk staff seats at $0 extra) to inspect curated technical SEO/AEO findings, broken-link and missing-alt health trends, workspace contacts, and CSV exports.",
+      "You want technical crawl findings from Rust mc-agent to flow straight into internal client delivery tasks (/app/tasks) and immutable saved report snapshots (/app/reports) without rebuilding slide decks or spreadsheets.",
+      "You want multi-brand stakeholders granted multiple client workspaces to switch cleanly between granted accounts and website origins inside /portal with verified email claim binding.",
+    ],
+    whenAlternativeFits: [
+      "You want a client-facing message board, real-time group chat room, file-vault document repository, or shared client-commenting task threads like Basecamp (in Mission Control OS, internal delivery tasks live in /app/tasks while /portal focuses on shared findings, health trends, contacts, and CSV exports).",
+      "You need custom multi-source BI dashboards blending Google Analytics 4, Google Ads, Meta Ads, Search Console, or SQL data warehouses with drag-and-drop visualization widgets like Looker Studio.",
+    ],
+    matrixHeading: "Workflow & architecture comparison: Client Portal, reporting & delivery",
+    matrixRows: [
+      {
+        id: "basecamp-portal-auth",
+        dimension: "Client Portal auth & tenant isolation",
+        missionControl:
+          "Admin-managed Convex per-client email grants and verified email claim binding at /portal — strictly outside your agency Clerk staff org, with zero visibility into internal agency deals, tasks, or ungranted clients.",
+        alternativeStack:
+          "General PM portals rely on per-project client toggles while standalone BI dashboards commonly rely on link-sharing permissions or separate Google account access.",
+      },
+      {
+        id: "basecamp-shared-findings",
+        dimension: "Curated technical SEO/AEO findings",
+        missionControl:
+          "Agency staff toggle individual or bulk findings as shared in /app/audit; clients filter shared issues by type in /portal and download portal-shared-findings.csv on demand.",
+        alternativeStack:
+          "PM portals have no structured SEO finding schema, and BI dashboards require third-party spreadsheet or CSV connectors just to surface technical audit tables.",
+      },
+      {
+        id: "basecamp-health-trends",
+        dimension: "Audit health trends & saved snapshots",
+        missionControl:
+          "Every completed mc-agent run records site metrics automatically — rendering broken-link and missing-alt trend sparklines inside /portal and immutable CSV-exportable audit snapshots inside /app/reports.",
+        alternativeStack:
+          "Agencies manually upload monthly PDF exports to a PM thread or maintain external data-source connectors that break when schemas or tokens expire.",
+      },
+      {
+        id: "basecamp-delivery-bridge",
+        dimension: "Agency delivery tasks & CRM context",
+        missionControl:
+          "Promote technical audit findings into client delivery tasks in /app/tasks in one click alongside partitioned Agency/Client CRM records and client contacts surfaced cleanly in /portal.",
+        alternativeStack:
+          "BI dashboards are read-only and disconnected from fulfillment tasks; general PM portals require re-typing SEO issues from external audit exports.",
+      },
+      {
+        id: "basecamp-multi-client",
+        dimension: "Multi-client stakeholder switching",
+        missionControl:
+          "A single verified client stakeholder granted multiple workspaces switches smoothly between granted clients and website origins inside /portal with zero staff-seat consumption.",
+        alternativeStack:
+          "Multi-location or franchise stakeholders often juggle separate dashboard links and separate project rooms across tools.",
+      },
+      {
+        id: "basecamp-scope-honesty",
+        dimension: "BI connectors & client chat rooms",
+        missionControl:
+          "Purpose-built for technical SEO/AEO audit transparency, health trends, contacts, CSV exports, and internal agency fulfillment — not a paid-ads BI builder or client group chat room.",
+        alternativeStack:
+          "Looker Studio excels at custom paid-ads/GA4 BI visualizations, and Basecamp excels at client-facing message boards and campfire chat threads.",
+      },
+    ],
+    highlights: [
+      {
+        badge: "Verified Grants",
+        title: "Convex email grants outside Clerk staff seats",
+        body: "Agency Admins invite client stakeholders by email from /app/portal. Verified email claim binding unlocks only explicitly granted client workspaces at $0 extra on every tier.",
+      },
+      {
+        badge: "Curated Findings",
+        title: "Live shared findings table + on-demand CSV",
+        body: "Keep raw internal triage private in /app/audit and publish only approved findings to /portal, where clients filter by finding type and export CSV anytime.",
+      },
+      {
+        badge: "Zero Connectors",
+        title: "Built-in trend sparklines & saved /app/reports",
+        body: "Every completed mc-agent crawl automatically updates broken-link and missing-alt sparklines in /portal and supports immutable CSV-exportable snapshots in /app/reports.",
+      },
+      {
+        badge: "Connected Delivery",
+        title: "1-click finding-to-task promotion in /app/tasks",
+        body: "Turn crawled technical defects directly into tracked client delivery tasks and projects inside your agency cockpit instead of pasting CSV rows into external PM threads.",
+      },
+    ],
+    migrationSteps: [
+      {
+        step: "01",
+        title: "Run an audit or browser sample demo on a client site",
+        detail:
+          "Create your free workspace, register a client location and website origin, and run a local Rust mc-agent crawl (or browser sample demo) to populate findings and health metrics.",
+      },
+      {
+        step: "02",
+        title: "Promote fixes to /app/tasks & save snapshots in /app/reports",
+        detail:
+          "Move high-impact technical fixes into client delivery projects in /app/tasks, archive point-in-time CSV snapshots in /app/reports, and toggle Client Portal sharing on approved findings.",
+      },
+      {
+        step: "03",
+        title: "Invite unlimited stakeholders to /portal at $0 extra",
+        detail:
+          "Send email-bound portal grants from /app/portal so clients review live findings, trend sparklines, contacts, and CSV exports without broken BI connectors or extra seat bills.",
+      },
+    ],
+    faqs: [
+      {
+        question: "What can external clients actually see inside Mission Control OS /portal vs. Basecamp?",
+        answer:
+          "Inside /portal, invited stakeholders see explicitly shared technical audit findings (with type filtering and CSV export), site health trend sparklines for broken links and missing alt text, and contacts for their granted client workspace(s). Unlike Basecamp, /portal does not expose internal agency task boards, client chat rooms, or file vaults — internal delivery tasks stay cleanly inside /app/tasks for your agency team.",
+      },
+      {
+        question: "Does Mission Control OS replace Looker Studio for Google Ads, Meta Ads, or GA4 dashboards?",
+        answer:
+          "No. Mission Control OS eliminates manual connector maintenance for technical SEO and AEO audit reporting by streaming Rust mc-agent findings, health trend sparklines, saved /app/reports snapshots, and CSV exports natively from Convex. Agencies that build custom paid-ads or GA4 visualizations can keep Looker Studio for those channels while using Mission Control OS for technical SEO delivery and /portal transparency.",
+      },
+      {
+        question: "How are saved audit snapshots in /app/reports different from /portal?",
+        answer:
+          "Agency teams archive immutable point-in-time crawl summaries (broken links, missing alt, duplicate %, pages crawled, and finding counts by type) inside /app/reports with client filtering and one-click CSV export. External stakeholders use /portal to inspect live explicitly shared findings, trend sparklines across completed crawls, workspace contacts, and shared-findings CSV exports.",
+      },
+      {
+        question: "How does verified email claim binding protect client data in /portal?",
+        answer:
+          "Portal access is enforced server-side in Convex through per-client portal grants and allowlists managed by Agency Admins. Stakeholders must authenticate with a verified email matching their grant before claiming access, and every query is strictly scoped to their claimed client workspaces without granting Clerk staff organization membership.",
+      },
+    ],
+    relatedUseCaseSlug: "agency-client-portal",
+    attributionSource: "compare_basecamp_looker",
+  },
 };
 
 export const COMPARE_LIST: ReadonlyArray<CompareSpec> = [
   COMPARE_SPECS["mission-control-os-vs-screaming-frog-and-semrush"],
+  COMPARE_SPECS["mission-control-os-vs-ahrefs-and-sitebulb"],
   COMPARE_SPECS["mission-control-os-vs-gohighlevel-and-agencyanalytics"],
+  COMPARE_SPECS["mission-control-os-vs-hubspot-and-monday"],
   COMPARE_SPECS["mission-control-os-vs-buffer-and-clickup"],
+  COMPARE_SPECS["mission-control-os-vs-basecamp-and-looker-studio"],
+];
+
+export type LegalPageSlug = "terms" | "privacy" | "refunds";
+
+export type LegalPageMeta = {
+  readonly slug: LegalPageSlug;
+  readonly path: `/${LegalPageSlug}`;
+  readonly ogImage: `/og/${LegalPageSlug}.png`;
+  readonly ogImageAlt: string;
+  readonly metaTitle: string;
+  readonly metaDescription: string;
+  readonly heading: string;
+  readonly breadcrumbLabel: string;
+  readonly updatedAt: string;
+  readonly dateModified: string;
+};
+
+export const LEGAL_PAGE_META: Record<LegalPageSlug, LegalPageMeta> = {
+  terms: {
+    slug: "terms",
+    path: "/terms",
+    ogImage: "/og/terms.png",
+    ogImageAlt:
+      "Mission Control OS Terms of Service — agency workspaces, authorized local crawler usage, Client Portal responsibilities, and flat subscription billing.",
+    metaTitle: "Terms of Service · Mission Control OS",
+    metaDescription:
+      "Terms of Service governing agency workspaces, authorized local mc-agent crawler usage, isolated Client Portals, and subscriptions on Mission Control OS.",
+    heading: "Terms of Service",
+    breadcrumbLabel: "Terms of Service",
+    updatedAt: "December 6, 2026",
+    dateModified: "2026-12-06",
+  },
+  privacy: {
+    slug: "privacy",
+    path: "/privacy",
+    ogImage: "/og/privacy.png",
+    ogImageAlt:
+      "Mission Control OS Privacy Policy — multi-tenant Clerk and Convex isolation, local crawler artifact privacy, Client Portal separation, and Stripe billing metadata.",
+    metaTitle: "Privacy Policy · Mission Control OS",
+    metaDescription:
+      "How Mission Control OS collects, isolates, and protects agency workspace data, local crawler findings, Client Portal records, and Stripe billing metadata.",
+    heading: "Privacy Policy",
+    breadcrumbLabel: "Privacy Policy",
+    updatedAt: "December 6, 2026",
+    dateModified: "2026-12-06",
+  },
+  refunds: {
+    slug: "refunds",
+    path: "/refunds",
+    ogImage: "/og/refunds.png",
+    ogImageAlt:
+      "Mission Control OS Refund and Cancellation Policy — self-serve Stripe Billing Portal cancellation, proration, and 14-day initial-charge refund support.",
+    metaTitle: "Refund & Cancellation Policy · Mission Control OS",
+    metaDescription:
+      "Subscription renewal cancellation, Stripe Billing Portal plan changes, and 14-day initial-charge refund terms for Mission Control OS agency plans.",
+    heading: "Refund & Cancellation Policy",
+    breadcrumbLabel: "Refund Policy",
+    updatedAt: "December 6, 2026",
+    dateModified: "2026-12-06",
+  },
+};
+
+export const LEGAL_PAGE_LIST: ReadonlyArray<LegalPageMeta> = [
+  LEGAL_PAGE_META.terms,
+  LEGAL_PAGE_META.privacy,
+  LEGAL_PAGE_META.refunds,
 ];
 

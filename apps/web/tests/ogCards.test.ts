@@ -8,10 +8,12 @@ import { escapeXml, OG_CARD_DEFINITIONS, renderCardPng } from "../scripts/genera
 import {
   COMPARE_HUB_META,
   COMPARE_LIST,
+  LEGAL_PAGE_LIST,
   USE_CASE_LIST,
   USE_CASES_HUB_META,
 } from "../src/lib/marketing-content";
 import { ALL_OG_IMAGE_PATHS, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "../src/lib/seo";
+import { PUBLIC_MARKETING_PATHS } from "../src/server/security-headers";
 
 const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_IEND_TRAILER = new Uint8Array([
@@ -52,9 +54,19 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
 
     expect(diskPaths).toEqual(seoPaths);
     expect(generatorPaths).toEqual(seoPaths);
-    expect(seoPaths).toHaveLength(14);
+    expect(seoPaths).toHaveLength(20);
 
-    // Every use-case and compare spec points to an existing OG PNG
+    // Exact 1:1 bijection between OG card routes, PUBLIC_MARKETING_PATHS, and sitemap.xml (all 20 URLs)
+    const generatorRoutes = OG_CARD_DEFINITIONS.map((d) => d.routePath).sort();
+    expect(generatorRoutes).toEqual([...PUBLIC_MARKETING_PATHS].sort());
+
+    const sitemapXml = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
+    const sitemapRoutes = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+      .map((m) => new URL(m[1]!).pathname)
+      .sort();
+    expect(generatorRoutes).toEqual(sitemapRoutes);
+
+    // Every use-case, compare, and legal spec points to an existing OG PNG
     expect(seoPaths).toContain(USE_CASES_HUB_META.ogImage);
     for (const uc of USE_CASE_LIST) {
       expect(seoPaths).toContain(uc.ogImage);
@@ -62,6 +74,9 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     expect(seoPaths).toContain(COMPARE_HUB_META.ogImage);
     for (const cmp of COMPARE_LIST) {
       expect(seoPaths).toContain(cmp.ogImage);
+    }
+    for (const legal of LEGAL_PAGE_LIST) {
+      expect(seoPaths).toContain(legal.ogImage);
     }
   });
 
@@ -109,7 +124,7 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     expect(hashes.size).toBe(ALL_OG_IMAGE_PATHS.length);
   });
 
-  test("generator XML-escapes safely, enforces SVG safety, zero fabricated prices/excluded names, & footer/badge layout bounds across all 14 cards, and stays in lockstep with plans.ts", () => {
+  test("generator XML-escapes safely, enforces SVG safety, zero fabricated prices/excluded names, & footer/badge/hero/card layout bounds across all 20 cards, and stays in lockstep with plans.ts", () => {
     expect(escapeXml(`Social & <Reporting> "Test" '1'\x00\x07`)).toBe(
       "Social &amp; &lt;Reporting&gt; &quot;Test&quot; &apos;1&apos;",
     );
@@ -144,11 +159,15 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       expect(svg).toContain(`$${PLANS.pro.priceMonthly}`);
       expect(svg).toContain(`$${PLANS.enterprise.priceMonthly}`);
 
-      // Every dollar amount across ALL 14 cards must strictly be $0 or a published MC-OS plan price
+      // Every dollar amount across ALL 20 cards must strictly be $0 or a published MC-OS plan price
       const dollarMatches = svg.match(dollarRe) ?? [];
       for (const amt of dollarMatches) {
         expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
       }
+
+      // routeDisplay matches canonical route path exactly
+      const expectedRouteDisplay = `mc.hustlelaunch.com${def.routePath === "/" ? "" : def.routePath}`;
+      expect(svg).toContain(`>${expectedRouteDisplay}</text>`);
 
       // Guard against missing non-ASCII glyphs in bundled Neue Haas Grotesk Display Pro TTFs (loadSystemFonts: false)
       const nonAsciiChars = new Set<string>();
@@ -190,6 +209,43 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       expect(leftBox!.x + leftBox!.width + 24).toBeLessThanOrEqual(rightBox!.x);
       // Require top-right pill badge text to stay comfortably inside pill right edge (x <= 1126)
       expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(1126);
+
+      // Verify hero headline & subtitle stay within frame right margin (x <= 1136) and above body cards
+      const heroTitleMatch = svg.match(/<text x="64" y="212"[^>]*>[\s\S]*?<\/text>/);
+      const heroSubMatch = svg.match(/<text x="64" y="(?:254|302)"[^>]*>[\s\S]*?<\/text>/);
+      expect(heroTitleMatch).not.toBeNull();
+      expect(heroSubMatch).not.toBeNull();
+      const heroTitleBox = measureStandaloneTextBBox(heroTitleMatch![0]);
+      const heroSubBox = measureStandaloneTextBBox(heroSubMatch![0]);
+      expect(heroTitleBox).not.toBeNull();
+      expect(heroSubBox).not.toBeNull();
+      expect(heroTitleBox!.x + heroTitleBox!.width).toBeLessThanOrEqual(1136);
+      expect(heroSubBox!.x + heroSubBox!.width).toBeLessThanOrEqual(1136);
+      const bodyTopY = def.filename === "pricing.png" ? 304 : 360;
+      expect(heroSubBox!.y + heroSubBox!.height).toBeLessThanOrEqual(bodyTopY);
+
+      // Verify every feature-grid card's text stays inside its enclosing <rect> bounds
+      if (def.filename !== "pricing.png") {
+        const cardGroups = [
+          ...svg.matchAll(
+            /<g>\s*<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" rx="18"[^>]*\/>([\s\S]*?)<\/g>/g,
+          ),
+        ];
+        expect(cardGroups.length).toBeGreaterThanOrEqual(3);
+        for (const group of cardGroups) {
+          const rx = Number(group[1]);
+          const ry = Number(group[2]);
+          const rw = Number(group[3]);
+          const rh = Number(group[4]);
+          const inner = group[5] ?? "";
+          for (const textEl of inner.matchAll(/<text\b[^>]*>[\s\S]*?<\/text>/g)) {
+            const box = measureStandaloneTextBBox(textEl[0]);
+            expect(box).not.toBeNull();
+            expect(box!.x + box!.width).toBeLessThanOrEqual(rx + rw - 10);
+            expect(box!.y + box!.height).toBeLessThanOrEqual(ry + rh - 4);
+          }
+        }
+      }
     }
 
     const pricingDef = OG_CARD_DEFINITIONS.find((d) => d.filename === "pricing.png");

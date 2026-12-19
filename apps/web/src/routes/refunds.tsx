@@ -1,21 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage } from "@/components/legal-page";
-import { publicPageHead } from "@/lib/seo";
+import { LEGAL_PAGE_META } from "@/lib/marketing-content";
+import { buildLegalPageJsonLd, publicPageHead } from "@/lib/seo";
+
+const META = LEGAL_PAGE_META.refunds;
+const JSON_LD = buildLegalPageJsonLd("refunds");
 
 export const Route = createFileRoute("/refunds")({
   head: () =>
     publicPageHead({
-      title: "Refund & Cancellation Policy · Mission Control OS",
-      description:
-        "Subscription cancellation, plan change, and refund terms for Mission Control OS agency plans.",
-      path: "/refunds",
+      title: META.metaTitle,
+      description: META.metaDescription,
+      path: META.path,
+      ogImage: META.ogImage,
+      ogImageAlt: META.ogImageAlt,
+      jsonLd: JSON_LD,
     }),
   component: RefundsPage,
 });
 
 function RefundsPage() {
   return (
-    <LegalPage title="Refund & Cancellation Policy" updatedAt="December 6, 2026">
+    <LegalPage
+      title={META.heading}
+      breadcrumbLabel={META.breadcrumbLabel}
+      updatedAt={META.updatedAt}
+    >
       <p>
         Mission Control OS offers recurring agency subscriptions managed through Stripe Checkout
         and the Stripe Customer Billing Portal. This policy explains how cancellations, plan

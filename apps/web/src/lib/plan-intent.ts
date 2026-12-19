@@ -32,12 +32,17 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "use_case_dual_crm",
   "use_case_social_reporting",
   "use_case_multi_surface",
+  "use_case_portal_preview",
+  "use_case_crawl_preview",
   "compare",
   "compare_estimator",
   "compare_stack",
   "compare_seo_crawlers",
+  "compare_ahrefs_sitebulb",
   "compare_agency_crm_portals",
+  "compare_hubspot_monday",
   "compare_social_delivery",
+  "compare_basecamp_looker",
 ] as const;
 
 export type PlanAttributionSource = (typeof PLAN_ATTRIBUTION_SOURCES)[number];
@@ -61,17 +66,23 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   use_case_dual_crm: "Dual Agency & Client CRM",
   use_case_social_reporting: "Social & Reporting",
   use_case_multi_surface: "Multi-Surface Ops",
+  use_case_portal_preview: "Client Portal Preview",
+  use_case_crawl_preview: "Local Crawl Preview",
   compare: "Stack Comparisons",
   compare_estimator: "Compare Estimator",
   compare_stack: "Compare Stack Builder",
   compare_seo_crawlers: "SEO Crawler Compare",
+  compare_ahrefs_sitebulb: "Ahrefs & Sitebulb",
   compare_agency_crm_portals: "CRM & Portal Compare",
+  compare_hubspot_monday: "HubSpot & Monday",
   compare_social_delivery: "Social & PM Compare",
+  compare_basecamp_looker: "Basecamp & Looker",
 };
 
 const BLOCKED_SEARCH_KEYS = new Set([
   "plan",
   "src",
+  "from",
   "next",
   "__proto__",
   "constructor",
@@ -143,7 +154,12 @@ export function validatePlanSearch(
   if (normalizedPlan) {
     out.plan = normalizedPlan;
   }
-  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
+  const rawSrc = hasOwnSrc
+    ? search.src
+    : Object.prototype.hasOwnProperty.call(search, "from")
+      ? search.from
+      : undefined;
   const normalizedSrc = normalizePlanAttributionSource(rawSrc);
   if (normalizedSrc) {
     out.src = normalizedSrc;
@@ -171,7 +187,12 @@ export function validateStrictPlanSearch(
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
   const plan = normalizePlanIntent(rawPlan);
   if (plan) out.plan = plan;
-  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
+  const rawSrc = hasOwnSrc
+    ? search.src
+    : Object.prototype.hasOwnProperty.call(search, "from")
+      ? search.from
+      : undefined;
   const src = normalizePlanAttributionSource(rawSrc);
   if (src) out.src = src;
   return out;
@@ -196,7 +217,12 @@ export function validateSettingsSearch(search: Record<string, unknown>): {
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
   const plan = normalizePlanIntent(rawPlan);
   if (plan) out.plan = plan;
-  const rawSrc = Object.prototype.hasOwnProperty.call(search, "src") ? search.src : undefined;
+  const hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
+  const rawSrc = hasOwnSrc
+    ? search.src
+    : Object.prototype.hasOwnProperty.call(search, "from")
+      ? search.from
+      : undefined;
   const src = normalizePlanAttributionSource(rawSrc);
   if (src) out.src = src;
   const rawBilling = Object.prototype.hasOwnProperty.call(search, "billing")
@@ -251,6 +277,7 @@ export function buildPathWithPlan(
     params.set("plan", normalizedPlan);
   }
   if (normalizedSrc) {
+    params.delete("from");
     params.set("src", normalizedSrc);
   }
   const qs = params.toString();

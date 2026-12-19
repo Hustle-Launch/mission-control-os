@@ -1,12 +1,18 @@
-import { PublicFooter, PublicHeader } from "@/components/marketing/public-chrome";
+import {
+  MarketingBreadcrumb,
+  PublicFooter,
+  PublicHeader,
+} from "@/components/marketing/public-chrome";
 import { useMarketingAuth } from "@/lib/marketing-auth";
 
 export function LegalPage({
   title,
+  breadcrumbLabel,
   updatedAt,
   children,
 }: {
   title: string;
+  breadcrumbLabel?: string;
   updatedAt: string;
   children: React.ReactNode;
 }) {
@@ -26,8 +32,12 @@ export function LegalPage({
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-[760px] px-4 py-10 focus:outline-none sm:px-6 sm:py-16"
+        className="mx-auto max-w-[760px] px-4 pb-10 pt-5 focus:outline-none sm:px-6 sm:py-14"
       >
+        <MarketingBreadcrumb
+          items={[{ label: "Home", to: "/" }, { label: breadcrumbLabel ?? title }]}
+        />
+
         <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-600 dark:text-zinc-400">
           Legal · Mission Control OS
         </p>

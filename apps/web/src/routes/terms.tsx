@@ -1,21 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage } from "@/components/legal-page";
-import { publicPageHead } from "@/lib/seo";
+import { LEGAL_PAGE_META } from "@/lib/marketing-content";
+import { buildLegalPageJsonLd, publicPageHead } from "@/lib/seo";
+
+const META = LEGAL_PAGE_META.terms;
+const JSON_LD = buildLegalPageJsonLd("terms");
 
 export const Route = createFileRoute("/terms")({
   head: () =>
     publicPageHead({
-      title: "Terms of Service · Mission Control OS",
-      description:
-        "Terms of Service governing agency accounts, local crawler usage, client portals, and subscriptions on Mission Control OS.",
-      path: "/terms",
+      title: META.metaTitle,
+      description: META.metaDescription,
+      path: META.path,
+      ogImage: META.ogImage,
+      ogImageAlt: META.ogImageAlt,
+      jsonLd: JSON_LD,
     }),
   component: TermsPage,
 });
 
 function TermsPage() {
   return (
-    <LegalPage title="Terms of Service" updatedAt="December 6, 2026">
+    <LegalPage
+      title={META.heading}
+      breadcrumbLabel={META.breadcrumbLabel}
+      updatedAt={META.updatedAt}
+    >
       <p>
         These Terms of Service govern your access to and use of Mission Control OS, operated by
         Hustle Launch (&ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;). By creating an

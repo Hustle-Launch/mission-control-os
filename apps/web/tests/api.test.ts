@@ -11,6 +11,7 @@ import {
   resolveRequestHost,
   shouldSkipClerkMiddleware,
 } from "../src/server/security-headers";
+import { ALL_OG_IMAGE_PATHS } from "../src/lib/seo";
 import {
   normalizeBoaConfig,
   type BoaConfig,
@@ -97,10 +98,13 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/llms.txt")).toBe(false);
     expect(isPrivatePath("/compare")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-screaming-frog-and-semrush")).toBe(false);
+    expect(isPrivatePath("/compare/mission-control-os-vs-ahrefs-and-sitebulb")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics")).toBe(
       false,
     );
+    expect(isPrivatePath("/compare/mission-control-os-vs-hubspot-and-monday")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-buffer-and-clickup")).toBe(false);
+    expect(isPrivatePath("/compare/mission-control-os-vs-basecamp-and-looker-studio")).toBe(false);
     expect(isPrivatePath("/terms")).toBe(false);
     expect(isPrivatePath("/apple")).toBe(false);
     expect(isPrivatePath("/application-guide")).toBe(false);
@@ -194,8 +198,11 @@ describe("security-headers middleware helpers", () => {
       "/compare",
       "/compare?plan=pro&src=compare",
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
+      "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+      "/compare/mission-control-os-vs-hubspot-and-monday",
       "/compare/mission-control-os-vs-buffer-and-clickup",
+      "/compare/mission-control-os-vs-basecamp-and-looker-studio",
     ]) {
       const canonical = applySecurityHeaders(
         new Response("<!doctype html><html></html>", {
@@ -367,6 +374,11 @@ describe("security-headers middleware helpers", () => {
     ).toBe(true);
     expect(
       shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
         new Request(
           "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
         ),
@@ -374,9 +386,22 @@ describe("security-headers middleware helpers", () => {
     ).toBe(true);
     expect(
       shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-hubspot-and-monday"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
         new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup", {
           method: "HEAD",
         }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-basecamp-and-looker-studio",
+          { method: "HEAD" },
+        ),
       ),
     ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/terms"))).toBe(true);
@@ -518,6 +543,40 @@ describe("security-headers middleware helpers", () => {
       "/compare/mission-control-os-vs-buffer-and-clickup",
     );
 
+    const compareAhrefsSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb/"),
+    );
+    expect(compareAhrefsSlash?.status).toBe(301);
+    expect(compareAhrefsSlash?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
+    );
+
+    const compareHubspotSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-hubspot-and-monday/"),
+    );
+    expect(compareHubspotSlash?.status).toBe(301);
+    expect(compareHubspotSlash?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-hubspot-and-monday",
+    );
+
+    const compareBasecampMixed = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/COMPARE/Mission-Control-OS-vs-Basecamp-and-Looker-Studio/",
+      ),
+    );
+    expect(compareBasecampMixed?.status).toBe(301);
+    expect(compareBasecampMixed?.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-basecamp-and-looker-studio",
+    );
+
+    for (const legalPath of ["/terms", "/privacy", "/refunds"] as const) {
+      const legalSlash = buildTrailingSlashRedirectResponse(
+        new Request(`https://mc.hustlelaunch.com${legalPath}/`),
+      );
+      expect(legalSlash?.status).toBe(301);
+      expect(legalSlash?.headers.get("Location")).toBe(legalPath);
+    }
+
     expect(
       buildTrailingSlashRedirectResponse(
         new Request("https://mc.hustlelaunch.com/compare/unknown-slug/"),
@@ -632,7 +691,8 @@ describe("security-headers middleware helpers", () => {
     expect(startSrc).not.toContain("buildPricingRedirectResponse");
   });
 
-  test("normalizeBoaConfig injects nosniff rule, enforces continue: true on Nitro header rules, and exact-anchors literal static-file rules like /llms.txt idempotently", () => {
+  test("normalizeBoaConfig injects nosniff rule, enforces continue: true on Nitro header rules, and exact-anchors /og/*.png & /llms.txt idempotently", () => {
+    const ogFilenames = ALL_OG_IMAGE_PATHS.map((p) => p.replace(/^\/og\//, ""));
     const sample: BoaConfig = {
       version: 3,
       routes: [
@@ -656,7 +716,7 @@ describe("security-headers middleware helpers", () => {
       ],
     };
 
-    const first = normalizeBoaConfig(sample);
+    const first = normalizeBoaConfig(sample, { ogFiles: ogFilenames });
     expect(first.changed).toBe(true);
     expect(first.injectedSecurityRule).toBe(true);
     expect(first.normalizedHeaderRules).toBe(2);
@@ -666,9 +726,38 @@ describe("security-headers middleware helpers", () => {
       headers: { "X-Content-Type-Options": "nosniff" },
     });
     expect(first.config.routes[1]).toMatchObject({
-      src: "/og/(.*)",
+      caseSensitive: true,
+      methods: ["GET", "HEAD"],
       continue: true,
     });
+    const ogRe = new RegExp(first.config.routes[1]!.src!);
+    for (const ogPath of ALL_OG_IMAGE_PATHS) {
+      expect(ogRe.test(ogPath)).toBe(true);
+    }
+    expect(ogRe.test("/og/missing.png")).toBe(false);
+    expect(ogRe.test("/OG/home.png")).toBe(false);
+    expect(ogRe.test("/og/HOME.PNG")).toBe(false);
+    expect(ogRe.test("/og/home.png/")).toBe(false);
+    expect(ogRe.test("/foo/og/home.png")).toBe(false);
+    expect(ogRe.test("/og/home.svg")).toBe(false);
+
+    // Fallback pattern when ogFiles is omitted or contains only invalid entries
+    const fallbackRes = normalizeBoaConfig(sample);
+    const fallbackOgRe = new RegExp(fallbackRes.config.routes[1]!.src!);
+    expect(fallbackRes.config.routes[1]).toMatchObject({
+      src: "^/og/[a-z0-9][a-z0-9-]*\\.png$",
+      caseSensitive: true,
+      methods: ["GET", "HEAD"],
+      continue: true,
+    });
+    expect(fallbackOgRe.test("/og/home.png")).toBe(true);
+    expect(fallbackOgRe.test("/OG/home.png")).toBe(false);
+    expect(fallbackOgRe.test("/og/home.svg")).toBe(false);
+    expect(fallbackOgRe.test("/foo/og/home.png")).toBe(false);
+
+    const emptyFilteredRes = normalizeBoaConfig(sample, { ogFiles: ["../evil.png", "bad.svg"] });
+    expect(emptyFilteredRes.config.routes[1]!.src).toBe("^/og/[a-z0-9][a-z0-9-]*\\.png$");
+
     expect(first.config.routes[2]).toMatchObject({
       src: "^/llms\\.txt$",
       caseSensitive: true,
@@ -688,7 +777,7 @@ describe("security-headers middleware helpers", () => {
     expect(llmsRe.test("/LLMS.TXT")).toBe(false);
 
     // Idempotent second run
-    const second = normalizeBoaConfig(first.config);
+    const second = normalizeBoaConfig(first.config, { ogFiles: ogFilenames });
     expect(second.changed).toBe(false);
     expect(second.injectedSecurityRule).toBe(false);
     expect(second.normalizedHeaderRules).toBe(0);
