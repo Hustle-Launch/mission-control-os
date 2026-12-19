@@ -94,6 +94,8 @@ for (const rel of [
   "apps/web/src/routes/compare_.mission-control-os-vs-hubspot-and-monday.tsx",
   "apps/web/src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
   "apps/web/src/routes/compare_.mission-control-os-vs-basecamp-and-looker-studio.tsx",
+  "apps/web/src/routes/docs.tsx",
+  "apps/web/src/routes/security.tsx",
   "apps/web/src/components/marketing/public-chrome.tsx",
   "apps/web/src/components/legal-page.tsx",
 ]) {

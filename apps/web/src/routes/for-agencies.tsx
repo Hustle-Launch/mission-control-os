@@ -259,6 +259,14 @@ function ForAgenciesPage() {
                     Preview Local Crawl Diff &amp; AEO Checks{" "}
                     <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                   </Link>
+                  <Link
+                    to="/docs"
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  >
+                    Read Local Agent Quickstart{" "}
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
                 </div>
               </div>
 
@@ -351,6 +359,14 @@ function ForAgenciesPage() {
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
               >
                 Preview Isolated Client Portal &amp; CSV Export{" "}
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/security"
+                search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              >
+                Inspect Security &amp; Isolation Architecture{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
             </div>

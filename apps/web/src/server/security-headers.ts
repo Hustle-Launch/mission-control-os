@@ -39,6 +39,8 @@ export const PUBLIC_MARKETING_PATHS: ReadonlySet<string> = new Set([
   "/compare/mission-control-os-vs-hubspot-and-monday",
   "/compare/mission-control-os-vs-buffer-and-clickup",
   "/compare/mission-control-os-vs-basecamp-and-looker-studio",
+  "/docs",
+  "/security",
   "/terms",
   "/privacy",
   "/refunds",

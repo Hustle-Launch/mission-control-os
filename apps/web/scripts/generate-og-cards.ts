@@ -847,6 +847,75 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
       }),
   },
   {
+    filename: "docs.png",
+    routePath: "/docs",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/docs",
+        badgeText: "Docs & Quickstart",
+        eyebrow: "Agency Onboarding & CLI",
+        titleLines: ["Agency launch & local Rust", "mc-agent quickstart."],
+        subtitleLines: [
+          "Set up Clerk Orgs, run unmetered local crawls, invite /portal stakeholders, and connect Dual CRM.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "5-Step Launch",
+            title: "Clerk Org Setup",
+            desc: `Self Client + 8-step guide,\n${PLANS.starter.seats} / ${PLANS.pro.seats} / ${PLANS.enterprise.seats} staff seats`,
+            accent: C.sky,
+          },
+          {
+            tag: "Local Rust CLI",
+            title: "mc-agent Daemon",
+            desc: "paths, crawl, heartbeat,\npoll & Playwright CWV mode",
+            accent: C.green,
+          },
+          {
+            tag: "Client Delivery",
+            title: "/portal & Dual CRM",
+            desc: "$0 portal email grants,\n5-stage pipeline & tasks",
+            accent: C.flamingo,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "security.png",
+    routePath: "/security",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay: "mc.hustlelaunch.com/security",
+        badgeText: "Security Architecture",
+        eyebrow: "Multi-Tenant Isolation",
+        titleLines: ["Clerk RBAC, Dual CRM", "& local crawler privacy."],
+        subtitleLines: [
+          "Verifiable org isolation, verified-email /portal grants, DNS-pinned webhooks, and strict headers.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Tenant Scope",
+            title: "Clerk Org RBAC",
+            desc: "Server-checked Admin roles\n& partitioned Dual CRMs",
+            accent: C.sky,
+          },
+          {
+            tag: "Local Privacy",
+            title: "Local Rust Agent",
+            desc: "SHA-256 mc_agent tokens &\nraw HTML cleaned locally",
+            accent: C.green,
+          },
+          {
+            tag: "Hardened Edge",
+            title: "SSRF & Headers",
+            desc: "Stripe-hosted cards, DNS-\npinned hooks & HSTS/CSP",
+            accent: C.lavender,
+          },
+        ]),
+        accentGlow: "green",
+      }),
+  },
+  {
     filename: "terms.png",
     routePath: "/terms",
     renderSvg: () =>

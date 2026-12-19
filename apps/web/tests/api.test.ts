@@ -105,6 +105,8 @@ describe("security-headers middleware helpers", () => {
     expect(isPrivatePath("/compare/mission-control-os-vs-hubspot-and-monday")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-buffer-and-clickup")).toBe(false);
     expect(isPrivatePath("/compare/mission-control-os-vs-basecamp-and-looker-studio")).toBe(false);
+    expect(isPrivatePath("/docs")).toBe(false);
+    expect(isPrivatePath("/security")).toBe(false);
     expect(isPrivatePath("/terms")).toBe(false);
     expect(isPrivatePath("/apple")).toBe(false);
     expect(isPrivatePath("/application-guide")).toBe(false);
@@ -183,7 +185,7 @@ describe("security-headers middleware helpers", () => {
     expect(rawCookies).toHaveLength(2);
   });
 
-  test("/pricing, /for-agencies, /use-cases*, and /compare* SSR 200 emit index/follow on canonical, noindex on preview & 404, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
+  test("/pricing, /for-agencies, /use-cases*, /compare*, /docs, and /security SSR 200 emit index/follow on canonical, noindex on preview & 404, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
     for (const path of [
       "/pricing",
       "/pricing?plan=pro",
@@ -203,6 +205,10 @@ describe("security-headers middleware helpers", () => {
       "/compare/mission-control-os-vs-hubspot-and-monday",
       "/compare/mission-control-os-vs-buffer-and-clickup",
       "/compare/mission-control-os-vs-basecamp-and-looker-studio",
+      "/docs",
+      "/docs?plan=pro&src=docs",
+      "/security",
+      "/security?plan=pro&src=security",
     ]) {
       const canonical = applySecurityHeaders(
         new Response("<!doctype html><html></html>", {
@@ -255,10 +261,12 @@ describe("security-headers middleware helpers", () => {
       expect(bearer.headers.get("Cache-Control")).toBe("private, no-store");
     }
 
-    // 404 on unknown /use-cases/*, /compare/*, and /llms.txt/* paths must emit noindex + private, no-store
+    // 404 on unknown /use-cases/*, /compare/*, /docs/*, /security/*, and /llms.txt/* paths must emit noindex + private, no-store
     for (const missingPath of [
       "/use-cases/unknown-slug",
       "/compare/unknown-slug",
+      "/docs/unknown-slug",
+      "/security/unknown-slug",
       "/llms.txt/foo",
     ]) {
       const missingRes = applySecurityHeaders(
@@ -312,6 +320,7 @@ describe("security-headers middleware helpers", () => {
     );
 
     // Every allowlisted public marketing path must remain strictly disjoint from PRIVATE_PREFIXES
+    expect(PUBLIC_MARKETING_PATHS.size).toBe(22);
     for (const pubPath of PUBLIC_MARKETING_PATHS) {
       expect(isPrivatePath(pubPath)).toBe(false);
     }
@@ -404,14 +413,55 @@ describe("security-headers middleware helpers", () => {
         ),
       ),
     ).toBe(true);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/docs"))).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/docs", { method: "HEAD" })),
+    ).toBe(true);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/security"))).toBe(
+      true,
+    );
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/security", { method: "HEAD" }),
+      ),
+    ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/terms"))).toBe(true);
 
-    // Unknown /use-cases/*, /compare/* slugs and /og/* stay fail-closed (never in PUBLIC_MARKETING_PATHS)
+    // Unknown /use-cases/*, /compare/*, /docs/*, /security/* slugs and /og/* stay fail-closed
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/unknown-slug")),
     ).toBe(false);
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/compare/unknown-slug")),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/docs/unknown-slug")),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/security/unknown-slug")),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/docs", { method: "POST" }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/security", {
+          headers: { Authorization: "Bearer token" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/docs?__clerk_ticket=tok"),
+      ),
+    ).toBe(false);
+    expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/og/docs.png"))).toBe(
+      false,
+    );
+    expect(
+      shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/og/security.png")),
     ).toBe(false);
     expect(
       shouldSkipClerkMiddleware(
@@ -569,13 +619,41 @@ describe("security-headers middleware helpers", () => {
       "/compare/mission-control-os-vs-basecamp-and-looker-studio",
     );
 
-    for (const legalPath of ["/terms", "/privacy", "/refunds"] as const) {
+    for (const legalPath of ["/docs", "/security", "/terms", "/privacy", "/refunds"] as const) {
       const legalSlash = buildTrailingSlashRedirectResponse(
         new Request(`https://mc.hustlelaunch.com${legalPath}/`),
       );
       expect(legalSlash?.status).toBe(301);
       expect(legalSlash?.headers.get("Location")).toBe(legalPath);
+      expect(legalSlash?.headers.get("Cache-Control")).toBe("public, max-age=300");
     }
+
+    const docsUpperSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/DOCS/?plan=pro"),
+    );
+    expect(docsUpperSlash?.status).toBe(301);
+    expect(docsUpperSlash?.headers.get("Location")).toBe("/docs?plan=pro");
+    expect(docsUpperSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const securityCookieSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/security///", {
+        headers: { cookie: "__session=jwt_tok" },
+      }),
+    );
+    expect(securityCookieSlash?.status).toBe(301);
+    expect(securityCookieSlash?.headers.get("Location")).toBe("/security");
+    expect(securityCookieSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/docs/unknown-slug/"),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/security/unknown-slug/"),
+      ),
+    ).toBeNull();
 
     expect(
       buildTrailingSlashRedirectResponse(
@@ -731,9 +809,12 @@ describe("security-headers middleware helpers", () => {
       continue: true,
     });
     const ogRe = new RegExp(first.config.routes[1]!.src!);
+    expect(ALL_OG_IMAGE_PATHS).toHaveLength(22);
     for (const ogPath of ALL_OG_IMAGE_PATHS) {
       expect(ogRe.test(ogPath)).toBe(true);
     }
+    expect(ogRe.test("/og/docs.png")).toBe(true);
+    expect(ogRe.test("/og/security.png")).toBe(true);
     expect(ogRe.test("/og/missing.png")).toBe(false);
     expect(ogRe.test("/OG/home.png")).toBe(false);
     expect(ogRe.test("/og/HOME.PNG")).toBe(false);

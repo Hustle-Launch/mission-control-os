@@ -8,7 +8,9 @@ import { escapeXml, OG_CARD_DEFINITIONS, renderCardPng } from "../scripts/genera
 import {
   COMPARE_HUB_META,
   COMPARE_LIST,
+  DOCS_PAGE_META,
   LEGAL_PAGE_LIST,
+  SECURITY_PAGE_META,
   USE_CASE_LIST,
   USE_CASES_HUB_META,
 } from "../src/lib/marketing-content";
@@ -54,9 +56,9 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
 
     expect(diskPaths).toEqual(seoPaths);
     expect(generatorPaths).toEqual(seoPaths);
-    expect(seoPaths).toHaveLength(20);
+    expect(seoPaths).toHaveLength(22);
 
-    // Exact 1:1 bijection between OG card routes, PUBLIC_MARKETING_PATHS, and sitemap.xml (all 20 URLs)
+    // Exact 1:1 bijection between OG card routes, PUBLIC_MARKETING_PATHS, and sitemap.xml (all 22 URLs)
     const generatorRoutes = OG_CARD_DEFINITIONS.map((d) => d.routePath).sort();
     expect(generatorRoutes).toEqual([...PUBLIC_MARKETING_PATHS].sort());
 
@@ -78,6 +80,8 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     for (const legal of LEGAL_PAGE_LIST) {
       expect(seoPaths).toContain(legal.ogImage);
     }
+    expect(seoPaths).toContain(DOCS_PAGE_META.ogImage);
+    expect(seoPaths).toContain(SECURITY_PAGE_META.ogImage);
   });
 
   test("every generated PNG has valid PNG signature, exact 1200x630 IHDR, valid IEND, healthy size, unique SHA-256, and byte-for-byte generator parity", () => {
@@ -124,7 +128,7 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     expect(hashes.size).toBe(ALL_OG_IMAGE_PATHS.length);
   });
 
-  test("generator XML-escapes safely, enforces SVG safety, zero fabricated prices/excluded names, & footer/badge/hero/card layout bounds across all 20 cards, and stays in lockstep with plans.ts", () => {
+  test("generator XML-escapes safely, enforces SVG safety, zero fabricated prices/excluded names, & footer/badge/hero/card layout bounds across all 22 cards, and stays in lockstep with plans.ts", () => {
     expect(escapeXml(`Social & <Reporting> "Test" '1'\x00\x07`)).toBe(
       "Social &amp; &lt;Reporting&gt; &quot;Test&quot; &apos;1&apos;",
     );
@@ -139,6 +143,10 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
     const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
     const excludedClientNamesRe = /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch)\b/i;
+    const unshippedCertRe =
+      /\b(soc\s*(?:2|ii)|iso(?:\/iec)?\s*27001|hipaa|pci(?:\s*-?\s*dss)?|fedramp|hitrust)\b/i;
+    const secretLeakRe =
+      /(?:pk_live_|pk_test_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|\bmc_agent_[0-9a-f]{8,}\b|CLERK_SECRET_KEY|STRIPE_SECRET_KEY|MC_AGENT_SECRET|\.convex\.(?:cloud|site)|hustle-testing|127\.0\.0\.1|localhost|vercel\.app)/i;
 
     for (const def of OG_CARD_DEFINITIONS) {
       const svg = def.renderSvg();
@@ -153,13 +161,16 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       expect(internalRevenueLeakRe.test(svg)).toBe(false);
       expect(excludedClientNamesRe.test(svg)).toBe(false);
       expect(proseDollarRe.test(svg)).toBe(false);
+      expect(unshippedCertRe.test(svg)).toBe(false);
+      expect(secretLeakRe.test(svg)).toBe(false);
+      expect(/signed https webhooks/i.test(svg)).toBe(false);
 
       // Every card carries the SSOT plan prices in its footer strip
       expect(svg).toContain(`$${PLANS.starter.priceMonthly}`);
       expect(svg).toContain(`$${PLANS.pro.priceMonthly}`);
       expect(svg).toContain(`$${PLANS.enterprise.priceMonthly}`);
 
-      // Every dollar amount across ALL 20 cards must strictly be $0 or a published MC-OS plan price
+      // Every dollar amount across ALL 22 cards must strictly be $0 or a published MC-OS plan price
       const dollarMatches = svg.match(dollarRe) ?? [];
       for (const amt of dollarMatches) {
         expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);

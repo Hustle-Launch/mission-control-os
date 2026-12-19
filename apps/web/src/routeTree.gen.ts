@@ -12,12 +12,14 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as CompareRouteImport } from './routes/compare'
+import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ForAgenciesRouteImport } from './routes/for-agencies'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RefundsRouteImport } from './routes/refunds'
+import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SelectAgencyRouteImport } from './routes/select-agency'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
@@ -70,6 +72,11 @@ const CompareRoute = CompareRouteImport.update({
   path: '/compare',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ForAgenciesRoute = ForAgenciesRouteImport.update({
   id: '/for-agencies',
   path: '/for-agencies',
@@ -98,6 +105,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const RefundsRoute = RefundsRouteImport.update({
   id: '/refunds',
   path: '/refunds',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SelectAgencyRoute = SelectAgencyRouteImport.update({
@@ -296,12 +308,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/compare': typeof CompareRoute
+  '/docs': typeof DocsRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
+  '/security': typeof SecurityRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
@@ -342,12 +356,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/compare': typeof CompareRoute
+  '/docs': typeof DocsRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
+  '/security': typeof SecurityRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
@@ -390,12 +406,14 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/compare': typeof CompareRoute
+  '/docs': typeof DocsRoute
   '/for-agencies': typeof ForAgenciesRoute
   '/onboarding': typeof OnboardingRoute
   '/portal': typeof PortalRoute
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
+  '/security': typeof SecurityRoute
   '/select-agency': typeof SelectAgencyRoute
   '/sign-in': typeof SignInRouteWithChildren
   '/sign-up': typeof SignUpRouteWithChildren
@@ -439,12 +457,14 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/compare'
+    | '/docs'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
     | '/privacy'
     | '/refunds'
+    | '/security'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
@@ -485,12 +505,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/compare'
+    | '/docs'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
     | '/privacy'
     | '/refunds'
+    | '/security'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
@@ -532,12 +554,14 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/compare'
+    | '/docs'
     | '/for-agencies'
     | '/onboarding'
     | '/portal'
     | '/pricing'
     | '/privacy'
     | '/refunds'
+    | '/security'
     | '/select-agency'
     | '/sign-in'
     | '/sign-up'
@@ -580,12 +604,14 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   CompareRoute: typeof CompareRoute
+  DocsRoute: typeof DocsRoute
   ForAgenciesRoute: typeof ForAgenciesRoute
   OnboardingRoute: typeof OnboardingRoute
   PortalRoute: typeof PortalRoute
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   RefundsRoute: typeof RefundsRoute
+  SecurityRoute: typeof SecurityRoute
   SelectAgencyRoute: typeof SelectAgencyRoute
   SignInRoute: typeof SignInRouteWithChildren
   SignUpRoute: typeof SignUpRouteWithChildren
@@ -630,6 +656,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CompareRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/for-agencies': {
       id: '/for-agencies'
       path: '/for-agencies'
@@ -670,6 +703,13 @@ declare module '@tanstack/react-router' {
       path: '/refunds'
       fullPath: '/refunds'
       preLoaderRoute: typeof RefundsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/select-agency': {
@@ -991,12 +1031,14 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   CompareRoute: CompareRoute,
+  DocsRoute: DocsRoute,
   ForAgenciesRoute: ForAgenciesRoute,
   OnboardingRoute: OnboardingRoute,
   PortalRoute: PortalRoute,
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   RefundsRoute: RefundsRoute,
+  SecurityRoute: SecurityRoute,
   SelectAgencyRoute: SelectAgencyRoute,
   SignInRoute: SignInRouteWithChildren,
   SignUpRoute: SignUpRouteWithChildren,

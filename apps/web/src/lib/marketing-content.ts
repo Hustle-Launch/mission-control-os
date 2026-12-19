@@ -2049,3 +2049,312 @@ export const LEGAL_PAGE_LIST: ReadonlyArray<LegalPageMeta> = [
   LEGAL_PAGE_META.refunds,
 ];
 
+export type DocsLaunchStep = {
+  readonly step: string;
+  readonly badge: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly details: ReadonlyArray<string>;
+};
+
+export type DocsCliCommand = {
+  readonly id: string;
+  readonly subcommand: string;
+  readonly summary: string;
+  readonly command: string;
+  readonly flags: string;
+};
+
+export const DOCS_PAGE_META = {
+  path: "/docs" as const,
+  ogImage: "/og/docs.png" as const,
+  ogImageAlt:
+    "Mission Control OS Documentation — Agency Launch Walkthrough, Local Rust mc-agent CLI Quickstart, Isolated /portal Sharing, and Dual CRM Setup.",
+  metaTitle: "Docs & Local Agent Quickstart — Mission Control OS",
+  metaDescription:
+    "Launch your agency workspace, pair the local Rust mc-agent crawler for unmetered SEO/AEO audits, and invite clients to /portal.",
+  articleHeadline: "Mission Control OS Agency Launch & Local Rust mc-agent Quickstart",
+  breadcrumbLabel: "Docs",
+  datePublished: "2026-12-19",
+  dateModified: "2026-12-19",
+} as const;
+
+export const DOCS_LAUNCH_STEPS: ReadonlyArray<DocsLaunchStep> = [
+  {
+    step: "01",
+    badge: "Clerk Organizations",
+    title: "Create your agency workspace & invite staff",
+    summary:
+      `Sign up without a credit card to create your Clerk Organization and auto-provisioned Self Client workspace, then walk through the 8-step /onboarding checklist. Paid plans scale strictly by Clerk-synced staff seats: Starter ($${PLANS.starter.priceMonthly}/mo, ${PLANS.starter.seats} seats), Agency Pro ($${PLANS.pro.priceMonthly}/mo, ${PLANS.pro.seats} seats), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo, ${PLANS.enterprise.seats} seats).`,
+    details: [
+      "8-step /onboarding flow: Agency profile, Self Client, Invite team, Sending domain, Primary site, Connect channels, First project, and Run first audit.",
+      "Active organization members plus pending staff invitations count toward your Clerk Organization seat limit.",
+      "External Client Portal stakeholders stay outside your Clerk staff organization at $0 extra on every tier.",
+    ],
+  },
+  {
+    step: "02",
+    badge: "Local Rust mc-agent",
+    title: "Install & pair the local Rust mc-agent daemon",
+    summary:
+      "Build or run apps/agent on agency hardware so technical SEO and AEO crawls run locally with zero per-page SaaS crawl credits. For live Convex job polling, issue a revocable 256-bit per-agency mc_agent_* refresh token via the Admin-only Convex mutation agent.issueToken and save it in your 0600 local config.json alongside your Convex site URL.",
+    details: [
+      "Core CLI subcommands: paths (locate data and artifacts directory), heartbeat (verify presence), crawl (run local crawl JSON to stdout), poll (claim one queued Convex job), and daemon (30-second heartbeat + poll loop).",
+      "In daemon mode, mc-agent polls Convex jobs when --convex-site or config.json convex_site is configured, and passes the token to child poll runs via environment variable rather than CLI argv.",
+      "User-service scripts ship in apps/agent/install/install.sh (macOS LaunchAgent & Linux systemd --user) and apps/agent/install/windows/install-user-task.ps1 (native Windows PowerShell). Remember to configure convex_site in config.json for live job polling.",
+    ],
+  },
+  {
+    step: "03",
+    badge: "Zero Crawl Metering",
+    title: "Run unmetered local SEO & AEO crawls",
+    summary:
+      "Queue on-demand or recurring crawls (1–720 hour intervals) from /app/audit, or test immediately in the browser with Run sample audit (demo) before pairing hardware. When local Playwright Chromium is present, mc-agent executes rendered and cwv passes (sampling LCP, CLS, FCP, and TTFB on the origin plus up to 4 shallow pages) and falls back automatically to http_only otherwise.",
+    details: [
+      "Configurable CLI --max-pages cap (default 25), soft 150ms inter-page delay, and optional logged --ignore-robots override for authorized client audits.",
+      "Raw per-run HTML directories (artifacts/run_<id>/) are deleted automatically after completion via cleanup_artifacts, leaving only compact local JSON summaries while structured findings, health metrics, and bounded internal link graphs (up to 200 nodes and 500 edges) stream to Convex.",
+      "Recurring crawl schedules enqueue automatically when mc-agent heartbeated within 10 minutes (the /app/audit header displays the online badge within 5 minutes).",
+    ],
+  },
+  {
+    step: "04",
+    badge: "Isolated /portal",
+    title: "Share curated findings via /portal email grants",
+    summary:
+      "Keep raw crawl triage private in /app/audit and toggle sharing only on approved findings. Agency Admins invite client stakeholders by email in /app/portal, creating server-enforced Convex portalGrants and portalAllowlist rows outside your Clerk staff org.",
+    details: [
+      "Stakeholders sign in at /portal using a verified email address; claim binding fails closed unless the identity email is verified.",
+      "Invited stakeholders view only explicitly shared findings (with type filtering), broken-link and missing-alt trend sparklines, workspace contacts, and on-demand portal-shared-findings.csv export.",
+      "Internal agency deals, unshared findings, delivery task boards, and other clients are never exposed in /portal.",
+    ],
+  },
+  {
+    step: "05",
+    badge: "Dual CRM & Delivery",
+    title: "Connect Dual CRM, tasks, social approvals & webhooks",
+    summary:
+      "Operate your agency sales pipeline inside a dedicated Agency CRM workspace completely partitioned from per-client CRMs, then connect delivery projects, look-ahead social approvals, saved audit snapshots, and Admin-only HTTPS webhooks.",
+    details: [
+      "Dual CRM (/app/crm & /app/pipeline): 5 inbox channels (email, sms, social_dm, web_form, live_chat) and a 5-stage pipeline (qualified, proposal, negotiation, won, lost) where marking an agency deal won creates a Client record and isolated Client CRM workspace.",
+      "Tasks & Projects (/app/tasks): switch across All, CRM nurture, and Client PM lenses, promote audit findings into delivery tasks in 1 click, and promote nurture tasks into client projects.",
+      "Operations (/app/social, /app/reports, /app/automations): 1–12 week default-approved internal social approval calendar (external account ID tracking, not native OAuth social API auto-publishing), immutable CSV-exportable audit snapshots, Admin-only Resend sending-domain DNS verification, Trigger.dev failure recovery handoffs, and SSRF-hardened HTTPS-only outbound webhooks.",
+    ],
+  },
+];
+
+export const DOCS_CLI_COMMANDS: ReadonlyArray<DocsCliCommand> = [
+  {
+    id: "paths",
+    subcommand: "paths",
+    summary: "Print the OS-native mc-agent data directory and initialize the local artifacts folder.",
+    command: "cargo run --manifest-path apps/agent/Cargo.toml -- paths",
+    flags: "Creates <data_dir>/artifacts and shows where 0600 config.json belongs.",
+  },
+  {
+    id: "crawl",
+    subcommand: "crawl",
+    summary: "Run a standalone local technical SEO & AEO crawl (zero secrets required) and emit JSON findings to stdout.",
+    command:
+      "cargo run --manifest-path apps/agent/Cargo.toml -- crawl --origin https://example.com --mode cwv --max-pages 25",
+    flags: "--origin <URL> · --mode rendered|http_only|cwv (default rendered) · --max-pages <N> (default 25) · --cwv · --ignore-robots (logged)",
+  },
+  {
+    id: "heartbeat",
+    subcommand: "heartbeat",
+    summary: "Verify per-agency mc_agent_* token authentication and update live presence in /app/audit.",
+    command:
+      "cargo run --manifest-path apps/agent/Cargo.toml -- heartbeat --convex-site https://<your-convex-site>",
+    flags: "Reads refresh_token, agency_id, and convex_site from 0600 config.json when present.",
+  },
+  {
+    id: "poll",
+    subcommand: "poll",
+    summary: "Claim one queued Convex crawl run, execute locally, batch-stream findings (chunks of 200), and complete metrics.",
+    command:
+      "cargo run --manifest-path apps/agent/Cargo.toml -- poll --convex-site https://<your-convex-site> --max-pages 25",
+    flags: "--convex-site <URL> (required on CLI or via env) · --max-pages <N> (default 25) · uses paired 0600 config.json token.",
+  },
+  {
+    id: "daemon",
+    subcommand: "daemon",
+    summary: "Run as a foreground user service (wrapped by LaunchAgent, systemd --user, or Windows task) on a 30-second loop.",
+    command:
+      "cargo run --manifest-path apps/agent/Cargo.toml -- daemon --convex-site https://<your-convex-site>",
+    flags: "Requires --convex-site or config.json convex_site to poll Convex jobs; forwards token to child poll runs via env (never argv).",
+  },
+];
+
+export const DOCS_FAQS: ReadonlyArray<FaqItem> = [
+  {
+    question: "What commands does the local Rust mc-agent CLI support?",
+    answer:
+      "The mc-agent binary ships five subcommands in apps/agent/src/main.rs: paths (prints the local data and artifacts directory), crawl (runs a standalone local technical SEO/AEO crawl streaming JSON findings to stdout with --origin, --mode rendered|http_only|cwv, --max-pages, --cwv, and logged --ignore-robots), heartbeat (updates agent presence), poll (claims and completes one queued Convex crawl job in 200-finding batches), and daemon (runs a 30-second heartbeat and poll loop).",
+  },
+  {
+    question: "How do we pair mc-agent with our agency workspace?",
+    answer:
+      "Agency Admins issue a revocable 256-bit per-agency mc_agent_* refresh token through the Admin-only Convex mutation agent.issueToken (stored strictly as a SHA-256 hash in Convex) and place refresh_token, agency_id, and convex_site inside the agent's 0600 config.json directory printed by mc-agent paths. In local development, the open-source Electron companion shell (apps/desktop) can also write 0600 config.json and supervise installation.",
+  },
+  {
+    question: "What happens if Playwright is not installed on the machine running mc-agent?",
+    answer:
+      "When --mode rendered or --mode cwv is requested without Playwright available locally, mc-agent logs a warning and falls back automatically to fast http_only crawling. All core technical SEO and AEO HTML checks still execute locally with zero per-page fees, while Core Web Vitals sampling (LCP, CLS, FCP, TTFB) resumes automatically once Playwright Chromium is installed.",
+  },
+  {
+    question: "How do recurring crawl schedules work when the local agent goes offline?",
+    answer:
+      "Crawl schedules configured between 1 and 720 hours in /app/audit check agent presence before queuing new runs. If your paired mc-agent has heartbeated within the last 10 minutes, the scheduler queues the crawl automatically; if the agent is offline, it defers the next check by 1 hour without piling up duplicate queued runs. The /app/audit header displays the online indicator when a heartbeat arrived within 5 minutes.",
+  },
+  {
+    question: "Can our team test audits, Dual CRM, and Client Portal before installing mc-agent?",
+    answer:
+      "Yes. Sign up free without a credit card to receive your Clerk Organization and auto-provisioned Self Client workspace. Add a website origin in /onboarding or /app/clients, click Run sample audit (demo) in /app/audit to populate clusters, link-graph structure, and report snapshots, and test Dual CRM, Tasks, Social Calendar, and /portal grants entirely in the browser before pairing mc-agent.",
+  },
+];
+
+export type SecurityPillar = {
+  readonly id: string;
+  readonly badge: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly controls: ReadonlyArray<string>;
+};
+
+export type SecurityHeaderSpec = {
+  readonly header: string;
+  readonly value: string;
+  readonly purpose: string;
+};
+
+export const SECURITY_PAGE_META = {
+  path: "/security" as const,
+  ogImage: "/og/security.png" as const,
+  ogImageAlt:
+    "Mission Control OS Security Architecture — Multi-Tenant Clerk RBAC, Dual CRM Boundaries, Isolated /portal Grants, Local Rust Crawler Privacy, and HTTP Security Headers.",
+  metaTitle: "Security & Multi-Tenant Architecture — Mission Control OS",
+  metaDescription:
+    "Inspect Mission Control OS multi-tenant Clerk RBAC, Dual CRM boundaries, isolated /portal grants, local Rust crawler privacy, and HTTP headers.",
+  breadcrumbLabel: "Security",
+  dateModified: "2026-12-19",
+} as const;
+
+export const SECURITY_PILLARS: ReadonlyArray<SecurityPillar> = [
+  {
+    id: "tenancy-rbac",
+    badge: "Clerk Organizations + Convex",
+    title: "Multi-tenant agency partitioning & server-enforced RBAC",
+    summary:
+      "Every agency maps 1:1 to a dedicated Clerk Organization (agencies.by_clerkOrg). Every Convex query, mutation, and action verifies Clerk JWT organization claims server-side before touching workspace records.",
+    controls: [
+      "Server auth helpers (convex/lib/auth.ts) enforce requireUser, requireAgencyOrg, requireAgency, requireAgencyAdmin, and requireActionAgencyAdmin across flat and nested Clerk JWT v2 organization claims.",
+      "Agency Admin permissions (org:admin / admin) are strictly required for Stripe Checkout and Billing Portal actions, Resend sending-domain provisioning, outbound webhooks, Client Portal invites and revocations, agent token issuance, and automation or template edits.",
+      "Tenant queries use indexed lookups instead of full-table scans: collectAgencyTasks, findCrmWorkspace, and ensureCrmWorkspace in convex/lib/tenant.ts, assertSiteInAgency in convex/crawl.ts and convex/schedules.ts, and assertRunInAgency in convex/crawl.ts and convex/findings.ts enforce agency ownership on every ID.",
+    ],
+  },
+  {
+    id: "dual-crm-boundary",
+    badge: "Workspace Partitioning",
+    title: "Dual CRM data boundary (Agency CRM vs. Client CRM)",
+    summary:
+      "Prospect sales data never shares a table bucket with client accounts. Convex crmWorkspaces explicitly separates your agency workspace (kind: \"agency\") from isolated per-client CRM workspaces (kind: \"client\" + clientId).",
+    controls: [
+      "Contacts, companies, opportunities, and 5-channel inbox conversations are indexed strictly by workspaceId, preventing cross-client or agency-to-client data bleed.",
+      "Conversation creation and message ingestion verify both workspace agency ownership and contact workspace membership before inserting messages.",
+      "Converting an agency opportunity to won automatically provisions a separate delivery Client record and its own isolated Client CRM workspace.",
+    ],
+  },
+  {
+    id: "portal-isolation",
+    badge: "Convex ACL · 0 Staff Seats",
+    title: "Isolated /portal external stakeholder access",
+    summary:
+      "External client stakeholders never join your Clerk staff organization. Authorization runs strictly through Admin-managed per-client Convex grants (portalGrants and portalAllowlist) outside agency staff seats.",
+    controls: [
+      "Invite claiming (portal.claimInvite) and active grant resolution (getActivePortalGrants) fail closed unless the Clerk identity carries a verified email address (extractVerifiedIdentityEmail).",
+      "Portal queries return only explicitly shared audit findings (shared: true), site health trend snapshots (metricsForPortalSite), and contacts for that stakeholder's granted client workspace(s).",
+      "Agency Admins can revoke a grant at any time via portal.revoke, atomically deleting both the grant and matching portalAllowlist entry; internal CRM deals, unshared findings, and agency task boards are never accessible from /portal.",
+    ],
+  },
+  {
+    id: "local-crawler-privacy",
+    badge: "Local Hardware Execution",
+    title: "Local Rust mc-agent execution & hashed token binding",
+    summary:
+      "Site crawls execute on your own hardware via the local Rust mc-agent rather than shared metered third-party spider queues, keeping raw HTML page captures off Mission Control OS cloud servers.",
+    controls: [
+      "Per-agency 256-bit mc_agent_* refresh tokens are generated with cryptographically strong randomness (crypto.getRandomValues), stored strictly as SHA-256 digests in Convex agentTokens, and never returned by read queries.",
+      "Convex HTTP /agent/* routes authoritatively bind agencyId from the hashed token and reject conflicting X-MC-Agency-Id headers or payloads with HTTP 403 agency_mismatch.",
+      "Per-run raw HTML directories (artifacts/run_<id>/) are removed automatically by cleanup_artifacts after crawl completion, retaining only compact local JSON summaries; in daemon mode tokens pass to child poll runs via environment variable rather than CLI argv.",
+      "The open-source Electron desktop shell (apps/desktop) runs with contextIsolation: true and nodeIntegration: false, stores its own companion credentials via OS safeStorage (with 0600 fallback), and writes mc-agent config.json with 0600 permissions.",
+    ],
+  },
+  {
+    id: "billing-webhooks-headers",
+    badge: "Stripe · SSRF Defense · Headers",
+    title: "Stripe-hosted billing, SSRF-hardened webhooks & strict HTTP headers",
+    summary:
+      "Payment cards never touch Mission Control OS servers, outbound webhooks enforce DNS-pinned SSRF protection, and every HTTP response applies strict security and caching guardrails.",
+    controls: [
+      "Stripe Checkout and the Stripe Customer Billing Portal handle all payment card entry, invoices, upgrades, and cancellations. Inbound /stripe/webhook requests verify HMAC-SHA256 Stripe-Signature headers with constant-time comparison, a 5-minute timestamp replay window, live/test livemode alignment, and monotonic state transitions.",
+      "Admin-only outbound automation webhooks (convex/webhooks.ts) enforce HTTPS port 443 only, forbid embedded URL credentials and redirects, require a public FQDN, block loopback, RFC 1918 private, CGNAT, link-local/cloud metadata, and non-global IPv6 addresses across all A/AAAA DNS records, pin the HTTPS socket to pre-validated IPs to block DNS rebinding, and cap payloads at 64 KB with a 10-second timeout. (Outbound webhooks are SSRF-hardened HTTPS-only, not HMAC-signed.)",
+      "CSV exports neutralize spreadsheet formula injection on headers and cells (apps/web/src/lib/export-csv.ts), JSON-LD scripts escape HTML/JS separators (serializeJsonLd), and marketing attribution uses a strict closed allowlist with zero PII.",
+    ],
+  },
+];
+
+export const SECURITY_HEADERS_LIST: ReadonlyArray<SecurityHeaderSpec> = [
+  {
+    header: "Strict-Transport-Security",
+    value: "max-age=31536000; includeSubDomains",
+    purpose: "Enforces HTTPS transport on canonical production traffic for one year across subdomains.",
+  },
+  {
+    header: "Content-Security-Policy",
+    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    purpose: "Blocks clickjacking iframe embeds, base-tag hijacking, and legacy plugin object loads.",
+  },
+  {
+    header: "X-Frame-Options & X-Content-Type-Options",
+    value: "DENY · nosniff",
+    purpose: "Prevents framing on legacy user agents and disables MIME-type sniffing across HTML and static assets.",
+  },
+  {
+    header: "Referrer-Policy & Permissions-Policy",
+    value: "strict-origin-when-cross-origin · camera=(), microphone=(), geolocation=()",
+    purpose: "Minimizes cross-origin referrer leakage and disables unused sensitive browser hardware APIs.",
+  },
+  {
+    header: "Cache-Control & X-Robots-Tag (Private / Auth)",
+    value: "private, no-store · noindex, nofollow",
+    purpose: "Cache-Control: private, no-store triggers fail-closed on private routes (/app, /portal, /onboarding, /select-agency, /sign-in, /sign-up, /api), 4xx+/307 responses, and any request carrying Clerk session cookies, Authorization headers, or Set-Cookie; X-Robots-Tag: noindex, nofollow applies to private routes, 4xx+ responses, and non-canonical hosts.",
+  },
+];
+
+export const SECURITY_FAQS: ReadonlyArray<FaqItem> = [
+  {
+    question: "How are agency tenants isolated inside Clerk Organizations and Convex?",
+    answer:
+      "Each agency workspace maps 1:1 to a Clerk Organization via agencies.by_clerkOrg. Every Convex query, mutation, and action requires a verified Clerk identity with active organization claims and scopes reads and writes through agency-indexed lookups and explicit ownership checks before returning or mutating any client, site, CRM, or task record.",
+  },
+  {
+    question: "Which actions require an Agency Admin role instead of a Member role?",
+    answer:
+      "Server-side Admin checks (org:admin or admin) guard Stripe Checkout and Billing Portal sessions, team seat resyncs, Client Portal invites and revocations, Resend sending-domain provisioning, outbound automation webhook execution, automation and template edits, Connected Accounts changes, and per-agency mc-agent token issuance.",
+  },
+  {
+    question: "How does Mission Control OS prevent Client Portal stakeholders from seeing internal agency data?",
+    answer:
+      "Client Portal users do not belong to your Clerk staff organization. Instead, Convex verifies an explicit per-client portal grant bound to the user's verified email address and scopes /portal queries strictly to shared findings (shared: true), site health snapshots, and that client's workspace contacts—blocking internal deals, unshared findings, delivery task boards, and other client records.",
+  },
+  {
+    question: "How are outbound automation webhooks protected against SSRF and DNS rebinding?",
+    answer:
+      "Admin-only outbound webhooks validate HTTPS port 443 public FQDNs with no embedded credentials, resolve all A and AAAA DNS records before connecting, reject loopback, RFC 1918 private, CGNAT, link-local, cloud metadata, and non-global IPv6 ranges (including alternate numeric encodings), pin the TLS socket directly to validated IP addresses, disable HTTP redirects, and enforce a 64 KB payload cap with a 10-second timeout.",
+  },
+  {
+    question: "Does Mission Control OS store raw crawl HTML or payment card numbers?",
+    answer:
+      "No. Raw crawl HTML stays on the local machine running mc-agent and per-run HTML directories are deleted automatically after each run (only structured findings, summary metrics, and bounded 200-node link graphs stream to Convex). All payment card entry and billing management happen directly on Stripe-hosted Checkout and Billing Portal pages.",
+  },
+];
+

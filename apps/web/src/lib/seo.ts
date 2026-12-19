@@ -10,10 +10,14 @@ import {
   COMPARE_HUB_META,
   COMPARE_LIST,
   COMPARE_SPECS,
+  DOCS_FAQS,
+  DOCS_PAGE_META,
   FOR_AGENCIES_FAQS,
   LANDING_FAQS,
   LEGAL_PAGE_META,
   PRICING_FAQS,
+  SECURITY_FAQS,
+  SECURITY_PAGE_META,
   USE_CASE_LIST,
   USE_CASE_SPECS,
   USE_CASES_HUB_FAQS,
@@ -53,6 +57,8 @@ export const OG_IMAGES = {
   compareHubspotMonday: "/og/compare-hubspot-monday.png",
   compareSocialDelivery: "/og/compare-social-delivery.png",
   compareBasecampLooker: "/og/compare-basecamp-looker.png",
+  docs: "/og/docs.png",
+  security: "/og/security.png",
   terms: "/og/terms.png",
   privacy: "/og/privacy.png",
   refunds: "/og/refunds.png",
@@ -505,6 +511,81 @@ export function buildLegalPageJsonLd(slug: LegalPageSlug): Record<string, unknow
         { name: "Home", path: "/" },
         { name: meta.breadcrumbLabel, path: meta.path },
       ]),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for `/docs` (Agency Launch & Local Rust mc-agent Quickstart).
+ * Includes core entity nodes, `WebPage`, `TechArticle`, 2-level `BreadcrumbList`, and 1:1 `FAQPage`.
+ */
+export function buildDocsJsonLd(): Record<string, unknown> {
+  const canonicalUrl = `${CANONICAL_ORIGIN}${DOCS_PAGE_META.path}`;
+  const articleId = `${canonicalUrl}#article`;
+  const imageNode = buildImageObject(OG_IMAGES.docs, DOCS_PAGE_META.ogImageAlt);
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        name: DOCS_PAGE_META.metaTitle,
+        description: DOCS_PAGE_META.metaDescription,
+        ogImage: OG_IMAGES.docs,
+        ogImageAlt: DOCS_PAGE_META.ogImageAlt,
+        hasBreadcrumb: true,
+        dateModified: DOCS_PAGE_META.dateModified,
+        mainEntity: { "@id": articleId },
+      }),
+      {
+        "@type": "TechArticle",
+        "@id": articleId,
+        headline: DOCS_PAGE_META.articleHeadline,
+        description: DOCS_PAGE_META.metaDescription,
+        url: canonicalUrl,
+        inLanguage: "en-US",
+        author: { "@id": ORG_ID },
+        publisher: { "@id": ORG_ID },
+        about: { "@id": SOFTWARE_ID },
+        mainEntityOfPage: { "@id": `${canonicalUrl}#webpage` },
+        image: imageNode,
+        datePublished: DOCS_PAGE_META.datePublished,
+        dateModified: DOCS_PAGE_META.dateModified,
+        proficiencyLevel: "Beginner",
+      },
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: DOCS_PAGE_META.breadcrumbLabel, path: DOCS_PAGE_META.path },
+      ]),
+      buildFaqPageNode(canonicalUrl, DOCS_FAQS),
+    ],
+  };
+}
+
+/**
+ * Schema.org JSON-LD graph for `/security` (Multi-Tenant Isolation, Clerk RBAC & Local Crawler Architecture).
+ * Includes core entity nodes, `WebPage`, 2-level `BreadcrumbList`, and 1:1 `FAQPage`.
+ */
+export function buildSecurityJsonLd(): Record<string, unknown> {
+  const canonicalUrl = `${CANONICAL_ORIGIN}${SECURITY_PAGE_META.path}`;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      ...buildCoreEntityNodes(),
+      buildWebPageNode({
+        canonicalUrl,
+        name: SECURITY_PAGE_META.metaTitle,
+        description: SECURITY_PAGE_META.metaDescription,
+        ogImage: OG_IMAGES.security,
+        ogImageAlt: SECURITY_PAGE_META.ogImageAlt,
+        hasBreadcrumb: true,
+        dateModified: SECURITY_PAGE_META.dateModified,
+      }),
+      buildBreadcrumbNode(canonicalUrl, [
+        { name: "Home", path: "/" },
+        { name: SECURITY_PAGE_META.breadcrumbLabel, path: SECURITY_PAGE_META.path },
+      ]),
+      buildFaqPageNode(canonicalUrl, SECURITY_FAQS),
     ],
   };
 }

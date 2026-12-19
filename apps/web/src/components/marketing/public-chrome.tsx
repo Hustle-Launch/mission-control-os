@@ -1,13 +1,14 @@
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { UserButton } from "@clerk/tanstack-react-start";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { LogoLockup } from "@/components/mc/logo";
 import { GITHUB_REPO_URL, SALES_EMAIL } from "@/lib/seo";
 import { useMarketingAuth, type MarketingAuthState } from "@/lib/marketing-auth";
 
 export type BreadcrumbEntry = {
   readonly label: string;
-  readonly to?: "/" | "/use-cases" | "/compare";
+  readonly to?: "/" | "/use-cases" | "/compare" | "/docs" | "/security";
 };
 
 export function MarketingBreadcrumb({ items }: { items: ReadonlyArray<BreadcrumbEntry> }) {
@@ -56,23 +57,85 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const isUseCasesChild = pathname.startsWith("/use-cases/");
   const isCompareChild = pathname.startsWith("/compare/");
+  const isMoreChildActive =
+    pathname === "/compare" || isCompareChild || pathname === "/for-agencies";
+
+  const [moreOpen, setMoreOpen] = useState(false);
+  const morePanelId = useId();
+  const headerRef = useRef<HTMLElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        moreBtnRef.current?.focus();
+      }
+    }
+
+    function onPointerDown(e: PointerEvent) {
+      if (!headerRef.current?.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    }
+
+    function onFocusIn(e: FocusEvent) {
+      if (!headerRef.current?.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    }
+
+    const mq = typeof window !== "undefined" ? window.matchMedia("(min-width: 640px)") : null;
+    function onMediaChange(e: MediaQueryListEvent) {
+      if (e.matches) {
+        setMoreOpen(false);
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("focusin", onFocusIn);
+    mq?.addEventListener?.("change", onMediaChange);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("focusin", onFocusIn);
+      mq?.removeEventListener?.("change", onMediaChange);
+    };
+  }, [moreOpen]);
 
   const desktopLinkBase =
-    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full px-[8px] xl:px-[10px] py-1.5 transition hover:bg-black/[0.04] hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-white";
+    "whitespace-nowrap inline-flex min-h-[44px] items-center rounded-full px-[7px] xl:px-[10px] py-[6px] transition hover:bg-black/[0.04] hover:text-zinc-900 focus-visible:outline-[#0284c7] dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-sky-400";
   const desktopLinkActive =
-    "whitespace-nowrap inline-flex min-h-[40px] items-center rounded-full bg-black/[0.06] px-[8px] xl:px-[10px] py-1.5 font-semibold text-zinc-900 dark:bg-white/15 dark:text-white";
+    "whitespace-nowrap inline-flex min-h-[44px] items-center rounded-full bg-black/[0.06] px-[7px] xl:px-[10px] py-[6px] font-semibold text-zinc-900 focus-visible:outline-[#0284c7] dark:bg-white/15 dark:text-white dark:focus-visible:outline-sky-400";
 
   const mobileLinkBase =
-    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] transition hover:text-zinc-900 dark:hover:text-white";
+    "shrink-0 whitespace-nowrap min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] transition hover:text-zinc-900 focus-visible:outline-[#0284c7] dark:hover:text-white dark:focus-visible:outline-sky-400";
   const mobileLinkActive =
-    "whitespace-nowrap inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] font-semibold text-zinc-900 underline underline-offset-4 dark:text-white";
+    "shrink-0 whitespace-nowrap min-h-[44px] min-w-[44px] items-center justify-center px-[4px] sm:px-[8px] font-semibold text-zinc-900 underline underline-offset-4 focus-visible:outline-[#0284c7] dark:text-white dark:focus-visible:outline-sky-400";
+
+  const drawerRowLayout =
+    "flex min-h-[44px] w-full items-center justify-between rounded-lg px-[12px] text-[13px] transition focus-visible:outline-[#0284c7] dark:focus-visible:outline-sky-400";
+  const drawerRowInactive =
+    "font-medium text-zinc-800 hover:bg-black/[0.04] dark:text-zinc-200 dark:hover:bg-white/10";
+  const drawerRowActive =
+    "bg-black/[0.06] font-semibold text-zinc-900 dark:bg-white/15 dark:text-white";
 
   return (
-    <header className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#FCFCF9]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#FCFCF9]/80 dark:border-white/10 dark:bg-[#09090b]/90 dark:supports-[backdrop-filter]:bg-[#09090b]/80">
-      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-2 lg:px-6 xl:gap-4 xl:px-8">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-50 border-b border-black/[0.06] bg-[#FCFCF9]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#FCFCF9]/80 dark:border-white/10 dark:bg-[#09090b]/90 dark:supports-[backdrop-filter]:bg-[#09090b]/80"
+    >
+      <div className="mx-auto flex min-h-[56px] max-w-[1200px] items-center justify-between gap-[8px] px-[12px] sm:gap-[12px] sm:px-[20px] lg:gap-[8px] lg:px-[16px] xl:gap-[16px] xl:px-[24px]">
         <Link
           to="/"
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           className="inline-flex min-h-[44px] shrink-0 items-center"
           aria-label="Mission Control OS home"
         >
@@ -84,19 +147,11 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
 
         <nav
           aria-label="Primary"
-          className="hidden items-center gap-1 text-[13px] font-medium text-zinc-600 lg:flex dark:text-zinc-300"
+          className="hidden items-center gap-[2px] text-[13px] font-medium text-zinc-600 lg:flex xl:gap-[4px] dark:text-zinc-300"
         >
           <Link
-            to="/"
-            hash="capabilities"
-            activeOptions={{ exact: true, includeHash: true }}
-            className={desktopLinkBase}
-          >
-            Capabilities
-          </Link>
-          <Link
             to="/use-cases"
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             className={isUseCasesChild ? desktopLinkActive : desktopLinkBase}
             activeProps={{ className: desktopLinkActive }}
           >
@@ -104,7 +159,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
           </Link>
           <Link
             to="/compare"
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             className={isCompareChild ? desktopLinkActive : desktopLinkBase}
             activeProps={{ className: desktopLinkActive }}
           >
@@ -112,7 +167,7 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
           </Link>
           <Link
             to="/for-agencies"
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             className={desktopLinkBase}
             activeProps={{ className: desktopLinkActive }}
           >
@@ -120,11 +175,27 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
           </Link>
           <Link
             to="/pricing"
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             className={desktopLinkBase}
             activeProps={{ className: desktopLinkActive }}
           >
             Pricing
+          </Link>
+          <Link
+            to="/docs"
+            activeOptions={{ exact: true, includeSearch: false }}
+            className={desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
+          >
+            Docs
+          </Link>
+          <Link
+            to="/security"
+            activeOptions={{ exact: true, includeSearch: false }}
+            className={desktopLinkBase}
+            activeProps={{ className: desktopLinkActive }}
+          >
+            Security
           </Link>
           <a
             href={GITHUB_REPO_URL}
@@ -137,16 +208,19 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
           </a>
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-[6px] sm:gap-[8px]">
           {needsAgencySetup ? (
             <>
               <Link
                 to="/select-agency"
-                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-[6px] whitespace-nowrap rounded-full bg-[#0b0b0f] px-[12px] py-[8px] text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 focus-visible:outline-[#0284c7] xl:px-[16px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
               >
-                <span className="sm:hidden">Finish setup</span>
-                <span className="hidden sm:inline">Finish agency setup</span>
-                <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
+                <span className="xl:hidden">Finish setup</span>
+                <span className="hidden xl:inline">Finish agency setup</span>
+                <ArrowRight
+                  className="hidden h-[14px] w-[14px] shrink-0 sm:inline"
+                  aria-hidden="true"
+                />
               </Link>
               <UserButton
                 appearance={{
@@ -160,11 +234,14 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             <>
               <Link
                 to="/app"
-                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0b0b0f] px-2.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-[6px] whitespace-nowrap rounded-full bg-[#0b0b0f] px-[12px] py-[8px] text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 focus-visible:outline-[#0284c7] xl:px-[16px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
               >
                 <span className="sm:hidden">Cockpit</span>
                 <span className="hidden sm:inline">Open Cockpit</span>
-                <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 sm:inline" aria-hidden="true" />
+                <ArrowRight
+                  className="hidden h-[14px] w-[14px] shrink-0 sm:inline"
+                  aria-hidden="true"
+                />
               </Link>
               <UserButton
                 appearance={{
@@ -178,78 +255,164 @@ export function PublicHeader({ auth }: { auth?: MarketingAuthState }) {
             <>
               <Link
                 to="/sign-in"
-                className="hidden min-h-[40px] items-center whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-medium text-zinc-700 transition hover:bg-black/[0.06] hover:text-zinc-900 sm:inline-flex dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
+                className="hidden min-h-[44px] items-center whitespace-nowrap rounded-full px-[12px] py-[8px] text-[13px] font-medium text-zinc-700 transition hover:bg-black/[0.06] hover:text-zinc-900 focus-visible:outline-[#0284c7] sm:inline-flex xl:px-[16px] dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white dark:focus-visible:outline-sky-400"
               >
                 Log in
               </Link>
               <Link
                 to="/sign-up"
-                className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-full bg-[#0b0b0f] px-3.5 py-2 text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 sm:min-h-[40px] sm:px-4 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                className="inline-flex min-h-[44px] items-center gap-[4px] whitespace-nowrap rounded-full bg-[#0b0b0f] px-[12px] py-[8px] text-[13px] font-medium text-white shadow-sm transition hover:bg-zinc-800 focus-visible:outline-[#0284c7] xl:px-[16px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
               >
                 Create agency
-                <ChevronRight className="hidden h-3.5 w-3.5 opacity-70 sm:inline" aria-hidden="true" />
+                <ChevronRight
+                  className="hidden h-[14px] w-[14px] shrink-0 opacity-70 sm:inline"
+                  aria-hidden="true"
+                />
               </Link>
             </>
           )}
         </div>
       </div>
 
-      {/* Mobile & tablet secondary nav strip: zero overflow at 375px, >=44px touch targets */}
+      {/* Mobile & tablet secondary nav strip: 0px overflow at 375px & 640px, >=44px touch targets */}
       <nav
         aria-label="Mobile quick links"
         className="flex items-center justify-around border-t border-black/[0.06] px-[4px] text-[12px] font-medium text-zinc-700 sm:px-[8px] sm:text-[13px] lg:hidden dark:border-white/10 dark:text-zinc-300"
       >
         <Link
           to="/use-cases"
-          activeOptions={{ exact: true }}
-          className={isUseCasesChild ? mobileLinkActive : mobileLinkBase}
-          activeProps={{ className: mobileLinkActive }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`inline-flex ${isUseCasesChild ? mobileLinkActive : mobileLinkBase}`}
+          activeProps={{ className: `inline-flex ${mobileLinkActive}` }}
         >
           Use Cases
         </Link>
         <Link
           to="/compare"
-          activeOptions={{ exact: true }}
-          className={isCompareChild ? mobileLinkActive : mobileLinkBase}
-          activeProps={{ className: mobileLinkActive }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`hidden sm:inline-flex ${isCompareChild ? mobileLinkActive : mobileLinkBase}`}
+          activeProps={{ className: `hidden sm:inline-flex ${mobileLinkActive}` }}
         >
           Compare
         </Link>
         <Link
           to="/for-agencies"
-          activeOptions={{ exact: true }}
-          className={mobileLinkBase}
-          activeProps={{ className: mobileLinkActive }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`hidden sm:inline-flex ${mobileLinkBase}`}
+          activeProps={{ className: `hidden sm:inline-flex ${mobileLinkActive}` }}
         >
           For Agencies
         </Link>
         <Link
           to="/pricing"
-          activeOptions={{ exact: true }}
-          className={mobileLinkBase}
-          activeProps={{ className: mobileLinkActive }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`inline-flex ${mobileLinkBase}`}
+          activeProps={{ className: `inline-flex ${mobileLinkActive}` }}
         >
           Pricing
         </Link>
-        {!isReadySignedIn && !needsAgencySetup ? (
-          <Link
-            to="/sign-in"
-            className={`${mobileLinkBase} sm:hidden`}
-          >
-            Log in
-          </Link>
-        ) : (
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={mobileLinkBase}
-          >
-            GitHub
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
-        )}
+        <Link
+          to="/docs"
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`inline-flex ${mobileLinkBase}`}
+          activeProps={{ className: `inline-flex ${mobileLinkActive}` }}
+        >
+          Docs
+        </Link>
+        <Link
+          to="/security"
+          activeOptions={{ exact: true, includeSearch: false }}
+          className={`inline-flex ${mobileLinkBase}`}
+          activeProps={{ className: `inline-flex ${mobileLinkActive}` }}
+        >
+          Security
+        </Link>
+        <a
+          href={GITHUB_REPO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`hidden sm:inline-flex ${mobileLinkBase}`}
+        >
+          GitHub
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+        <button
+          ref={moreBtnRef}
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls={moreOpen ? morePanelId : undefined}
+          onClick={() => setMoreOpen((prev) => !prev)}
+          className={`inline-flex sm:hidden gap-[2px] ${
+            moreOpen || isMoreChildActive ? mobileLinkActive : mobileLinkBase
+          }`}
+        >
+          <span>More</span>
+          <ChevronDown
+            className={`h-[14px] w-[14px] shrink-0 transition-transform ${
+              moreOpen ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </button>
       </nav>
+
+      {/* Out-of-flow mobile (<640px) disclosure drawer: 0.0px CLS, locked sticky header height */}
+      {moreOpen ? (
+        <div
+          id={morePanelId}
+          className="absolute inset-x-0 top-full z-50 border-b border-black/[0.08] bg-[#FCFCF9] px-[12px] py-[8px] shadow-lg sm:hidden dark:border-white/10 dark:bg-[#09090b]"
+        >
+          <nav aria-label="More navigation links" className="space-y-[4px]">
+            <Link
+              to="/compare"
+              activeOptions={{ exact: true, includeSearch: false }}
+              className={drawerRowLayout}
+              activeProps={{ className: drawerRowActive }}
+              inactiveProps={{
+                className: isCompareChild ? drawerRowActive : drawerRowInactive,
+              }}
+              onClick={() => setMoreOpen(false)}
+            >
+              <span>Compare Stacks</span>
+              <ChevronRight className="h-[14px] w-[14px] shrink-0 opacity-60" aria-hidden="true" />
+            </Link>
+            <Link
+              to="/for-agencies"
+              activeOptions={{ exact: true, includeSearch: false }}
+              className={drawerRowLayout}
+              activeProps={{ className: drawerRowActive }}
+              inactiveProps={{ className: drawerRowInactive }}
+              onClick={() => setMoreOpen(false)}
+            >
+              <span>For Agencies</span>
+              <ChevronRight className="h-[14px] w-[14px] shrink-0 opacity-60" aria-hidden="true" />
+            </Link>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${drawerRowLayout} ${drawerRowInactive}`}
+              onClick={() => setMoreOpen(false)}
+            >
+              <span>
+                GitHub
+                <span className="sr-only"> (opens in a new tab)</span>
+              </span>
+              <ChevronRight className="h-[14px] w-[14px] shrink-0 opacity-60" aria-hidden="true" />
+            </a>
+            {!isReadySignedIn && !needsAgencySetup ? (
+              <Link
+                to="/sign-in"
+                className={`${drawerRowLayout} ${drawerRowInactive}`}
+                onClick={() => setMoreOpen(false)}
+              >
+                <span>Log in</span>
+                <ChevronRight className="h-[14px] w-[14px] shrink-0 opacity-60" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </nav>
+        </div>
+      ) : null}
     </header>
   );
 }
@@ -346,6 +509,16 @@ export function PublicFooter({ auth }: { auth?: MarketingAuthState }) {
                 className={linkClass}
               >
                 Surfaces
+              </Link>
+            </li>
+            <li>
+              <Link to="/docs" className={linkClass}>
+                Docs &amp; Quickstart
+              </Link>
+            </li>
+            <li>
+              <Link to="/security" className={linkClass}>
+                Security
               </Link>
             </li>
             <li>
