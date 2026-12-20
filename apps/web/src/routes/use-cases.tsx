@@ -183,28 +183,36 @@ function UseCasesHubPage() {
                   quickstart and multi-tenant security docs, or calculate your flat monthly plan.
                 </p>
               </div>
-              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
-                <Link
-                  to="/use-cases/agency-client-portal"
-                  hash="portal-preview"
-                  search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                >
-                  Portal Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                </Link>
+              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-3">
                 <Link
                   to="/use-cases/local-seo-audits"
                   hash="crawl-preview"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
-                  Crawl Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  Local Crawl Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/aeo-and-ai-search-audits"
+                  hash="aeo-preview"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  AEO Audit Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/agency-client-portal"
+                  hash="portal-preview"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Client Portal Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/use-cases/dual-agency-and-client-crm"
                   hash="crm-preview"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Dual CRM Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
@@ -212,9 +220,17 @@ function UseCasesHubPage() {
                   to="/use-cases/social-approvals-and-reporting"
                   hash="social-preview"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
-                  Social &amp; Reports <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  Social &amp; Reports Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/multi-surface-agency-operations"
+                  hash="surfaces-preview"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Multi-Surface Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
               </div>
               <div className="flex w-full flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">

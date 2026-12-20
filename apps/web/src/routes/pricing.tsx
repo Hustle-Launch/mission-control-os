@@ -273,39 +273,48 @@ function PricingPage() {
 
             <div className="mt-4 flex flex-col gap-[16px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[16px] sm:p-[24px] dark:border-white/10 dark:bg-zinc-950/60">
               <div className="min-w-0 space-y-1">
-                <h3 className="text-[15px] font-semibold text-zinc-900 dark:text-white">
-                  Interactive product previews (zero login required)
+                <h3 className="text-[15px] font-semibold leading-[22px] text-zinc-900 dark:text-white">
+                  All six interactive workflow previews (zero login required)
                 </h3>
-                <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
-                  Inspect shared findings, crawl health diffs, Dual CRM workspace isolation, social
-                  approvals, and CSV exports on fictional sample data before creating an agency
-                  account.
+                <p className="text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                  Inspect local crawl diffs, technical AEO checks, isolated Client Portal sharing,
+                  Dual CRM partitions, social approvals, and multi-surface cockpit/webhook flows on
+                  fictional sample data before creating an agency account.
                 </p>
               </div>
-              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
-                <Link
-                  to="/use-cases/agency-client-portal"
-                  hash="portal-preview"
-                  search={buildMarketingSearch(effectivePlan, "pricing")}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                >
-                  Client Portal Preview{" "}
-                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                </Link>
+              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-3">
                 <Link
                   to="/use-cases/local-seo-audits"
                   hash="crawl-preview"
                   search={buildMarketingSearch(effectivePlan, "pricing")}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Local Crawl Preview{" "}
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/aeo-and-ai-search-audits"
+                  hash="aeo-preview"
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  AEO Audit Preview{" "}
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/agency-client-portal"
+                  hash="portal-preview"
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Client Portal Preview{" "}
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/use-cases/dual-agency-and-client-crm"
                   hash="crm-preview"
                   search={buildMarketingSearch(effectivePlan, "pricing")}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Dual CRM Preview{" "}
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
@@ -314,9 +323,18 @@ function PricingPage() {
                   to="/use-cases/social-approvals-and-reporting"
                   hash="social-preview"
                   search={buildMarketingSearch(effectivePlan, "pricing")}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Social &amp; Reports Preview{" "}
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/use-cases/multi-surface-agency-operations"
+                  hash="surfaces-preview"
+                  search={buildMarketingSearch(effectivePlan, "pricing")}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Multi-Surface Preview{" "}
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
               </div>

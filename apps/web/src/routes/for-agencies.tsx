@@ -18,6 +18,7 @@ import {
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
+import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -25,7 +26,7 @@ import {
   FOR_AGENCIES_FAQS,
   STACK_REPLACEMENTS,
 } from "@/lib/marketing-content";
-import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
+import { initialStaffSeatsForPlan, recommendAgencyPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import {
   buildForAgenciesJsonLd,
@@ -450,6 +451,23 @@ function ForAgenciesPage() {
           showPricingLink
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
+        <MigrationReadinessChecklist
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          controlledPlan={recommendAgencyPlan(sharedStaffSeats).planId}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="for_agencies_checklist"
+          secondaryTarget="docs"
+          onPlanChange={(nextPlan) => {
+            setEstimatorPlan(nextPlan);
+            if (recommendAgencyPlan(sharedStaffSeats).planId !== nextPlan) {
+              setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
+            }
+          }}
+          className="border-t border-black/[0.06] bg-white dark:border-white/10 dark:bg-zinc-900"
         />
 
         <FaqSection

@@ -14,7 +14,8 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
-import { useMarketingAuth } from "@/lib/marketing-auth";
+import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
+import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
   DOCS_CLI_COMMANDS,
   DOCS_FAQS,
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/docs")({
 function DocsPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
+  const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const ctaSearch = buildMarketingSearch(search.plan ?? null, "docs");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState("");
@@ -342,6 +344,17 @@ function DocsPage() {
             </div>
           </div>
         </section>
+
+        {/* Interactive Agency Switch & Launch Readiness Checklist */}
+        <MigrationReadinessChecklist
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="docs_checklist"
+          secondaryTarget="pricing"
+          className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
 
         {/* Visible SSR FAQ matching FAQPage JSON-LD 1:1 */}
         <FaqSection

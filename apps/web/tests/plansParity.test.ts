@@ -660,6 +660,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/lib/stack-consolidation.ts",
       "../src/lib/portal-crawl-preview.ts",
       "../src/lib/workflow-previews.ts",
+      "../src/lib/aeo-surfaces-previews.ts",
+      "../src/lib/migration-checklist.ts",
       "../scripts/generate-og-cards.ts",
       "../src/routes/index.tsx",
       "../src/routes/pricing.tsx",
@@ -678,6 +680,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/components/marketing/stack-consolidation-widget.tsx",
       "../src/components/marketing/portal-crawl-preview-widget.tsx",
       "../src/components/marketing/workflow-preview-widget.tsx",
+      "../src/components/marketing/aeo-surfaces-preview-widget.tsx",
+      "../src/components/marketing/migration-readiness-checklist.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
       expect(/signed https webhooks/i.test(src)).toBe(false);
@@ -806,6 +810,9 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("https://github.com/Hustle-Launch/mission-control-os");
     expect(llmsTxt).toContain("sales@hustlelaunch.com");
     expect(llmsTxt).toContain("billing@hustlelaunch.com");
+    expect(llmsTxt).toContain("`#aeo-preview`");
+    expect(llmsTxt).toContain("`#surfaces-preview`");
+    expect(llmsTxt).toContain("`#migration-checklist`");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
       expect(llmsTxt).toContain(p.label);
@@ -958,7 +965,7 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(28);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(32);
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -1081,9 +1088,13 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     });
     for (const newSrc of [
       "docs",
+      "docs_checklist",
+      "for_agencies_checklist",
       "security",
+      "use_case_aeo_preview",
       "use_case_crm_preview",
       "use_case_social_preview",
+      "use_case_surfaces_preview",
     ] as const) {
       expect(
         validateStrictPlanSearch({
@@ -1093,6 +1104,26 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
         }),
       ).toEqual({
         plan: "pro",
+        src: newSrc,
+      });
+      expect(
+        validatePlanSearch({
+          plan: "starter",
+          from: newSrc,
+          state: "ok",
+        }),
+      ).toEqual({
+        plan: "starter",
+        src: newSrc,
+        state: "ok",
+      });
+      expect(
+        validateSettingsSearch({
+          plan: "enterprise",
+          from: newSrc,
+        }),
+      ).toEqual({
+        plan: "enterprise",
         src: newSrc,
       });
       expect(buildMarketingSearch("pro", newSrc)).toEqual({

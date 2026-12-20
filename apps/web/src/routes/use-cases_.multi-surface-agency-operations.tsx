@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { MultiSurfacePreviewWidget } from "@/components/marketing/aeo-surfaces-preview-widget";
 import { UseCaseDetailView } from "@/components/marketing/use-case-detail-view";
-import { useMarketingAuth } from "@/lib/marketing-auth";
+import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { USE_CASE_SPECS } from "@/lib/marketing-content";
 import { validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildUseCaseDetailJsonLd, publicPageHead } from "@/lib/seo";
@@ -25,5 +26,22 @@ export const Route = createFileRoute("/use-cases_/multi-surface-agency-operation
 function MultiSurfaceAgencyOperationsUseCasePage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
-  return <UseCaseDetailView spec={SPEC} auth={auth} selectedPlan={search.plan ?? null} />;
+  const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  return (
+    <UseCaseDetailView
+      spec={SPEC}
+      auth={auth}
+      selectedPlan={search.plan ?? null}
+      previewSlot={
+        <MultiSurfacePreviewWidget
+          auth={auth}
+          selectedPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="use_case_surfaces_preview"
+          className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+      }
+    />
+  );
 }
