@@ -6,11 +6,11 @@
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/pricing</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/for-agencies</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/use-cases</loc>
@@ -18,7 +18,7 @@
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/use-cases/local-seo-audits</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits</loc>
@@ -34,7 +34,7 @@
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/use-cases/social-approvals-and-reporting</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/use-cases/multi-surface-agency-operations</loc>
@@ -42,7 +42,7 @@
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/compare</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush</loc>
@@ -51,6 +51,10 @@
   <url>
     <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb</loc>
     <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-brightlocal-and-whitespark</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics</loc>
@@ -65,12 +69,16 @@
     <lastmod>2026-12-19</lastmod>
   </url>
   <url>
+    <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-asana-and-sprout-social</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
     <loc>https://mc.hustlelaunch.com/compare/mission-control-os-vs-basecamp-and-looker-studio</loc>
     <lastmod>2026-12-19</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/docs</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://mc.hustlelaunch.com/security</loc>

@@ -11,6 +11,7 @@ import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
+  COMPARE_LIST,
   COMPARISON_ROWS,
   PLAN_CATALOG_LIST,
   PRICING_FAQS,
@@ -237,37 +238,62 @@ function PricingPage() {
               </table>
             </div>
 
-            <div className="mt-8 flex flex-col items-start justify-between gap-4 rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-5 sm:flex-row sm:items-center sm:p-6 dark:border-white/10 dark:bg-zinc-800/70">
-              <div className="space-y-1">
-                <h3 className="text-[16px] font-semibold text-zinc-900 dark:text-white">
-                  Replacing a fragmented SEO &amp; agency tool stack?
-                </h3>
-                <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">
-                  See how Mission Control OS combines the local Rust crawler, dual CRM, delivery
-                  tasks, and isolated Client Portal inside one Clerk multi-tenant cockpit.
-                </p>
+            <div className="mt-8 flex flex-col gap-[16px] rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-[16px] sm:p-[24px] dark:border-white/10 dark:bg-zinc-800/70">
+              <div className="flex flex-col items-start justify-between gap-[16px] sm:flex-row sm:items-center">
+                <div className="space-y-1">
+                  <h3 className="text-[16px] font-semibold leading-[22px] text-zinc-900 dark:text-white">
+                    Replacing a fragmented SEO &amp; agency tool stack?
+                  </h3>
+                  <p className="text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                    See how Mission Control OS combines the local Rust crawler, dual CRM, delivery
+                    tasks, and isolated Client Portal inside one Clerk multi-tenant cockpit.
+                  </p>
+                </div>
+                <div className="flex w-full flex-col gap-[8px] sm:w-auto sm:flex-row sm:flex-wrap">
+                  <Link
+                    to="/compare"
+                    search={buildMarketingSearch(effectivePlan, "pricing")}
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    Compare Stacks <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/use-cases"
+                    search={buildMarketingSearch(effectivePlan, "pricing")}
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    Explore Use Cases <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/for-agencies"
+                    hash="stack-consolidation"
+                    search={buildMarketingSearch(effectivePlan, "pricing")}
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    Stack Consolidation Builder{" "}
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
-              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
-                <Link
-                  to="/compare"
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                >
-                  Compare Stacks <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </Link>
-                <Link
-                  to="/use-cases"
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                >
-                  Explore Use Cases <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </Link>
-                <Link
-                  to="/for-agencies"
-                  hash="stack-consolidation"
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
-                >
-                  Stack Consolidation Builder{" "}
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </Link>
+
+              <div className="border-t border-black/[0.06] pt-[14px] dark:border-white/10">
+                <p className="text-[12px] font-semibold uppercase leading-[16px] tracking-[0.16em] text-zinc-600 dark:text-zinc-400">
+                  Direct stack comparisons ({COMPARE_LIST.length} buyer guides)
+                </p>
+                <div className="mt-[10px] grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
+                  {COMPARE_LIST.map((cmp) => (
+                    <Link
+                      key={cmp.slug}
+                      to={cmp.path}
+                      search={buildMarketingSearch(effectivePlan, "pricing")}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    >
+                      <span className="truncate">{cmp.breadcrumbLabel}</span>
+                      <span className="sr-only"> comparison guide</span>
+                      <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
 

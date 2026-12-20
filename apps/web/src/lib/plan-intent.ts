@@ -39,6 +39,7 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "use_case_social_preview",
   "use_case_surfaces_preview",
   "docs",
+  "docs_cli_builder",
   "docs_checklist",
   "for_agencies_checklist",
   "security",
@@ -47,9 +48,11 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "compare_stack",
   "compare_seo_crawlers",
   "compare_ahrefs_sitebulb",
+  "compare_brightlocal_whitespark",
   "compare_agency_crm_portals",
   "compare_hubspot_monday",
   "compare_social_delivery",
+  "compare_asana_sprout",
   "compare_basecamp_looker",
 ] as const;
 
@@ -81,6 +84,7 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   use_case_social_preview: "Social & Report Preview",
   use_case_surfaces_preview: "Multi-Surface Preview",
   docs: "Docs & Quickstart",
+  docs_cli_builder: "Docs CLI Builder",
   docs_checklist: "Docs Launch Checklist",
   for_agencies_checklist: "Agency Launch Checklist",
   security: "Security Architecture",
@@ -89,9 +93,11 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   compare_stack: "Compare Stack Builder",
   compare_seo_crawlers: "SEO Crawler Compare",
   compare_ahrefs_sitebulb: "Ahrefs & Sitebulb",
+  compare_brightlocal_whitespark: "BrightLocal & Whitespark",
   compare_agency_crm_portals: "CRM & Portal Compare",
   compare_hubspot_monday: "HubSpot & Monday",
   compare_social_delivery: "Social & PM Compare",
+  compare_asana_sprout: "Asana & Sprout Social",
   compare_basecamp_looker: "Basecamp & Looker",
 };
 

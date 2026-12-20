@@ -391,6 +391,7 @@ export type UseCaseSpec = {
   readonly faqs: ReadonlyArray<FaqItem>;
   readonly attributionSource: PlanAttributionSource;
   readonly relatedCompareSlug: CompareSlug;
+  readonly secondaryCompareSlug?: CompareSlug;
 };
 
 export const USE_CASES_HUB_META = {
@@ -517,6 +518,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
     ],
     attributionSource: "use_case_seo_audits",
     relatedCompareSlug: "mission-control-os-vs-screaming-frog-and-semrush",
+    secondaryCompareSlug: "mission-control-os-vs-brightlocal-and-whitespark",
   },
   "aeo-and-ai-search-audits": {
     slug: "aeo-and-ai-search-audits",
@@ -885,6 +887,7 @@ export const USE_CASE_SPECS: Record<UseCaseSlug, UseCaseSpec> = {
     ],
     attributionSource: "use_case_social_reporting",
     relatedCompareSlug: "mission-control-os-vs-buffer-and-clickup",
+    secondaryCompareSlug: "mission-control-os-vs-asana-and-sprout-social",
   },
   "multi-surface-agency-operations": {
     slug: "multi-surface-agency-operations",
@@ -992,17 +995,21 @@ export const USE_CASE_LIST: ReadonlyArray<UseCaseSpec> = [
 export type CompareSlug =
   | "mission-control-os-vs-screaming-frog-and-semrush"
   | "mission-control-os-vs-ahrefs-and-sitebulb"
+  | "mission-control-os-vs-brightlocal-and-whitespark"
   | "mission-control-os-vs-gohighlevel-and-agencyanalytics"
   | "mission-control-os-vs-hubspot-and-monday"
   | "mission-control-os-vs-buffer-and-clickup"
+  | "mission-control-os-vs-asana-and-sprout-social"
   | "mission-control-os-vs-basecamp-and-looker-studio";
 
 export type CompareOgImagePath =
   | "/og/compare-seo-crawlers.png"
   | "/og/compare-ahrefs-sitebulb.png"
+  | "/og/compare-brightlocal-whitespark.png"
   | "/og/compare-agency-crm-portals.png"
   | "/og/compare-hubspot-monday.png"
   | "/og/compare-social-delivery.png"
+  | "/og/compare-asana-sprout.png"
   | "/og/compare-basecamp-looker.png";
 
 export type CompareMatrixRow = {
@@ -1054,10 +1061,10 @@ export type CompareSpec = {
 export const COMPARE_HUB_META = {
   title: "Compare Mission Control OS — Agency Stack Comparisons",
   description:
-    "Compare Mission Control OS against Screaming Frog, Semrush, Ahrefs, Sitebulb, GoHighLevel, HubSpot, Monday, Basecamp, Looker Studio, Buffer, and ClickUp.",
+    "Compare Mission Control OS against Screaming Frog, Semrush, Ahrefs, Sitebulb, BrightLocal, Whitespark, HubSpot, Monday, Asana, Sprout, Buffer, and ClickUp.",
   ogImage: "/og/compare.png" as const,
   ogImageAlt:
-    "Mission Control OS Agency Stack Comparisons — compare local Rust SEO/AEO crawlers, dual CRM, isolated /portal, and delivery ops across six guides.",
+    "Mission Control OS Agency Stack Comparisons — compare local Rust SEO/AEO crawlers, dual CRM, isolated /portal, and delivery ops across eight guides.",
 } as const;
 
 export const COMPARE_HUB_FAQS: ReadonlyArray<FaqItem> = [
@@ -1074,7 +1081,7 @@ export const COMPARE_HUB_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "What specialized tools might an agency still keep alongside Mission Control OS?",
     answer:
-      "Mission Control OS is purpose-built for technical SEO/AEO crawling, dual agency/client CRM, delivery projects, look-ahead social scheduling calendars, saved audit snapshots, and an isolated Client Portal. Agencies that rely on third-party backlink/keyword rank databases, white-label SMS/voice telephony reselling, native social-network API auto-publishing, or Gantt/time-tracking engineering boards can keep those specialized tools alongside Mission Control OS.",
+      "Mission Control OS is purpose-built for technical SEO/AEO crawling, dual agency/client CRM, delivery projects, look-ahead social scheduling calendars, saved audit snapshots, and an isolated Client Portal. Agencies that rely on third-party backlink/keyword rank databases, local directory citation networks or geo-grid map-pack rank trackers, white-label SMS/voice telephony reselling, native social-network API auto-publishing, or Gantt/time-tracking engineering boards can keep those specialized tools alongside Mission Control OS.",
   },
   {
     question: "How are client accounts kept isolated when consolidating multiple tools into one workspace?",
@@ -1379,6 +1386,154 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
     ],
     relatedUseCaseSlug: "aeo-and-ai-search-audits",
     attributionSource: "compare_ahrefs_sitebulb",
+  },
+  "mission-control-os-vs-brightlocal-and-whitespark": {
+    slug: "mission-control-os-vs-brightlocal-and-whitespark",
+    path: "/compare/mission-control-os-vs-brightlocal-and-whitespark",
+    ogImage: "/og/compare-brightlocal-whitespark.png",
+    ogImageAlt:
+      "Mission Control OS vs BrightLocal and Whitespark — unmetered local Rust mc-agent technical SEO and AEO audits, unlimited multi-location client workspaces, and $0 Client Portal.",
+    metaTitle: "Mission Control OS vs BrightLocal & Whitespark",
+    metaDescription:
+      "Compare unmetered local Rust mc-agent SEO audits, multi-location client workspaces, and $0 Client Portal vs BrightLocal and Whitespark.",
+    breadcrumbLabel: "BrightLocal/Whitespark",
+    eyebrow: "Local SEO Agency Platform Comparison",
+    navLabel: "Mission Control OS vs. BrightLocal & Whitespark",
+    competitorsLabel: "BrightLocal & Whitespark",
+    hubSummary:
+      "Compare unmetered local Rust mc-agent technical SEO & AEO audits, unlimited multi-location Client -> Location -> Site workspaces, Dual CRM, delivery tasks, and $0 unlimited /portal access against per-location local SEO tools.",
+    headline: "Mission Control OS vs. BrightLocal & Whitespark for multi-location local SEO agencies.",
+    subheadline:
+      "Run technical SEO and AEO crawls on your own hardware with zero per-page or per-location fees, organize unlimited multi-location clients, and share live progress in an isolated /portal at $0 extra.",
+    verdictHeading: "Unmetered technical SEO delivery and multi-location operations without per-location taxes",
+    verdictBody:
+      "Local SEO platforms like BrightLocal and Whitespark specialize in directory citation management, map-pack geo-grid rank tracking, and review monitoring—often billing per tracked client location while leaving technical site auditing, agency CRM, delivery tasks, and client portals spread across other tools. Mission Control OS gives local SEO agencies unlimited Client -> Location -> Website Origin workspaces, unmetered local Rust mc-agent technical SEO & AEO crawls, partitioned Dual CRM, delivery projects, and an isolated $0 Client Portal on flat monthly staff-seat tiers.",
+    whenMissionControlFits: [
+      "You manage multi-location local SEO clients and want unlimited Client -> Location -> Site workspaces without per-location SaaS add-on fees on flat tiers ($99 / $299 / $699).",
+      "You want unmetered local Rust mc-agent technical SEO and AEO audits (Playwright Core Web Vitals, JSON-LD presence, canonicals, broken links, link-graph depth, 1–720h schedules) tied directly to client delivery tasks.",
+      "You want partitioned Agency and Client CRMs, won-deal client creation, saved immutable /app/reports CSV snapshots, and unlimited external stakeholders in /portal at $0 extra.",
+    ],
+    whenAlternativeFits: [
+      "You need automated directory citation submissions, aggregator NAP citation cleanup, or local citation finder databases (Mission Control OS focuses on on-site technical SEO/AEO crawling, CRM, delivery tasks, and /portal rather than directory citation submission networks).",
+      "You need local geo-grid map-pack rank tracking, automated Google Business Profile review-monitoring and reply widgets, or native GBP API auto-publishing (in Mission Control OS, /app/social plans GBP posts on an internal approval calendar and /app/connections records external account IDs).",
+    ],
+    matrixHeading: "Workflow & architecture comparison: multi-location local SEO delivery",
+    matrixRows: [
+      {
+        id: "brightlocal-locations",
+        dimension: "Multi-location client hierarchy & scaling",
+        missionControl:
+          "Unlimited Client -> Location -> Website Origin workspaces on every flat staff-seat plan ($99 / $299 / $699 for 3 / 15 / 100 Clerk-synced staff seats) with zero per-location surcharges.",
+        alternativeStack:
+          "Local SEO tools commonly structure plans and add-ons around per-location quotas, raising monthly tool spend each time an agency signs a multi-branch client.",
+      },
+      {
+        id: "brightlocal-tech-audits",
+        dimension: "Technical SEO & AEO site crawling",
+        missionControl:
+          "Local Rust mc-agent runs Playwright-rendered + Core Web Vitals (LCP, CLS, FCP, TTFB) and raw HTTP crawls on your hardware with CLI --max-pages caps, JSON-LD checks, run diffs, Fix Next triage, and 1–720h recurring schedules at $0 per page.",
+        alternativeStack:
+          "Local SEO suites emphasize citation health and Google Business Profile checklists rather than deep Playwright-rendered technical site crawls, link-graph depth, or raw HTTP vs. rendered AEO comparisons.",
+      },
+      {
+        id: "brightlocal-crm-delivery",
+        dimension: "Agency CRM, won-deal handoff & delivery tasks",
+        missionControl:
+          "Partitioned Agency CRM and per-client CRMs with a 5-stage pipeline (won deals auto-create delivery Client workspaces) plus /app/tasks with 1-click audit finding-to-task promotion.",
+        alternativeStack:
+          "Local SEO suites do not provide a partitioned agency sales CRM, client CRM inbox, or client delivery project board—requiring agencies to stitch separate CRM and PM tools.",
+      },
+      {
+        id: "brightlocal-portal",
+        dimension: "Client Portal & reporting transparency",
+        missionControl:
+          "Isolated /portal with Admin-managed Convex email grants outside Clerk staff seats ($0 extra) for curated shared findings, broken-link & missing-alt sparklines, contacts, and CSV exports, plus immutable /app/reports snapshots.",
+        alternativeStack:
+          "White-label local audit reports typically focus on citation/rank scorecards and rely on static share links or per-location reporting bundles separate from technical delivery work.",
+      },
+      {
+        id: "brightlocal-social-ops",
+        dimension: "Look-ahead content planning & automations",
+        missionControl:
+          "Includes a 1–12 week default-approved /app/social planning calendar covering Google Business Profile, Instagram, Facebook, and LinkedIn, plus reusable templates, Trigger.dev recovery handoffs, and Admin-only HTTPS webhooks.",
+        alternativeStack:
+          "Social planning, client approval calendars, and agency workflow automations live in separate subscriptions outside dedicated local citation and rank-tracking tools.",
+      },
+      {
+        id: "brightlocal-scope-honesty",
+        dimension: "Citations, geo-grid rank & GBP reviews",
+        missionControl:
+          "Does not include directory citation submission services, local map-pack geo-grid rank trackers, GBP review-generation/monitoring feeds, or native GBP API auto-publishing.",
+        alternativeStack:
+          "BrightLocal and Whitespark specialize in local citation building/cleanup, geo-grid local rank tracking, and review monitoring—making them clean complements if your agency sells those services.",
+      },
+    ],
+    highlights: [
+      {
+        badge: "Unlimited Locations",
+        title: "Client -> Location -> Site with zero per-location tax",
+        body: "Model multi-branch local businesses cleanly across unlimited clients, locations, and website origins on flat staff-seat plans without paying extra per location.",
+      },
+      {
+        badge: "Local Rust mc-agent",
+        title: "Unmetered technical SEO, CWV & AEO audits",
+        body: "Run Playwright CWV and raw HTTP crawls on your hardware with zero per-page fees, detecting missing JSON-LD, broken links, canonical/noindex traps, and heading defects.",
+      },
+      {
+        badge: "Dual CRM + Tasks",
+        title: "Won deals to Client workspaces & 1-click task fixes",
+        body: "Keep agency sales prospects separate from client workspaces, convert won pipeline deals automatically, and promote technical audit findings straight into /app/tasks.",
+      },
+      {
+        badge: "$0 Client Portal",
+        title: "Unlimited external stakeholders in isolated /portal",
+        body: "Grant franchise owners and location managers verified email access to curated shared findings, health trends, contacts, and CSV exports outside staff seats.",
+      },
+    ],
+    migrationSteps: [
+      {
+        step: "01",
+        title: "Structure multi-location clients in your free workspace",
+        detail:
+          "Sign up without a card to spin up your Clerk Organization and Self Client, then register multi-location clients cleanly under Client -> Location -> Website Origin.",
+      },
+      {
+        step: "02",
+        title: "Pair mc-agent for recurring technical SEO & AEO audits",
+        detail:
+          "Run the browser sample demo immediately or pair local Rust mc-agent with 1–720h schedules to track Core Web Vitals, JSON-LD schema presence, and broken links with zero per-page bills.",
+      },
+      {
+        step: "03",
+        title: "Deliver fixes in /app/tasks & invite clients to /portal",
+        detail:
+          "Promote critical findings into delivery projects, archive CSV snapshots in /app/reports, and grant unlimited client stakeholders /portal access while optionally keeping BrightLocal or Whitespark strictly for citations and map-pack tracking.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Does Mission Control OS replace BrightLocal or Whitespark for citation building and geo-grid rank tracking?",
+        answer:
+          "No. Mission Control OS does not include directory citation submission networks, local geo-grid map-pack rank trackers, or Google Business Profile review-monitoring widgets. Local SEO agencies use Mission Control OS to consolidate unmetered technical SEO/AEO site audits, unlimited multi-location client workspaces, Dual CRM, delivery tasks, saved reports, and an isolated $0 Client Portal—keeping BrightLocal or Whitespark strictly when they sell citation or map-pack rank services.",
+      },
+      {
+        question: "Does Mission Control OS charge per client location or per website audited?",
+        answer:
+          `No. Starter ($${PLANS.starter.priceMonthly}/mo, ${PLANS.starter.seats} seats), Agency Pro ($${PLANS.pro.priceMonthly}/mo, ${PLANS.pro.seats} seats), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo, ${PLANS.enterprise.seats} seats) all include unlimited client workspaces, locations, and website origins, zero per-page crawl fees via local Rust mc-agent, and unlimited external Client Portal stakeholders at $0 extra.`,
+      },
+      {
+        question: "How does Mission Control OS organize multi-location local SEO clients?",
+        answer:
+          "Mission Control OS models accounts in a native Client -> Location -> Website Origin hierarchy inside Convex, so multi-branch local businesses can run separate technical SEO and AEO crawl schedules per domain while sharing one client workspace, delivery project board, and scoped /portal view.",
+      },
+      {
+        question: "How does Mission Control OS handle Google Business Profile workflows?",
+        answer:
+          "Agency teams can plan and approve Google Business Profile posts inside the 1–12 week look-ahead /app/social calendar and record client or agency GBP external account IDs inside /app/connections. Mission Control OS does not auto-publish via the GBP API or run review-monitoring widgets.",
+      },
+    ],
+    relatedUseCaseSlug: "local-seo-audits",
+    attributionSource: "compare_brightlocal_whitespark",
   },
   "mission-control-os-vs-gohighlevel-and-agencyanalytics": {
     slug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
@@ -1824,6 +1979,154 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
     relatedUseCaseSlug: "social-approvals-and-reporting",
     attributionSource: "compare_social_delivery",
   },
+  "mission-control-os-vs-asana-and-sprout-social": {
+    slug: "mission-control-os-vs-asana-and-sprout-social",
+    path: "/compare/mission-control-os-vs-asana-and-sprout-social",
+    ogImage: "/og/compare-asana-sprout.png",
+    ogImageAlt:
+      "Mission Control OS vs Asana and Sprout Social — client-native delivery tasks, 1-click audit finding-to-task promotion, 1–12 week default-approved social calendar, and saved audit snapshots.",
+    metaTitle: "Mission Control OS vs Asana & Sprout Social",
+    metaDescription:
+      "Compare client-native delivery tasks, 1-click audit task promotion, 1–12 week social approvals, and saved snapshots vs Asana and Sprout Social.",
+    breadcrumbLabel: "Asana & Sprout Social",
+    eyebrow: "Delivery PM & Social Calendar Comparison",
+    navLabel: "Mission Control OS vs. Asana & Sprout Social",
+    competitorsLabel: "Asana & Sprout Social",
+    hubSummary:
+      "Compare client-native /app/tasks with 1-click audit finding-to-task promotion, a 1–12 week default-approved /app/social calendar, saved immutable /app/reports snapshots, and $0 /portal access against per-seat PM and social publishing suites.",
+    headline: "Mission Control OS vs. Asana & Sprout Social for agency delivery and social planning.",
+    subheadline:
+      "Tie client delivery tasks directly to technical SEO audits and Dual CRM, run a 1–12 week default-approved social calendar, and archive immutable audit snapshots on flat monthly staff-seat tiers.",
+    verdictHeading: "Client-native agency delivery tied straight to audits, CRM, and reporting",
+    verdictBody:
+      "Pairing a general work-management board like Asana with an enterprise social publishing suite like Sprout Social compounds per-seat costs while keeping client delivery disconnected from technical SEO audits, CRM pipelines, and client reporting. Mission Control OS brings client-scoped delivery projects, 1-click audit finding-to-task promotion, a 1–12 week default-approved internal social calendar, saved audit report snapshots, and an isolated $0 Client Portal into one Clerk-authenticated cockpit.",
+    whenMissionControlFits: [
+      "You want client-scoped delivery tasks (/app/tasks with All, CRM nurture, and Client PM lenses) where technical SEO audit findings promote into tasks in one click.",
+      "You want a fast 1–12 week default-approved internal social approval calendar (/app/social across Instagram, Facebook, Google Business Profile, and LinkedIn with disapprove/edit notes and +14-day recycling) inside the same workspace as audits and reports.",
+      "You want immutable saved audit snapshots in /app/reports, CSV exports, Trigger.dev recovery automations, Admin-only HTTPS webhooks, and unlimited $0 /portal users on flat monthly staff-seat plans ($99 / $299 / $699).",
+    ],
+    whenAlternativeFits: [
+      "You need native OAuth API auto-publishing to social networks, real-time unified social comment and DM customer-care inboxes, social listening, or paid/organic social engagement analytics (in Mission Control OS, /app/social is an internal approval/scheduling calendar, /app/connections tracks external account IDs, and Dual CRM tracks workspace-scoped social_dm conversation threads rather than live social API feeds).",
+      "You need enterprise portfolio Gantt timelines, cross-department resource workload capacity planners, or built-in billable time-tracking and invoicing timers (Mission Control OS focuses on client-native kanban/list delivery tasks tied to audits and CRM).",
+    ],
+    matrixHeading: "Workflow & architecture comparison: client delivery PM, social calendar & snapshots",
+    matrixRows: [
+      {
+        id: "asana-client-tasks",
+        dimension: "Client-native delivery tasks & lenses",
+        missionControl:
+          "Native /app/tasks scoped directly to Client workspaces with All, CRM nurture, and Client PM lenses across a 4-column board (todo, in progress, blocked, done) and list view.",
+        alternativeStack:
+          "General PM tools require duplicating project templates and custom fields per client while keeping account managers switching between PM boards, CRMs, and SEO tools.",
+      },
+      {
+        id: "asana-audit-promotion",
+        dimension: "1-click audit finding & nurture promotion",
+        missionControl:
+          "Promote technical SEO/AEO findings from /app/audit straight into client delivery tasks in one click, and promote CRM nurture items into client delivery projects without copy-pasting.",
+        alternativeStack:
+          "Audits live outside the PM board—forcing agencies to export CSVs or maintain third-party automation glue to turn broken links and CWV regressions into tickets.",
+      },
+      {
+        id: "sprout-social-calendar",
+        dimension: "1–12 week default-approved social calendar",
+        missionControl:
+          "Client-scoped 1–12 week look-ahead calendar in /app/social (Instagram, Facebook, GBP, LinkedIn; Promo, Educational, UGC/Review, Seasonal) entering approved by default with disapprove/edit-note, re-approve, +14-day recycle, and failure-reschedule handling.",
+        alternativeStack:
+          "Enterprise social suites scale per user seat and connected profile while operating in a separate silo from client SEO audits, delivery projects, and CRM history.",
+      },
+      {
+        id: "asana-reports-portal",
+        dimension: "Saved audit snapshots & $0 Client Portal",
+        missionControl:
+          "Archive immutable audit report snapshots in /app/reports with client filters and 1-click CSV export, plus share curated findings, health trends, and CSVs in /portal for unlimited external stakeholders ($0 extra).",
+        alternativeStack:
+          "Generic PM tools and social suites do not store structured technical SEO crawl history or expose a dedicated SEO Client Portal outside per-seat licensing.",
+      },
+      {
+        id: "asana-automations",
+        dimension: "Automations, templates & HTTPS webhooks",
+        missionControl:
+          "Reusable email/SMS templates, 7 CRM/deal/message/tag triggers, 7 workflow step actions with inline execution + Trigger.dev recovery handoffs, and Admin-only DNS-pinned HTTPS-only outbound webhooks.",
+        alternativeStack:
+          "Cross-tool orchestration between separate PM, social, and CRM platforms typically requires paid external integration middleware and higher tier add-ons.",
+      },
+      {
+        id: "sprout-scope-honesty",
+        dimension: "Native OAuth auto-publish, listening & Gantt",
+        missionControl:
+          "Does not include native OAuth social API auto-publishing, live social comment/DM engagement inboxes, social listening, Gantt charts, workload capacity planners, or time-tracking timers.",
+        alternativeStack:
+          "Sprout Social excels at direct social API publishing, social listening, and live customer-care engagement inboxes; Asana excels at cross-team Gantt portfolios and workload balancing.",
+      },
+    ],
+    highlights: [
+      {
+        badge: "Client-Native PM",
+        title: "Board & list lenses built around Client workspaces",
+        body: "Filter /app/tasks by All, CRM nurture, or Client PM across every client account without manually duplicating generic project templates.",
+      },
+      {
+        badge: "1-Click Promotion",
+        title: "Turn technical SEO findings into delivery tasks",
+        body: "Move prioritized Fix Next issues from /app/audit straight into tracked client delivery tasks and promote CRM nurture items into projects in one click.",
+      },
+      {
+        badge: "Default-Approved",
+        title: "1–12 week look-ahead social approval calendar",
+        body: "Keep client content queues moving across Instagram, Facebook, GBP, and LinkedIn with disapprove/edit-note controls, +14-day evergreen recycling, and /app/connections tracking.",
+      },
+      {
+        badge: "Saved Snapshots",
+        title: "Immutable /app/reports history & $0 /portal",
+        body: "Save point-in-time crawl summaries with 1-click CSV export in /app/reports while sharing curated findings and health trends to unlimited stakeholders in /portal.",
+      },
+    ],
+    migrationSteps: [
+      {
+        step: "01",
+        title: "Set up client delivery projects & task lenses",
+        detail:
+          "Create your free Clerk Organization, organize active clients under /app/clients, and track delivery tasks in /app/tasks across CRM nurture and Client PM lenses.",
+      },
+      {
+        step: "02",
+        title: "Connect audits to tasks & load your 1–12 week calendar",
+        detail:
+          "Promote technical SEO findings directly from /app/audit into /app/tasks, record channel IDs in /app/connections, and queue default-approved look-ahead posts in /app/social.",
+      },
+      {
+        step: "03",
+        title: "Archive report snapshots & wire outbound webhooks",
+        detail:
+          "Capture immutable CSV snapshots in /app/reports, invite client stakeholders to /portal at $0 extra, and connect any external social API publisher via Admin-only HTTPS webhooks.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Does Mission Control OS include native OAuth social publishing or social listening like Sprout Social?",
+        answer:
+          "No. Mission Control OS provides an internal agency 1–12 week default-approved look-ahead social calendar (/app/social) with disapprove/edit-note controls, +14-day evergreen recycling, failure rescheduling, and Connected Accounts external ID tracking (/app/connections). It does not perform native OAuth API auto-publishing, social listening, or live social comment/DM engagement inboxes.",
+      },
+      {
+        question: "How does /app/tasks differ from Asana for digital marketing agencies?",
+        answer:
+          "Mission Control OS ties /app/tasks natively to Client workspaces, Dual CRM, and technical SEO audits—offering All, CRM nurture, and Client PM lenses plus 1-click audit finding-to-task promotion out of the box. It does not include Gantt timelines, resource workload capacity charts, or billable time-tracking timers.",
+      },
+      {
+        question: "How does the 1–12 week default-approved social calendar keep agencies on schedule?",
+        answer:
+          "Scheduled posts in /app/social enter the look-ahead queue as approved by default across Instagram, Facebook, Google Business Profile, and LinkedIn so routine calendars do not stall. Reviewers can flag changes with disapprove/edit notes, re-approve revisions, and recycle evergreen posts +14 days ahead.",
+      },
+      {
+        question: "How do flat monthly plans compare to stacking per-seat PM and social suites?",
+        answer:
+          `Every Mission Control OS tier includes /app/tasks, /app/social, /app/reports, Dual CRM, local Rust mc-agent technical audits, automations, and unlimited $0 Client Portal stakeholders: Starter ($${PLANS.starter.priceMonthly}/mo, ${PLANS.starter.seats} staff seats), Agency Pro ($${PLANS.pro.priceMonthly}/mo, ${PLANS.pro.seats} staff seats), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo, ${PLANS.enterprise.seats} staff seats).`,
+      },
+    ],
+    relatedUseCaseSlug: "social-approvals-and-reporting",
+    attributionSource: "compare_asana_sprout",
+  },
   "mission-control-os-vs-basecamp-and-looker-studio": {
     slug: "mission-control-os-vs-basecamp-and-looker-studio",
     path: "/compare/mission-control-os-vs-basecamp-and-looker-studio",
@@ -1977,9 +2280,11 @@ export const COMPARE_SPECS: Record<CompareSlug, CompareSpec> = {
 export const COMPARE_LIST: ReadonlyArray<CompareSpec> = [
   COMPARE_SPECS["mission-control-os-vs-screaming-frog-and-semrush"],
   COMPARE_SPECS["mission-control-os-vs-ahrefs-and-sitebulb"],
+  COMPARE_SPECS["mission-control-os-vs-brightlocal-and-whitespark"],
   COMPARE_SPECS["mission-control-os-vs-gohighlevel-and-agencyanalytics"],
   COMPARE_SPECS["mission-control-os-vs-hubspot-and-monday"],
   COMPARE_SPECS["mission-control-os-vs-buffer-and-clickup"],
+  COMPARE_SPECS["mission-control-os-vs-asana-and-sprout-social"],
   COMPARE_SPECS["mission-control-os-vs-basecamp-and-looker-studio"],
 ];
 
@@ -2076,7 +2381,7 @@ export const DOCS_PAGE_META = {
   articleHeadline: "Mission Control OS Agency Launch & Local Rust mc-agent Quickstart",
   breadcrumbLabel: "Docs",
   datePublished: "2026-12-19",
-  dateModified: "2026-12-19",
+  dateModified: "2026-12-20",
 } as const;
 
 export const DOCS_LAUNCH_STEPS: ReadonlyArray<DocsLaunchStep> = [

@@ -14,6 +14,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
+import { McAgentCliBuilder } from "@/components/marketing/mc-agent-cli-builder";
 import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -29,7 +30,7 @@ import {
   OG_IMAGES,
   publicPageHead,
 } from "@/lib/seo";
-import { PLANS } from "../../convex/lib/plans";
+import { PLANS, type PlanId } from "../../convex/lib/plans";
 
 const DOCS_JSON_LD = buildDocsJsonLd();
 
@@ -51,7 +52,9 @@ function DocsPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
-  const ctaSearch = buildMarketingSearch(search.plan ?? null, "docs");
+  const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(search.plan ?? null);
+  const effectivePlan = selectedPlan ?? search.plan ?? null;
+  const ctaSearch = buildMarketingSearch(effectivePlan, "docs");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState("");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,6 +182,43 @@ function DocsPage() {
                   Flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
                 </Link>
               </div>
+
+              <nav
+                aria-label="On this page"
+                className="mx-auto mt-[16px] flex flex-wrap items-center justify-center gap-[8px]"
+              >
+                <a
+                  href="#cli-builder"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-[6px] rounded-full border border-sky-300 bg-sky-50 px-[14px] text-[12px] font-semibold leading-[16px] text-sky-900 transition hover:bg-sky-100 focus-visible:outline-[#0284c7] dark:border-sky-700 dark:bg-sky-950/70 dark:text-sky-200 dark:hover:bg-sky-900/70 dark:focus-visible:outline-sky-400"
+                >
+                  <Terminal className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  <span>CLI &amp; Schedule Builder</span>
+                </a>
+                <a
+                  href="#quickstart"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  5-Step Quickstart
+                </a>
+                <a
+                  href="#mc-agent-cli"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  CLI Reference
+                </a>
+                <a
+                  href="#migration-checklist"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Launch Checklist
+                </a>
+                <a
+                  href="#docs-faq"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  FAQ
+                </a>
+              </nav>
             </div>
           </div>
         </section>
@@ -238,6 +278,18 @@ function DocsPage() {
             </ol>
           </div>
         </section>
+
+        {/* Interactive mc-agent Local Crawler CLI & Recurring Schedule Builder */}
+        <McAgentCliBuilder
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          controlledPlan={effectivePlan}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="docs_cli_builder"
+          onPlanChange={setSelectedPlan}
+          className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
 
         {/* Local Rust mc-agent CLI Quick-Reference */}
         <section
@@ -349,10 +401,12 @@ function DocsPage() {
         <MigrationReadinessChecklist
           auth={auth}
           initialPlan={search.plan ?? null}
+          controlledPlan={effectivePlan}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="docs_checklist"
           secondaryTarget="pricing"
+          onPlanChange={setSelectedPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
 

@@ -159,7 +159,7 @@ function CompareHubPage() {
           </div>
         </section>
 
-        {/* 6 Comparison Guides */}
+        {/* 8 Comparison Guides */}
         <section
           id="comparisons"
           aria-labelledby="compare-grid-heading"
@@ -182,7 +182,7 @@ function CompareHubPage() {
               </p>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
               {COMPARE_LIST.map((item, idx) => (
                 <article
                   key={item.slug}
@@ -190,7 +190,7 @@ function CompareHubPage() {
                 >
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                      Comparison 0{idx + 1} · {item.breadcrumbLabel}
+                      Comparison {String(idx + 1).padStart(2, "0")} · {item.breadcrumbLabel}
                     </p>
                     <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
                       {item.navLabel}
@@ -215,7 +215,8 @@ function CompareHubPage() {
                   <div className="mt-6">
                     <Link
                       to={item.path}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[14px] font-semibold text-white transition hover:bg-black dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                      search={hubCtaSearch}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                     >
                       Read {item.breadcrumbLabel} guide{" "}
                       <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

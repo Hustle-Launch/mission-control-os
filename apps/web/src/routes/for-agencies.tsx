@@ -22,6 +22,7 @@ import { MigrationReadinessChecklist } from "@/components/marketing/migration-re
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
+  COMPARE_LIST,
   CRAWLER_CHECK_GROUPS,
   FOR_AGENCIES_FAQS,
   STACK_REPLACEMENTS,
@@ -186,6 +187,42 @@ function ForAgenciesPage() {
                 </article>
               ))}
             </div>
+
+            <div className="mt-[20px] flex flex-col gap-[12px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[16px] sm:p-[20px] dark:border-white/10 dark:bg-zinc-800/60">
+              <div className="flex flex-col items-start justify-between gap-[8px] sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold leading-[22px] text-zinc-900 dark:text-white">
+                    Side-by-side agency stack comparisons ({COMPARE_LIST.length} buyer guides)
+                  </h3>
+                  <p className="mt-[2px] text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                    Compare Mission Control OS directly against local SEO platforms, crawlers, CRMs,
+                    PM boards, social tools, and reporting suites.
+                  </p>
+                </div>
+                <Link
+                  to="/compare"
+                  search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-[6px] text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  All {COMPARE_LIST.length} guides{" "}
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
+                {COMPARE_LIST.map((cmp) => (
+                  <Link
+                    key={cmp.slug}
+                    to={cmp.path}
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="truncate">{cmp.breadcrumbLabel}</span>
+                    <span className="sr-only"> comparison guide</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -250,12 +287,21 @@ function ForAgenciesPage() {
                     </span>
                   </li>
                 </ul>
-                <div className="mt-5 flex flex-wrap gap-3">
+                <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                  <Link
+                    to="/docs"
+                    hash="cli-builder"
+                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[13px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                  >
+                    Open Interactive CLI &amp; Schedule Builder{" "}
+                    <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
                   <Link
                     to="/use-cases/local-seo-audits"
                     hash="crawl-preview"
                     search={buildMarketingSearch(effectivePlan, "for_agencies")}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     Preview Local Crawl Diff &amp; AEO Checks{" "}
                     <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -263,7 +309,7 @@ function ForAgenciesPage() {
                   <Link
                     to="/docs"
                     search={buildMarketingSearch(effectivePlan, "for_agencies")}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     Read Local Agent Quickstart{" "}
                     <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

@@ -303,7 +303,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       })),
     ];
 
-    expect(pageConfigs).toHaveLength(22);
+    expect(pageConfigs).toHaveLength(24);
     expect(new Set(pageConfigs.map((c) => c.path))).toEqual(new Set(PUBLIC_MARKETING_PATHS));
 
     function collectReferencedIds(node: unknown, out: Set<string>) {
@@ -438,7 +438,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
         if (cfg.path === "/use-cases") {
           expect(itemList.itemListElement).toHaveLength(6);
         } else if (cfg.path === "/compare") {
-          expect(itemList.itemListElement).toHaveLength(6);
+          expect(itemList.itemListElement).toHaveLength(8);
         }
       }
 
@@ -553,7 +553,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     const dollarAmountRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
     const competitorPriceRe = /\$\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
     const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
-    const excludedClientNamesRe = /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch)\b/i;
+    const excludedClientNamesRe =
+      /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch|wnc\s+history\s+tours)\b/i;
     const allowedMarketingDollarFigures = new Set([
       "$0",
       `$${PLANS.starter.priceMonthly}`,
@@ -561,11 +562,16 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       `$${PLANS.enterprise.priceMonthly}`,
     ]);
 
-    // Strict 1:1 Use-Case <-> Compare cross-link bijection & legal metadata hygiene
-    expect(COMPARE_LIST).toHaveLength(6);
-    expect(new Set(USE_CASE_LIST.map((u) => u.relatedCompareSlug))).toEqual(
-      new Set(COMPARE_LIST.map((c) => c.slug)),
-    );
+    // Strict Use-Case <-> Compare cross-link coverage (all 8 compare guides linked from use-cases; all 6 use-cases covered by compare)
+    expect(COMPARE_LIST).toHaveLength(8);
+    const useCaseLinkedCompares = new Set<string>();
+    for (const u of USE_CASE_LIST) {
+      useCaseLinkedCompares.add(u.relatedCompareSlug);
+      if (u.secondaryCompareSlug) {
+        useCaseLinkedCompares.add(u.secondaryCompareSlug);
+      }
+    }
+    expect(useCaseLinkedCompares).toEqual(new Set(COMPARE_LIST.map((c) => c.slug)));
     expect(new Set(COMPARE_LIST.map((c) => c.relatedUseCaseSlug))).toEqual(
       new Set(USE_CASE_LIST.map((u) => u.slug)),
     );
@@ -641,9 +647,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/routes/compare.tsx",
       "../src/routes/compare_.mission-control-os-vs-screaming-frog-and-semrush.tsx",
       "../src/routes/compare_.mission-control-os-vs-ahrefs-and-sitebulb.tsx",
+      "../src/routes/compare_.mission-control-os-vs-brightlocal-and-whitespark.tsx",
       "../src/routes/compare_.mission-control-os-vs-gohighlevel-and-agencyanalytics.tsx",
       "../src/routes/compare_.mission-control-os-vs-hubspot-and-monday.tsx",
       "../src/routes/compare_.mission-control-os-vs-buffer-and-clickup.tsx",
+      "../src/routes/compare_.mission-control-os-vs-asana-and-sprout-social.tsx",
       "../src/routes/compare_.mission-control-os-vs-basecamp-and-looker-studio.tsx",
     ] as const;
     const useCaseRouteSources = [
@@ -700,6 +708,16 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       expect(src).toContain("useMarketingAuth");
     }
 
+    // Verify /compare, /for-agencies, and /pricing all cross-link COMPARE_LIST
+    for (const hubRoute of [
+      "../src/routes/compare.tsx",
+      "../src/routes/for-agencies.tsx",
+      "../src/routes/pricing.tsx",
+    ]) {
+      const src = readFileSync(new URL(hubRoute, import.meta.url), "utf8");
+      expect(src).toContain("COMPARE_LIST");
+    }
+
     // Canonical path sanitizer & strict OG image allowlist
     expect(normalizeCanonicalPath("/")).toBe("/");
     expect(normalizeCanonicalPath("/pricing/")).toBe("/pricing");
@@ -712,6 +730,12 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(normalizeOgImagePath("/og/terms.png")).toBe("/og/terms.png");
     expect(normalizeOgImagePath("/og/compare-ahrefs-sitebulb.png")).toBe(
       "/og/compare-ahrefs-sitebulb.png",
+    );
+    expect(normalizeOgImagePath("/og/compare-brightlocal-whitespark.png")).toBe(
+      "/og/compare-brightlocal-whitespark.png",
+    );
+    expect(normalizeOgImagePath("/og/compare-asana-sprout.png")).toBe(
+      "/og/compare-asana-sprout.png",
     );
     expect(normalizeOgImagePath("/og/missing.png")).toBe("/og/home.png");
     expect(normalizeOgImagePath(undefined)).toBe("/og/home.png");
@@ -749,7 +773,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       content: "https://mc.hustlelaunch.com/og/home.png",
     });
 
-    // Static sitemap.xml (22 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt + llms.txt
+    // Static sitemap.xml (24 canonical URLs) & 1:1 bijection with PUBLIC_MARKETING_PATHS + robots.txt + llms.txt
     const sitemapXml = readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
     expect(sitemapXml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
     const locMatches = [...sitemapXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
@@ -767,9 +791,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "https://mc.hustlelaunch.com/compare",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-ahrefs-and-sitebulb",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-brightlocal-and-whitespark",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-hubspot-and-monday",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup",
+      "https://mc.hustlelaunch.com/compare/mission-control-os-vs-asana-and-sprout-social",
       "https://mc.hustlelaunch.com/compare/mission-control-os-vs-basecamp-and-looker-studio",
       "https://mc.hustlelaunch.com/docs",
       "https://mc.hustlelaunch.com/security",
@@ -777,7 +803,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "https://mc.hustlelaunch.com/privacy",
       "https://mc.hustlelaunch.com/refunds",
     ]);
-    expect(locMatches).toHaveLength(22);
+    expect(locMatches).toHaveLength(24);
     expect(new Set(locMatches).size).toBe(locMatches.length);
     const sitemapPaths = new Set(locMatches.map((u) => new URL(u).pathname));
     expect(sitemapPaths).toEqual(new Set(PUBLIC_MARKETING_PATHS));
@@ -812,6 +838,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("billing@hustlelaunch.com");
     expect(llmsTxt).toContain("`#aeo-preview`");
     expect(llmsTxt).toContain("`#surfaces-preview`");
+    expect(llmsTxt).toContain("`#cli-builder`");
     expect(llmsTxt).toContain("`#migration-checklist`");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
@@ -965,7 +992,7 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(32);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(35);
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -1088,9 +1115,12 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     });
     for (const newSrc of [
       "docs",
+      "docs_cli_builder",
       "docs_checklist",
       "for_agencies_checklist",
       "security",
+      "compare_brightlocal_whitespark",
+      "compare_asana_sprout",
       "use_case_aeo_preview",
       "use_case_crm_preview",
       "use_case_social_preview",

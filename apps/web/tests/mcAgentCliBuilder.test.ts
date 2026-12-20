@@ -1,0 +1,473 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { PLANS } from "../convex/lib/plans";
+import {
+  AGENT_SCHEDULER_HEARTBEAT_WINDOW_MINUTES,
+  AGENT_UI_ONLINE_WINDOW_MINUTES,
+  applyCliPreset,
+  buildMcAgentCommand,
+  clampMaxPages,
+  clampScheduleIntervalHours,
+  CLI_BUILDER_PHANTOM_BEHAVIOR_SUMMARY,
+  CLI_BUILDER_PHANTOM_COMMAND,
+  CLI_BUILDER_PHANTOM_SECURITY_NOTE,
+  CLI_BUILDER_PRESETS,
+  CLI_CONTROL_PLANE_PLACEHOLDER,
+  CLI_CONVEX_SITE_PLACEHOLDER,
+  CLI_CRAWL_MODES,
+  CLI_CREDENTIAL_MODES,
+  CLI_ENDPOINT_TARGETS,
+  CLI_EXAMPLE_ORIGINS,
+  CLI_MAX_PAGES_DEFAULT,
+  CLI_MAX_PAGES_MAX,
+  CLI_MAX_PAGES_MIN,
+  CLI_MAX_PAGES_PRESETS,
+  CLI_PLAN_OPTIONS,
+  CLI_RUNNERS,
+  CLI_SUBCOMMAND_META,
+  CLI_SUBCOMMANDS,
+  DAEMON_LOOP_INTERVAL_SECONDS,
+  DAEMON_POLL_MAX_PAGES,
+  DEFAULT_CRAWL_SCHEDULE_STATE,
+  DEFAULT_MC_AGENT_CLI_STATE,
+  evaluateCrawlSchedule,
+  findMatchingCliPresetId,
+  formatScheduleCadenceLabel,
+  isCliCrawlMode,
+  isCliCredentialMode,
+  isCliEndpointTarget,
+  isCliExampleOrigin,
+  isCliRunner,
+  isCliSubcommand,
+  MAX_FINDINGS_BATCH,
+  normalizeCliCrawlMode,
+  normalizeCliCredentialMode,
+  normalizeCliEndpointTarget,
+  normalizeCliExampleOrigin,
+  normalizeCliRunner,
+  normalizeCliSubcommand,
+  resolveCliBuilderPlan,
+  SCHEDULE_INTERVAL_DEFAULT_HOURS,
+  SCHEDULE_INTERVAL_MAX_HOURS,
+  SCHEDULE_INTERVAL_MIN_HOURS,
+  SCHEDULE_INTERVAL_PRESETS,
+  SCHEDULE_MAX_DUE_PER_TICK,
+  SCHEDULE_OFFLINE_DEFER_HOURS,
+  SCHEDULE_TICK_INTERVAL_MINUTES,
+} from "../src/lib/mc-agent-cli-builder";
+
+describe("Interactive mc-agent CLI & Schedule Builder (#cli-builder) 1:1 Rust/Convex parity", () => {
+  test("matches apps/agent/src/main.rs Commands enum, flags, defaults, env bindings, and constants 1:1", () => {
+    const mainRs = readFileSync(new URL("../../agent/src/main.rs", import.meta.url), "utf8");
+    const crawlRs = readFileSync(new URL("../../agent/src/crawl.rs", import.meta.url), "utf8");
+    const schedulesTs = readFileSync(new URL("../convex/schedules.ts", import.meta.url), "utf8");
+    const cronsTs = readFileSync(new URL("../convex/crons.ts", import.meta.url), "utf8");
+
+    // Exact 5 Commands enum variants in apps/agent/src/main.rs
+    expect(CLI_SUBCOMMANDS).toEqual(["paths", "crawl", "poll", "heartbeat", "daemon"]);
+    for (const sub of CLI_SUBCOMMANDS) {
+      expect(mainRs).toContain(CLI_SUBCOMMAND_META[sub].rustVariant);
+    }
+
+    // Extract enum Commands block and confirm every flag, env var, and default matches 1:1
+    const enumBlock = mainRs.slice(mainRs.indexOf("enum Commands"), mainRs.indexOf("struct AgentConfig"));
+    for (const token of [
+      "control_plane: String",
+      'env = "MC_CONVEX_SITE"',
+      'env = "MC_AGENT_SECRET"',
+      'env = "MC_AGENCY_ID"',
+      "convex_site: Option<String>",
+      "convex_site: String",
+      "origin: String",
+      'default_value = "rendered"',
+      "ignore_robots: bool",
+      "default_value_t = 25",
+      "max_pages: usize",
+      "cwv: bool",
+    ]) {
+      expect(enumBlock).toContain(token);
+    }
+
+    // Runtime constants parity with main.rs, crawl.rs, schedules.ts, and crons.ts
+    expect(mainRs).toContain(`const MAX_FINDINGS_BATCH: usize = ${MAX_FINDINGS_BATCH};`);
+    expect(mainRs).toContain(`Duration::from_secs(${DAEMON_LOOP_INTERVAL_SECONDS})`);
+    expect(mainRs).toContain(`"--max-pages",\n                        "${DAEMON_POLL_MAX_PAGES}",`);
+    expect(mainRs).toContain('cmd.env("MC_AGENT_SECRET", &token)');
+    expect(crawlRs).toContain('let want_cwv = opts.cwv || opts.mode == "cwv";');
+    expect(crawlRs).toContain('opts.mode != "http_only" || want_cwv');
+    expect(schedulesTs).toContain("Math.max(1, Math.min(args.intervalHours, 24 * 30))");
+    expect(schedulesTs).toContain('mode: args.mode ?? "rendered"');
+    expect(schedulesTs).toContain(`.take(${SCHEDULE_MAX_DUE_PER_TICK})`);
+    expect(schedulesTs).toContain(`${AGENT_SCHEDULER_HEARTBEAT_WINDOW_MINUTES} * 60_000`);
+    expect(cronsTs).toContain(`minutes: ${SCHEDULE_TICK_INTERVAL_MINUTES}`);
+
+    expect(CLI_MAX_PAGES_DEFAULT).toBe(25);
+    expect(SCHEDULE_INTERVAL_MIN_HOURS).toBe(1);
+    expect(SCHEDULE_INTERVAL_MAX_HOURS).toBe(720);
+    expect(SCHEDULE_INTERVAL_DEFAULT_HOURS).toBe(24);
+    expect(AGENT_UI_ONLINE_WINDOW_MINUTES).toBe(5);
+    expect(SCHEDULE_OFFLINE_DEFER_HOURS).toBe(1);
+
+    // PLANS parity ($99 / $299 / $699)
+    expect(CLI_PLAN_OPTIONS.map((p) => [p.id, p.priceMonthly, p.seats])).toEqual([
+      ["starter", PLANS.starter.priceMonthly, PLANS.starter.seats],
+      ["pro", PLANS.pro.priceMonthly, PLANS.pro.seats],
+      ["enterprise", PLANS.enterprise.priceMonthly, PLANS.enterprise.seats],
+    ]);
+  });
+
+  test("strictly allowlists all enums/origins, clamps numbers safely, and rejects prototype keys fail-closed", () => {
+    for (const v of CLI_SUBCOMMANDS) {
+      expect(isCliSubcommand(v)).toBe(true);
+      expect(normalizeCliSubcommand(` ${v.toUpperCase()} `)).toBe(v);
+    }
+    for (const v of CLI_RUNNERS) {
+      expect(isCliRunner(v)).toBe(true);
+      expect(normalizeCliRunner(` ${v.toUpperCase()} `)).toBe(v);
+    }
+    for (const v of CLI_CRAWL_MODES) {
+      expect(isCliCrawlMode(v)).toBe(true);
+      expect(normalizeCliCrawlMode(` ${v.toUpperCase()} `)).toBe(v);
+    }
+    for (const v of CLI_EXAMPLE_ORIGINS) {
+      expect(isCliExampleOrigin(v)).toBe(true);
+      expect(normalizeCliExampleOrigin(` ${v.toUpperCase()} `)).toBe(v);
+    }
+    for (const v of CLI_ENDPOINT_TARGETS) {
+      expect(isCliEndpointTarget(v)).toBe(true);
+      expect(normalizeCliEndpointTarget(` ${v.toUpperCase()} `)).toBe(v);
+    }
+    for (const v of CLI_CREDENTIAL_MODES) {
+      expect(isCliCredentialMode(v)).toBe(true);
+      expect(normalizeCliCredentialMode(` ${v.toUpperCase()} `)).toBe(v);
+    }
+
+    for (const bad of [
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "https://evil.com; rm -rf /",
+      "$(whoami)",
+      "",
+      null,
+      undefined,
+      42,
+      {},
+    ]) {
+      expect(isCliSubcommand(bad)).toBe(false);
+      expect(normalizeCliSubcommand(bad)).toBe("crawl");
+      expect(isCliRunner(bad)).toBe(false);
+      expect(normalizeCliRunner(bad)).toBe("binary");
+      expect(isCliCrawlMode(bad)).toBe(false);
+      expect(normalizeCliCrawlMode(bad)).toBe("rendered");
+      expect(isCliExampleOrigin(bad)).toBe(false);
+      expect(normalizeCliExampleOrigin(bad)).toBe("https://example.com");
+      expect(isCliEndpointTarget(bad)).toBe(false);
+      expect(normalizeCliEndpointTarget(bad)).toBe("convex_site");
+      expect(isCliCredentialMode(bad)).toBe(false);
+      expect(normalizeCliCredentialMode(bad)).toBe("config_json");
+    }
+
+    // Numeric clamping (NaN, Infinity, negative, zero, decimals, over-max)
+    expect(clampMaxPages(0)).toBe(CLI_MAX_PAGES_MIN);
+    expect(clampMaxPages(-50)).toBe(CLI_MAX_PAGES_MIN);
+    expect(clampMaxPages(9999)).toBe(CLI_MAX_PAGES_MAX);
+    expect(clampMaxPages(42.9)).toBe(42);
+    expect(clampMaxPages(Number.NaN)).toBe(CLI_MAX_PAGES_DEFAULT);
+    expect(clampMaxPages(Number.POSITIVE_INFINITY)).toBe(CLI_MAX_PAGES_DEFAULT);
+    expect(clampMaxPages("not-a-number")).toBe(CLI_MAX_PAGES_DEFAULT);
+
+    expect(clampScheduleIntervalHours(0)).toBe(1);
+    expect(clampScheduleIntervalHours(-10)).toBe(1);
+    expect(clampScheduleIntervalHours(2000)).toBe(720);
+    expect(clampScheduleIntervalHours(12.7)).toBe(12);
+    expect(clampScheduleIntervalHours(Number.NaN)).toBe(24);
+    expect(clampScheduleIntervalHours(Number.POSITIVE_INFINITY)).toBe(24);
+
+    expect(resolveCliBuilderPlan("starter")).toBe("starter");
+    expect(resolveCliBuilderPlan("enterprise")).toBe("enterprise");
+    expect(resolveCliBuilderPlan(null)).toBe("pro");
+    expect(resolveCliBuilderPlan("__proto__" as never)).toBe("pro");
+  });
+
+  test("generates exact commands across all 5 subcommands, presets, credential modes, and schedule states", () => {
+    // paths: zero flags, zero credentials even when credential flags are passed
+    const pathsCmd = buildMcAgentCommand({
+      subcommand: "paths",
+      runner: "binary",
+      credentialMode: "cli_flags",
+      includeAgencyId: true,
+    });
+    expect(pathsCmd.command).toBe("mc-agent paths");
+    expect(pathsCmd.envHints).toEqual([]);
+
+    // crawl: default rendered, zero credentials, --cwv only when rendered, implied when cwv, disabled when http_only
+    expect(buildMcAgentCommand(DEFAULT_MC_AGENT_CLI_STATE).command).toBe(
+      "mc-agent crawl --origin https://example.com --mode rendered --max-pages 25",
+    );
+    expect(
+      buildMcAgentCommand({
+        subcommand: "crawl",
+        origin: "https://www.example.org",
+        mode: "rendered",
+        maxPages: 100,
+        cwv: true,
+        ignoreRobots: true,
+      }).command,
+    ).toBe("mc-agent crawl --origin https://www.example.org --mode rendered --max-pages 100 --cwv --ignore-robots");
+
+    const cwvModeCmd = buildMcAgentCommand({ subcommand: "crawl", mode: "cwv", cwv: true });
+    expect(cwvModeCmd.cwvImplied).toBe(true);
+    expect(cwvModeCmd.command).toBe(
+      "mc-agent crawl --origin https://example.com --mode cwv --max-pages 25",
+    );
+
+    const httpOnlyCmd = buildMcAgentCommand({ subcommand: "crawl", mode: "http_only", cwv: true });
+    expect(httpOnlyCmd.cwvIgnoredInHttpOnly).toBe(true);
+    expect(httpOnlyCmd.command).toBe(
+      "mc-agent crawl --origin https://example.com --mode http_only --max-pages 25",
+    );
+    expect(httpOnlyCmd.command).not.toContain("--cwv");
+
+    // poll: ALWAYS includes --convex-site in config_json & cli_flags (main.rs:66-67 has no config.json fallback)
+    const pollConfig = buildMcAgentCommand({ subcommand: "poll", credentialMode: "config_json" });
+    expect(pollConfig.requiresConvexSite).toBe(true);
+    expect(pollConfig.command).toBe(
+      `mc-agent poll --convex-site ${CLI_CONVEX_SITE_PLACEHOLDER} --max-pages 25`,
+    );
+    expect(pollConfig.command).not.toContain("--agent-secret");
+
+    const pollEnv = buildMcAgentCommand({
+      subcommand: "poll",
+      credentialMode: "env_vars",
+      includeAgencyId: true,
+      maxPages: 50,
+    });
+    expect(pollEnv.command).toBe("mc-agent poll --max-pages 50");
+    expect(pollEnv.envHints).toEqual(["MC_CONVEX_SITE", "MC_AGENT_SECRET", "MC_AGENCY_ID"]);
+
+    const pollCli = buildMcAgentCommand({
+      subcommand: "poll",
+      runner: "cargo",
+      credentialMode: "cli_flags",
+      includeAgencyId: true,
+      maxPages: 250,
+    });
+    expect(pollCli.command).toBe(
+      `cargo run --manifest-path apps/agent/Cargo.toml -- poll --convex-site ${CLI_CONVEX_SITE_PLACEHOLDER} --agent-secret "$MC_AGENT_SECRET" --agency-id "$MC_AGENCY_ID" --max-pages 250`,
+    );
+
+    // heartbeat & daemon: explicit vs config.json convex_site, and --control-plane ALWAYS emitted when selected
+    expect(
+      buildMcAgentCommand({
+        subcommand: "heartbeat",
+        endpointTarget: "convex_site",
+        explicitConvexSite: false,
+        credentialMode: "config_json",
+      }).command,
+    ).toBe("mc-agent heartbeat");
+
+    expect(
+      buildMcAgentCommand({
+        subcommand: "daemon",
+        endpointTarget: "convex_site",
+        explicitConvexSite: true,
+        credentialMode: "config_json",
+      }).command,
+    ).toBe(`mc-agent daemon --convex-site ${CLI_CONVEX_SITE_PLACEHOLDER}`);
+
+    for (const cred of CLI_CREDENTIAL_MODES) {
+      const stubHb = buildMcAgentCommand({
+        subcommand: "heartbeat",
+        endpointTarget: "control_plane",
+        credentialMode: cred,
+      });
+      expect(stubHb.isLocalDevStub).toBe(true);
+      expect(stubHb.command).toContain(`--control-plane ${CLI_CONTROL_PLANE_PLACEHOLDER}`);
+      expect(stubHb.command).not.toContain("--convex-site");
+    }
+
+    // All 6 presets round-trip through findMatchingCliPresetId, and manual edits clear preset match
+    expect(CLI_BUILDER_PRESETS).toHaveLength(6);
+    for (const preset of CLI_BUILDER_PRESETS) {
+      const applied = applyCliPreset(DEFAULT_MC_AGENT_CLI_STATE, preset.id);
+      expect(findMatchingCliPresetId(applied)).toBe(preset.id);
+    }
+    const customized = {
+      ...applyCliPreset(DEFAULT_MC_AGENT_CLI_STATE, "quick_rendered"),
+      maxPages: 250,
+    };
+    expect(findMatchingCliPresetId(customized)).toBeNull();
+
+    // Schedule evaluator math (defaults match convex/schedules.ts:87 `mode: "rendered"`)
+    const daily = evaluateCrawlSchedule(DEFAULT_CRAWL_SCHEDULE_STATE);
+    expect(daily.intervalHours).toBe(24);
+    expect(daily.mode).toBe("rendered");
+    expect(daily.runsPer30Days).toBe(30);
+    expect(daily.crawlFeeMonthlyUsd).toBe(0);
+    expect(daily.cadenceLabel).toBe("Every 24 hours (Daily)");
+
+    expect(evaluateCrawlSchedule({ intervalHours: 6, enabled: true }).runsPer30Days).toBe(120);
+    expect(evaluateCrawlSchedule({ intervalHours: 168, enabled: true }).runsPer30Days).toBe(4);
+    expect(evaluateCrawlSchedule({ intervalHours: 720, enabled: true }).runsPer30Days).toBe(1);
+    expect(evaluateCrawlSchedule({ intervalHours: 6, enabled: false }).runsPer30Days).toBe(0);
+    expect(formatScheduleCadenceLabel(1)).toBe("Every 1 hour");
+    expect(formatScheduleCadenceLabel(12)).toBe("Every 12 hours");
+  });
+
+  test("verifies phantom sizer >= every generated command and bans shell injection across full Cartesian product", () => {
+    const forbiddenShellMetaRe = /[;`|\r\n\0<>]|&&|\$\(/;
+
+    for (const subcommand of CLI_SUBCOMMANDS) {
+      for (const runner of CLI_RUNNERS) {
+        for (const origin of CLI_EXAMPLE_ORIGINS) {
+          for (const mode of CLI_CRAWL_MODES) {
+            for (const maxPages of CLI_MAX_PAGES_PRESETS) {
+              for (const ignoreRobots of [false, true]) {
+                for (const cwv of [false, true]) {
+                  for (const endpointTarget of CLI_ENDPOINT_TARGETS) {
+                    for (const explicitConvexSite of [false, true]) {
+                      for (const credentialMode of CLI_CREDENTIAL_MODES) {
+                        for (const includeAgencyId of [false, true]) {
+                          const res = buildMcAgentCommand({
+                            subcommand,
+                            runner,
+                            origin,
+                            mode,
+                            maxPages,
+                            ignoreRobots,
+                            cwv,
+                            endpointTarget,
+                            explicitConvexSite,
+                            credentialMode,
+                            includeAgencyId,
+                          });
+                          expect(res.command.length).toBeLessThanOrEqual(
+                            CLI_BUILDER_PHANTOM_COMMAND.length,
+                          );
+                          expect(res.behaviorSummary.length).toBeLessThanOrEqual(
+                            CLI_BUILDER_PHANTOM_BEHAVIOR_SUMMARY.length,
+                          );
+                          expect(res.securityNote.length).toBeLessThanOrEqual(
+                            CLI_BUILDER_PHANTOM_SECURITY_NOTE.length,
+                          );
+                          expect(forbiddenShellMetaRe.test(res.command)).toBe(false);
+                          // Env var expansion ($MC_AGENT_SECRET / $MC_AGENCY_ID) allowed only in explicit flags
+                          if (res.command.includes("$MC_AGENT_SECRET")) {
+                            expect(credentialMode).toBe("cli_flags");
+                            expect(CLI_SUBCOMMAND_META[subcommand].acceptsCredentials).toBe(true);
+                          }
+                          if (res.command.includes("$MC_AGENCY_ID")) {
+                            expect(includeAgencyId).toBe(true);
+                            expect(credentialMode).not.toBe("env_vars");
+                            expect(CLI_SUBCOMMAND_META[subcommand].acceptsCredentials).toBe(true);
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+});
+
+describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typography, and route wiring", () => {
+  test("enforces RFC-2606 origins, zero real convex.site/secret leaks, zero XSS/storage/runtime imports, and explicit px typography", () => {
+    const rfc2606OriginRe = /^https:\/\/(?:[a-z0-9-]+\.)*(?:example\.com|example\.org|example\.invalid)$/;
+    for (const origin of CLI_EXAMPLE_ORIGINS) {
+      expect(origin).toMatch(rfc2606OriginRe);
+    }
+    expect(CLI_CONTROL_PLANE_PLACEHOLDER).toMatch(rfc2606OriginRe);
+    expect(CLI_CONVEX_SITE_PLACEHOLDER).toBe("https://your-deployment.convex.site");
+
+    const allowedDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
+    const internalRevenueLeakRe = /\b(wrr|mrr|arr)\b/i;
+    const excludedClientNamesRe =
+      /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch|wnc\s+history\s+tours)\b/i;
+    const unshippedCertRe =
+      /\b(soc\s*(?:2|ii)|iso(?:\/iec)?\s*27001|hipaa|pci(?:\s*-?\s*dss)?|fedramp|hitrust)\b/i;
+    const realSecretLeakRe =
+      /(?:pk_live_|pk_test_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|\b(?:re|org|user|ins|app)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,}\b|\bmc_agent_[0-9a-f]{8,}\b|CLERK_SECRET_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|RESEND_API_KEY|MC_TRIGGER_SECRET|VERCEL_TOKEN|BEGIN PRIVATE KEY|hustle-testing|127\.0\.0\.1|localhost|vercel\.app)/i;
+
+    for (const relPath of [
+      "../src/lib/mc-agent-cli-builder.ts",
+      "../src/components/marketing/mc-agent-cli-builder.tsx",
+    ]) {
+      const src = readFileSync(new URL(relPath, import.meta.url), "utf8");
+
+      // Every *.convex.site / *.convex.cloud host match MUST strictly equal the exact placeholder
+      const convexHostMatches = src.match(/[a-z0-9.-]+\.convex\.(?:site|cloud)/gi) ?? [];
+      for (const host of convexHostMatches) {
+        expect(host.toLowerCase()).toBe("your-deployment.convex.site");
+      }
+      // Never assign a literal value to MC_AGENT_SECRET
+      expect(/MC_AGENT_SECRET\s*=/i.test(src)).toBe(false);
+
+      for (const amt of src.match(dollarRe) ?? []) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      expect(proseDollarRe.test(src)).toBe(false);
+      expect(internalRevenueLeakRe.test(src)).toBe(false);
+      expect(excludedClientNamesRe.test(src)).toBe(false);
+      expect(unshippedCertRe.test(src)).toBe(false);
+      expect(realSecretLeakRe.test(src)).toBe(false);
+      expect(/signed https webhooks/i.test(src)).toBe(false);
+
+      // Zero auth/db/billing/network/storage/XSS sinks
+      expect(src).not.toMatch(/from\s+["']@clerk\//);
+      expect(src).not.toMatch(/from\s+["']convex\//);
+      expect(src).not.toMatch(/convex\/_generated/);
+      expect(src).not.toMatch(/from\s+["']stripe["']/);
+      expect(src).not.toMatch(/\bfetch\s*\(/);
+      expect(src).not.toContain("localStorage");
+      expect(src).not.toContain("sessionStorage");
+      expect(src).not.toContain("dangerouslySetInnerHTML");
+      expect(src).not.toContain("innerHTML");
+      expect(src).not.toContain("outerHTML");
+      expect(src).not.toContain("document.write");
+      expect(src).not.toContain("eval(");
+      expect(src).not.toContain("new Function");
+      expect(src).not.toContain("javascript:");
+      expect(src).not.toContain('inert=""');
+    }
+
+    const widgetSrc = readFileSync(
+      new URL("../src/components/marketing/mc-agent-cli-builder.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(widgetSrc).toContain('id="cli-builder"');
+    expect(widgetSrc).toContain('role="tablist"');
+    expect(widgetSrc).toContain('role="tab"');
+    expect(widgetSrc).toContain('role="tabpanel"');
+    expect(widgetSrc).toContain('aria-live="polite"');
+    expect(widgetSrc).toContain("inert={effective.subcommand !==");
+    expect(widgetSrc).toContain("CLI_BUILDER_PHANTOM_COMMAND");
+    expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
+
+    // Verify route wiring on /docs and cross-link from /for-agencies
+    const docsSrc = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
+    expect(docsSrc).toContain("McAgentCliBuilder");
+    expect(docsSrc).toContain('attributionSource="docs_cli_builder"');
+    expect(docsSrc).toContain('href="#cli-builder"');
+
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(forAgenciesSrc).toContain('hash="cli-builder"');
+  });
+});

@@ -605,28 +605,28 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
     renderSvg: () =>
       renderCardChrome({
         routeDisplay: "mc.hustlelaunch.com/compare",
-        badgeText: "Six Stack Comparisons",
+        badgeText: "Eight Stack Comparisons",
         eyebrow: "Compare Agency Stacks",
-        titleLines: ["One flat agency cockpit.", "Six buyer stack guides."],
+        titleLines: ["One flat agency cockpit.", "Eight buyer stack guides."],
         subtitleLines: [
-          "Compare Mission Control OS against standalone crawlers, CRMs, client portals, BI & PM stacks.",
+          "Compare Mission Control OS against standalone crawlers, local SEO suites, CRMs, PM & social stacks.",
         ],
         bodySvg: renderFeatureGrid([
           {
-            tag: "SEO & AEO Crawlers",
-            title: "vs. Ahrefs & Frog",
-            desc: "Screaming Frog, Semrush,\nAhrefs & Sitebulb guides",
+            tag: "SEO & Local Audits",
+            title: "Crawlers & Local SEO",
+            desc: "Screaming Frog, Semrush, Ahrefs,\nSitebulb, BrightLocal & Whitespark",
             accent: C.sky,
           },
           {
             tag: "Dual CRM & PM",
-            title: "vs. HubSpot & GHL",
-            desc: "GoHighLevel, HubSpot,\nMonday.com & ClickUp",
+            title: "CRM & Delivery Ops",
+            desc: "GoHighLevel, HubSpot, Monday,\nClickUp, Asana & Sprout Social",
             accent: C.green,
           },
           {
             tag: "Portals & Reports",
-            title: "vs. Basecamp & BI",
+            title: "Portals & Reporting",
             desc: "AgencyAnalytics, Buffer,\nBasecamp & Looker Studio",
             accent: C.flamingo,
           },
@@ -701,6 +701,42 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             accent: C.lavender,
           },
         ]),
+      }),
+  },
+  {
+    filename: "compare-brightlocal-whitespark.png",
+    routePath: "/compare/mission-control-os-vs-brightlocal-and-whitespark",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-brightlocal-and-whitespark",
+        badgeText: "BrightLocal & Whitespark",
+        eyebrow: "Compare · Local SEO Agencies",
+        titleLines: ["vs. BrightLocal", "& Whitespark"],
+        subtitleLines: [
+          "Unlimited multi-location Client spaces, unmetered Rust mc-agent audits & $0 Client Portal.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "Zero Location Tax",
+            title: "Multi-Location Spaces",
+            desc: "Unlimited Client -> Location\n-> Site workspaces included",
+            accent: C.sky,
+          },
+          {
+            tag: "Local Rust Agent",
+            title: "Zero Crawl Fees",
+            desc: "Playwright CWV, AEO schema &\n1–720h schedules on your metal",
+            accent: C.green,
+          },
+          {
+            tag: "Unlimited /portal",
+            title: "$0 Client Portal",
+            desc: "Shared findings, health trends\n& CSV exports outside seats",
+            accent: C.flamingo,
+          },
+        ]),
+        accentGlow: "green",
       }),
   },
   {
@@ -805,6 +841,41 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
             tag: "Reports & Hooks",
             title: "Snapshots & Ops",
             desc: "Saved CSV reports, templates,\nTrigger.dev & HTTPS webhooks",
+            accent: C.green,
+          },
+        ]),
+      }),
+  },
+  {
+    filename: "compare-asana-sprout.png",
+    routePath: "/compare/mission-control-os-vs-asana-and-sprout-social",
+    renderSvg: () =>
+      renderCardChrome({
+        routeDisplay:
+          "mc.hustlelaunch.com/compare/mission-control-os-vs-asana-and-sprout-social",
+        badgeText: "Asana & Sprout Social",
+        eyebrow: "Compare · Delivery PM & Social",
+        titleLines: ["vs. Asana", "& Sprout Social"],
+        subtitleLines: [
+          "Client-native tasks, 1-click audit task promotion, 1–12 week social calendar & saved snapshots.",
+        ],
+        bodySvg: renderFeatureGrid([
+          {
+            tag: "1-Click Promotion",
+            title: "Audit -> Client Tasks",
+            desc: "CRM nurture + Client PM lenses\n& instant finding promotion",
+            accent: C.sky,
+          },
+          {
+            tag: "Default-Approved",
+            title: "1–12w Social Queue",
+            desc: "Edit notes, re-approve & +14d\nrecycle across client channels",
+            accent: C.flamingo,
+          },
+          {
+            tag: "Immutable History",
+            title: "Reports & $0 /portal",
+            desc: "Saved CSV audit snapshots,\nwebhooks & unlimited portal",
             accent: C.green,
           },
         ]),

@@ -320,7 +320,7 @@ describe("security-headers middleware helpers", () => {
     );
 
     // Every allowlisted public marketing path must remain strictly disjoint from PRIVATE_PREFIXES
-    expect(PUBLIC_MARKETING_PATHS.size).toBe(22);
+    expect(PUBLIC_MARKETING_PATHS.size).toBe(24);
     for (const pubPath of PUBLIC_MARKETING_PATHS) {
       expect(isPrivatePath(pubPath)).toBe(false);
     }
@@ -389,6 +389,13 @@ describe("security-headers middleware helpers", () => {
     expect(
       shouldSkipClerkMiddleware(
         new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-brightlocal-and-whitespark",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
           "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
         ),
       ),
@@ -403,6 +410,14 @@ describe("security-headers middleware helpers", () => {
         new Request("https://mc.hustlelaunch.com/compare/mission-control-os-vs-buffer-and-clickup", {
           method: "HEAD",
         }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-asana-and-sprout-social",
+          { method: "HEAD" },
+        ),
       ),
     ).toBe(true);
     expect(
@@ -809,10 +824,12 @@ describe("security-headers middleware helpers", () => {
       continue: true,
     });
     const ogRe = new RegExp(first.config.routes[1]!.src!);
-    expect(ALL_OG_IMAGE_PATHS).toHaveLength(22);
+    expect(ALL_OG_IMAGE_PATHS).toHaveLength(24);
     for (const ogPath of ALL_OG_IMAGE_PATHS) {
       expect(ogRe.test(ogPath)).toBe(true);
     }
+    expect(ogRe.test("/og/compare-brightlocal-whitespark.png")).toBe(true);
+    expect(ogRe.test("/og/compare-asana-sprout.png")).toBe(true);
     expect(ogRe.test("/og/docs.png")).toBe(true);
     expect(ogRe.test("/og/security.png")).toBe(true);
     expect(ogRe.test("/og/missing.png")).toBe(false);

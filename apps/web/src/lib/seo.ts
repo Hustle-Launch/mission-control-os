@@ -53,9 +53,11 @@ export const OG_IMAGES = {
   compare: "/og/compare.png",
   compareSeoCrawlers: "/og/compare-seo-crawlers.png",
   compareAhrefsSitebulb: "/og/compare-ahrefs-sitebulb.png",
+  compareBrightlocalWhitespark: "/og/compare-brightlocal-whitespark.png",
   compareAgencyCrmPortals: "/og/compare-agency-crm-portals.png",
   compareHubspotMonday: "/og/compare-hubspot-monday.png",
   compareSocialDelivery: "/og/compare-social-delivery.png",
+  compareAsanaSprout: "/og/compare-asana-sprout.png",
   compareBasecampLooker: "/og/compare-basecamp-looker.png",
   docs: "/og/docs.png",
   security: "/og/security.png",
@@ -417,7 +419,7 @@ export function buildUseCaseDetailJsonLd(slug: UseCaseSlug): Record<string, unkn
 
 /**
  * Schema.org JSON-LD graph for `/compare` Agency Stack Comparison Hub.
- * Uses `CollectionPage` with an `ItemList` of all 6 comparison guides, plus BreadcrumbList and FAQPage.
+ * Uses `CollectionPage` with an `ItemList` of all 8 comparison guides, plus BreadcrumbList and FAQPage.
  */
 export function buildCompareIndexJsonLd(): Record<string, unknown> {
   const canonicalUrl = `${CANONICAL_ORIGIN}/compare`;

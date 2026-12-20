@@ -31,6 +31,9 @@ export function UseCaseDetailView({
         )
       : USE_CASE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
   const relatedCompare = COMPARE_SPECS[spec.relatedCompareSlug];
+  const secondaryCompare = spec.secondaryCompareSlug
+    ? COMPARE_SPECS[spec.secondaryCompareSlug]
+    : null;
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
 
   const primaryLabel = auth.needsAgencySetup
@@ -303,11 +306,22 @@ export function UseCaseDetailView({
               <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
                   to={relatedCompare.path}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-center text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Compare vs. {relatedCompare.competitorsLabel}{" "}
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                 </Link>
+                {secondaryCompare ? (
+                  <Link
+                    to={secondaryCompare.path}
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    Compare vs. {secondaryCompare.competitorsLabel}{" "}
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : null}
                 <Link
                   to="/pricing"
                   search={ctaSearch}
