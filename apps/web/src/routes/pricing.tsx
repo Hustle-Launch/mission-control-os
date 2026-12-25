@@ -8,6 +8,7 @@ import {
 } from "@/components/marketing/public-chrome";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { PlanEstimator } from "@/components/marketing/plan-estimator";
+import { RoiWorksheetWidget } from "@/components/marketing/roi-worksheet-widget";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -16,6 +17,7 @@ import {
   PLAN_CATALOG_LIST,
   PRICING_FAQS,
 } from "@/lib/marketing-content";
+import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildPricingJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
@@ -42,6 +44,9 @@ function PricingPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
+    initialStaffSeatsForPlan(search.plan ?? null),
+  );
   const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
@@ -115,11 +120,26 @@ function PricingPage() {
         <PlanEstimator
           auth={auth}
           initialPlan={search.plan ?? null}
+          staffSeats={sharedStaffSeats}
+          onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="pricing_estimator"
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
+        <RoiWorksheetWidget
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          staffSeats={sharedStaffSeats}
+          onStaffSeatsChange={setSharedStaffSeats}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="pricing_roi_worksheet"
+          syncedSiblingLabel="Seat & Portal Estimator"
+          onPlanChange={setEstimatorPlan}
+          className="border-t border-black/[0.06] bg-[#FCFCF9] dark:border-white/10 dark:bg-[#09090b]"
         />
 
         <section

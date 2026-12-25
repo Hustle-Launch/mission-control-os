@@ -992,7 +992,7 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(35);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(38);
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -1118,7 +1118,10 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "docs_cli_builder",
       "docs_checklist",
       "for_agencies_checklist",
+      "pricing_roi_worksheet",
+      "compare_roi_worksheet",
       "security",
+      "security_inspector",
       "compare_brightlocal_whitespark",
       "compare_asana_sprout",
       "use_case_aeo_preview",

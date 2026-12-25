@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
@@ -6,6 +7,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
+import { RoiWorksheetWidget } from "@/components/marketing/roi-worksheet-widget";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -13,6 +15,7 @@ import {
   COMPARE_HUB_META,
   COMPARE_LIST,
 } from "@/lib/marketing-content";
+import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildCompareIndexJsonLd, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
@@ -37,6 +40,9 @@ function CompareHubPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
+    initialStaffSeatsForPlan(search.plan ?? null),
+  );
   const hubCtaSearch = buildMarketingSearch(search.plan ?? null, "compare");
 
   return (
@@ -232,11 +238,26 @@ function CompareHubPage() {
         <StackConsolidationWidget
           auth={auth}
           initialPlan={search.plan ?? null}
+          staffSeats={sharedStaffSeats}
+          onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="compare_stack"
           showPortalEstimatorLink
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
+        {/* Interactive Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet) */}
+        <RoiWorksheetWidget
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          staffSeats={sharedStaffSeats}
+          onStaffSeatsChange={setSharedStaffSeats}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="compare_roi_worksheet"
+          syncedSiblingLabel="Stack Consolidation Builder"
+          className="border-b border-black/[0.06] bg-[#FCFCF9] dark:border-white/10 dark:bg-[#09090b]"
         />
 
         {/* Explore Related Agency Pages */}

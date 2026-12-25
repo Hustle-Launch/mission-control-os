@@ -5,8 +5,9 @@ import {
   PublicFooter,
   PublicHeader,
 } from "@/components/marketing/public-chrome";
+import { SecurityInspectorWidget } from "@/components/marketing/security-inspector-widget";
 import { FaqSection } from "@/components/marketing/faq-section";
-import { useMarketingAuth } from "@/lib/marketing-auth";
+import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
   SECURITY_FAQS,
   SECURITY_HEADERS_LIST,
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/security")({
 function SecurityPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
+  const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const ctaSearch = buildMarketingSearch(search.plan ?? null, "security");
 
   return (
@@ -127,9 +129,50 @@ function SecurityPage() {
                   <span className="sr-only"> (opens in a new tab)</span>
                 </a>
               </div>
+
+              <nav
+                aria-label="On this page"
+                className="mx-auto mt-[16px] flex flex-wrap items-center justify-center gap-[8px]"
+              >
+                <a
+                  href="#security-inspector"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-[6px] rounded-full border border-sky-300 bg-sky-50 px-[14px] text-[12px] font-semibold leading-[16px] text-sky-900 transition hover:bg-sky-100 focus-visible:outline-[#0284c7] dark:border-sky-700 dark:bg-sky-950/70 dark:text-sky-200 dark:hover:bg-sky-900/70 dark:focus-visible:outline-sky-400"
+                >
+                  <ShieldCheck className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  <span>SSRF &amp; Tenant Inspector</span>
+                </a>
+                <a
+                  href="#architecture-pillars"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  5 Security Boundaries
+                </a>
+                <a
+                  href="#http-headers"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  HTTP Headers
+                </a>
+                <a
+                  href="#security-faq"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Security FAQ
+                </a>
+              </nav>
             </div>
           </div>
         </section>
+
+        {/* Zero-Login Interactive Tenant-Isolation & Outbound Webhook SSRF Inspector */}
+        <SecurityInspectorWidget
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="security_inspector"
+          className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
 
         {/* 5 Architecture Security Pillars */}
         <section

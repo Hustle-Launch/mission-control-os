@@ -441,10 +441,11 @@ function DocsPage() {
               <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
                 <Link
                   to="/security"
+                  hash="security-inspector"
                   search={ctaSearch}
                   className="inline-flex min-h-[44px] items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
-                  Security Architecture{" "}
+                  Security &amp; SSRF Inspector{" "}
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
