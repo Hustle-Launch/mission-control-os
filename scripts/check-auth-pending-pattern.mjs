@@ -5,11 +5,20 @@
  * Also enforces zero raw `@clerk/*` `useAuth`/`Show`/`SignedIn`/`SignedOut`
  * imports or JSX outside `apps/web/src/lib/clerk-auth.ts`.
  */
-import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = process.cwd();
 const failures = [];
+const fileCache = new Map();
+
+function readCached(absPath) {
+  const cached = fileCache.get(absPath);
+  if (cached !== undefined) return cached;
+  const content = readFileSync(absPath, "utf8");
+  fileCache.set(absPath, content);
+  return content;
+}
 
 function read(rel) {
   const p = join(root, rel);
@@ -17,7 +26,7 @@ function read(rel) {
     failures.push(`missing file: ${rel}`);
     return "";
   }
-  return readFileSync(p, "utf8");
+  return readCached(p);
 }
 
 /** Strip JS/TS block and line comments so checks inspect live code only. */
@@ -28,12 +37,11 @@ function stripComments(source) {
 }
 
 function walkTsFiles(dir, out = []) {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const st = statSync(full);
-    if (st.isDirectory()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
       walkTsFiles(full, out);
-    } else if (/\.(ts|tsx)$/.test(entry)) {
+    } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
       out.push(full);
     }
   }
@@ -147,7 +155,7 @@ if (existsSync(srcRoot)) {
   for (const fullPath of walkTsFiles(srcRoot)) {
     const rel = relative(root, fullPath).replaceAll("\\", "/");
     if (ALLOWED.has(rel)) continue;
-    const raw = readFileSync(fullPath, "utf8");
+    const raw = readCached(fullPath);
     const code = stripComments(raw);
 
     let match;

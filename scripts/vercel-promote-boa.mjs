@@ -6,7 +6,7 @@
  * `apps/web/.vercel/output`; the platform only auto-consumes `.vercel/output`
  * at the project root (STATIC_BUILD_NO_OUT_DIR if missing).
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeBoaConfig } from "./vercel-promote-boa-lib.mjs";
 
@@ -32,7 +32,15 @@ if (!existsSync(configJson) && !existsSync(nitroJson)) {
 
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(join(root, ".vercel"), { recursive: true });
-cpSync(src, dest, { recursive: true });
+try {
+  renameSync(src, dest);
+} catch (err) {
+  if (err && typeof err === "object" && "code" in err && err.code === "EXDEV") {
+    cpSync(src, dest, { recursive: true });
+  } else {
+    throw err;
+  }
+}
 
 // Ensure baseline security headers apply to static files under `vercel deploy --prebuilt`,
 // header-only Nitro route rules set `continue: true`, and `/og/(.*)` is exact-anchored to built PNG files.
