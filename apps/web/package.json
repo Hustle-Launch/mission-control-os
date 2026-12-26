@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "start": "node .output/server/index.mjs",
     "og:generate": "bun scripts/generate-og-cards.ts",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "typecheck": "bun ../../scripts/typecheck.mjs --web",
+    "typecheck:tsc": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "convex:dev": "convex dev",
     "convex:deploy": "convex deploy"
   },

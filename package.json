@@ -13,7 +13,8 @@
     "dev:convex": "bun run --filter @mc/web convex:dev",
     "dev:trigger": "bun run --filter @mc/trigger-worker dev",
     "build": "bun run --filter @mc/web build",
-    "typecheck": "bun run --filter '*' typecheck",
+    "typecheck": "bun scripts/typecheck.mjs",
+    "typecheck:tsc": "bun run --filter @mc/protocol typecheck:tsc && bun run --filter @mc/web typecheck:tsc",
     "test": "bun test apps/web/tests",
     "agent": "cargo run --manifest-path apps/agent/Cargo.toml",
     "agent:build": "cargo build --release --manifest-path apps/agent/Cargo.toml",
@@ -23,5 +24,8 @@
     "billing:e2e:dry-run": "bun scripts/billing-e2e-test-mode.ts --dry-run",
     "billing:e2e:test-mode": "bun scripts/billing-e2e-test-mode.ts",
     "deploy:prod": "node scripts/deploy-production.mjs"
+  },
+  "devDependencies": {
+    "@typescript/native-preview": "^7.0.0-dev.20260707.2"
   }
 }

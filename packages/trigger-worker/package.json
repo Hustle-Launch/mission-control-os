@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node src/dev-runner.mjs",
-    "typecheck": "node -e \"process.exit(0)\""
+    "dev": "node src/dev-runner.mjs"
   },
   "dependencies": {
     "zod": "^3.25.0"

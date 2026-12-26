@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "electron .",
     "package": "electron-builder --dir",
-    "dist": "electron-builder",
-    "typecheck": "node -e \"process.exit(0)\""
+    "dist": "electron-builder"
   },
   "devDependencies": {
     "electron": "^35.0.0",
