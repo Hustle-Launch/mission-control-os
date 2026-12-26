@@ -26,14 +26,19 @@ jobs:
         with:
           bun-version: "1.2.0"
 
+      - name: Cache Bun & tsgo incremental buildinfo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            .cache/tsbuildinfo
+          key: blacksmith-bun-tsgo-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            blacksmith-bun-tsgo-${{ hashFiles('bun.lock') }}-
+            blacksmith-bun-tsgo-
+
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: Auth pending-pattern smoke (#50 / #51)
-        run: bun run check:auth-pending
-
-      - name: Unit Tests
-        run: bun run test
-
-      - name: Workspace Typecheck
-        run: bun run typecheck
+      - name: Run Parallel Verification Gates (auth-pending, tests, typecheck)
+        run: bun run check
