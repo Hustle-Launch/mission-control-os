@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -155,20 +155,32 @@ describe("scripts/deploy-production-lib helpers", () => {
     );
   });
 
-  test("CLI --help exits 0 and unknown flag exits 2 cleanly without side effects", () => {
-    const helpRes = spawnSync("node", ["scripts/deploy-production.mjs", "--help"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      shell: false,
-    });
+  test("CLI --help exits 0 and unknown flag exits 2 cleanly without side effects", async () => {
+    const runNode = (args: string[]) =>
+      new Promise<{ status: number | null; stdout: string; stderr: string }>((resolvePromise, rejectPromise) => {
+        const child = spawn("node", args, {
+          cwd: repoRoot,
+          stdio: ["ignore", "pipe", "pipe"],
+          shell: false,
+        });
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk) => {
+          stdout += chunk.toString("utf8");
+        });
+        child.stderr.on("data", (chunk) => {
+          stderr += chunk.toString("utf8");
+        });
+        child.on("error", rejectPromise);
+        child.on("close", (status) => resolvePromise({ status, stdout, stderr }));
+      });
+
+    const [helpRes, badRes] = await Promise.all([
+      runNode(["scripts/deploy-production.mjs", "--help"]),
+      runNode(["scripts/deploy-production.mjs", "--dryrun"]),
+    ]);
     expect(helpRes.status).toBe(0);
     expect(helpRes.stdout).toContain("--dry-run");
-
-    const badRes = spawnSync("node", ["scripts/deploy-production.mjs", "--dryrun"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      shell: false,
-    });
     expect(badRes.status).toBe(2);
     expect(badRes.stderr).toContain("Unknown argument");
   });

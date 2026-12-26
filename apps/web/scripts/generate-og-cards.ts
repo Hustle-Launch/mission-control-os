@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Resvg } from "@resvg/resvg-js";
+import { renderAsync, Resvg } from "@resvg/resvg-js";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -1091,19 +1091,21 @@ export const OG_CARD_DEFINITIONS: ReadonlyArray<OgCardDefinition> = [
   },
 ];
 
+const RESVG_OPTIONS = {
+  fitTo: { mode: "width" as const, value: CARD_WIDTH },
+  font: {
+    fontFiles: [...FONT_FILES],
+    loadSystemFonts: false,
+    defaultFontFamily: FONT_FAMILY,
+  },
+};
+
 export function renderCardPng(def: OgCardDefinition): Uint8Array {
   if (!SAFE_FILENAME_RE.test(def.filename)) {
     throw new Error(`Unsafe OG card filename: ${def.filename}`);
   }
   const svg = def.renderSvg();
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: "width", value: CARD_WIDTH },
-    font: {
-      fontFiles: [...FONT_FILES],
-      loadSystemFonts: false,
-      defaultFontFamily: FONT_FAMILY,
-    },
-  });
+  const resvg = new Resvg(svg, RESVG_OPTIONS);
   const rendered = resvg.render();
   if (rendered.width !== CARD_WIDTH || rendered.height !== CARD_HEIGHT) {
     throw new Error(
@@ -1113,10 +1115,29 @@ export function renderCardPng(def: OgCardDefinition): Uint8Array {
   return rendered.asPng();
 }
 
-function main() {
+export async function renderCardPngAsync(def: OgCardDefinition): Promise<Uint8Array> {
+  if (!SAFE_FILENAME_RE.test(def.filename)) {
+    throw new Error(`Unsafe OG card filename: ${def.filename}`);
+  }
+  const svg = def.renderSvg();
+  const rendered = await renderAsync(svg, RESVG_OPTIONS);
+  if (rendered.width !== CARD_WIDTH || rendered.height !== CARD_HEIGHT) {
+    throw new Error(
+      `Unexpected OG card dimensions for ${def.filename}: ${rendered.width}x${rendered.height}`,
+    );
+  }
+  return rendered.asPng();
+}
+
+async function main() {
   mkdirSync(OUTPUT_DIR, { recursive: true });
-  for (const def of OG_CARD_DEFINITIONS) {
-    const png = renderCardPng(def);
+  const renderedCards = await Promise.all(
+    OG_CARD_DEFINITIONS.map(async (def) => ({
+      def,
+      png: await renderCardPngAsync(def),
+    })),
+  );
+  for (const { def, png } of renderedCards) {
     const outPath = resolve(OUTPUT_DIR, def.filename);
     writeFileSync(outPath, png);
     console.log(
@@ -1131,5 +1152,5 @@ const isDirectRun =
   resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectRun) {
-  main();
+  await main();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -41,10 +41,10 @@ const FAKE_TEST_WHSEC = ["whsec", "fixture000000000000000000"].join("_");
 const FAKE_CLIENT_SECRET = ["pi", "test", "000000", "secret", "000000000000"].join("_");
 const FAKE_AGENT_TOKEN = ["mc", "agent", "00000000000000000000000000000000"].join("_");
 
-function withTempCwd<T>(fn: (cwd: string) => T): T {
+async function withTempCwd<T>(fn: (cwd: string) => Promise<T> | T): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "mcos-billing-e2e-test-"));
   try {
-    return fn(dir);
+    return await fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -788,86 +788,94 @@ describe("runStripeTestModeE2e & deliverSignedWebhookToConvex (stubbed fetchImpl
   });
 });
 
+function runCliAsync(
+  args: string[],
+  opts: { cwd: string; env: Record<string, string> },
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(process.execPath, args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: false,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+    });
+    child.on("error", rejectPromise);
+    child.on("close", (status) => resolvePromise({ status, stdout, stderr }));
+  });
+}
+
 describe("CLI subprocess hermeticity (isolated mkdtempSync cwd)", () => {
-  test("--help and consecutive --dry-run exit 0 with zero filesystem side effects, and --dry-run rejects prod flags", () => {
-    withTempCwd((cwd) => {
+  test("--help and consecutive --dry-run exit 0 with zero filesystem side effects, and --dry-run rejects prod flags", async () => {
+    await withTempCwd(async (cwd) => {
       const minimalEnv = { PATH: process.env.PATH ?? "" };
 
-      const help = spawnSync(process.execPath, [cliScriptPath, "--help"], {
-        cwd,
-        env: minimalEnv,
-        encoding: "utf8",
-        shell: false,
-      });
+      const [help, dryRun1, dryRun2, prodDry] = await Promise.all([
+        runCliAsync([cliScriptPath, "--help"], { cwd, env: minimalEnv }),
+        runCliAsync([cliScriptPath, "--dry-run"], { cwd, env: minimalEnv }),
+        runCliAsync([cliScriptPath, "--dry-run"], { cwd, env: minimalEnv }),
+        runCliAsync([cliScriptPath, "--dry-run", `--deployment=prod:${PROD_CONVEX_DEPLOYMENT_SLUG}`], {
+          cwd,
+          env: minimalEnv,
+        }),
+      ]);
+
       expect(help.status).toBe(0);
       expect(help.stdout).toContain("--dry-run");
       expect(help.stdout).toContain("STRIPE_TEST_SECRET_KEY");
 
-      const dryRun1 = spawnSync(process.execPath, [cliScriptPath, "--dry-run"], {
-        cwd,
-        env: minimalEnv,
-        encoding: "utf8",
-        shell: false,
-      });
-      const dryRun2 = spawnSync(process.execPath, [cliScriptPath, "--dry-run"], {
-        cwd,
-        env: minimalEnv,
-        encoding: "utf8",
-        shell: false,
-      });
       expect(dryRun1.status).toBe(0);
       expect(dryRun1.stdout).toContain("Dry-run summary: 13/13 passed (0 failed).");
       expect(dryRun2.stdout).toBe(dryRun1.stdout);
       expect(readdirSync(cwd)).toEqual([]);
 
       // Passing prod deployment or prod appUrl even with --dry-run must fail closed (exit 2)
-      const prodDry = spawnSync(
-        process.execPath,
-        [cliScriptPath, "--dry-run", `--deployment=prod:${PROD_CONVEX_DEPLOYMENT_SLUG}`],
-        { cwd, env: minimalEnv, encoding: "utf8", shell: false },
-      );
       expect(prodDry.status).toBe(2);
       expect(prodDry.stderr).toContain("Refusing production");
     });
   });
 
-  test("unknown/secret flags exit 2 without echoing secrets, and missing STRIPE_TEST_SECRET_KEY ignores STRIPE_SECRET_KEY", () => {
-    withTempCwd((cwd) => {
-      const badFlag = spawnSync(process.execPath, [cliScriptPath, `--stripe-secret-key=${FAKE_TEST_SK}`], {
-        cwd,
-        env: { PATH: process.env.PATH ?? "" },
-        encoding: "utf8",
-        shell: false,
-      });
+  test("unknown/secret flags exit 2 without echoing secrets, and missing STRIPE_TEST_SECRET_KEY ignores STRIPE_SECRET_KEY", async () => {
+    await withTempCwd(async (cwd) => {
+      const [badFlag, missingKey, liveTestKey] = await Promise.all([
+        runCliAsync([cliScriptPath, `--stripe-secret-key=${FAKE_TEST_SK}`], {
+          cwd,
+          env: { PATH: process.env.PATH ?? "" },
+        }),
+        runCliAsync([cliScriptPath], {
+          cwd,
+          env: {
+            PATH: process.env.PATH ?? "",
+            STRIPE_SECRET_KEY: FAKE_LIVE_SK,
+          },
+        }),
+        runCliAsync([cliScriptPath], {
+          cwd,
+          env: {
+            PATH: process.env.PATH ?? "",
+            STRIPE_TEST_SECRET_KEY: FAKE_LIVE_SK,
+          },
+        }),
+      ]);
+
       expect(badFlag.status).toBe(2);
       expect(badFlag.stderr).toContain("Refusing secret-bearing CLI flag");
       expect(badFlag.stderr).not.toContain(FAKE_TEST_SK);
 
       // Even if a live STRIPE_SECRET_KEY is in the environment, the script MUST ignore it and exit 2 with Dashboard link
-      const missingKey = spawnSync(process.execPath, [cliScriptPath], {
-        cwd,
-        env: {
-          PATH: process.env.PATH ?? "",
-          STRIPE_SECRET_KEY: FAKE_LIVE_SK,
-        },
-        encoding: "utf8",
-        shell: false,
-      });
       expect(missingKey.status).toBe(2);
       expect(missingKey.stderr).toContain(STRIPE_DASHBOARD_TEST_APIKEYS_URL);
       expect(missingKey.stderr).not.toContain(FAKE_LIVE_SK);
       expect(missingKey.stdout).not.toContain(FAKE_LIVE_SK);
 
       // Explicitly passing a live key in STRIPE_TEST_SECRET_KEY must fail closed without echoing the key
-      const liveTestKey = spawnSync(process.execPath, [cliScriptPath], {
-        cwd,
-        env: {
-          PATH: process.env.PATH ?? "",
-          STRIPE_TEST_SECRET_KEY: FAKE_LIVE_SK,
-        },
-        encoding: "utf8",
-        shell: false,
-      });
       expect(liveTestKey.status).toBe(1);
       expect(liveTestKey.stderr).toContain("Refusing live-mode Stripe API key");
       expect(liveTestKey.stderr).not.toContain(FAKE_LIVE_SK);

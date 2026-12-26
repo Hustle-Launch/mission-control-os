@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import { PLANS } from "../convex/lib/plans";
-import { escapeXml, OG_CARD_DEFINITIONS, renderCardPng } from "../scripts/generate-og-cards";
+import { escapeXml, OG_CARD_DEFINITIONS, renderCardPngAsync } from "../scripts/generate-og-cards";
 import {
   COMPARE_HUB_META,
   COMPARE_LIST,
@@ -28,17 +28,32 @@ const FONT_FILES = [
   fileURLToPath(new URL("../public/max/max95.ttf", import.meta.url)),
 ];
 
+const FONT_FILE_BY_WEIGHT: Record<string, string> = {
+  "400": FONT_FILES[0]!,
+  "500": FONT_FILES[1]!,
+  "700": FONT_FILES[2]!,
+  "900": FONT_FILES[3]!,
+};
+const STANDALONE_BBOX_CACHE = new Map<string, ReturnType<Resvg["getBBox"]>>();
+
 function measureStandaloneTextBBox(textElement: string) {
+  if (STANDALONE_BBOX_CACHE.has(textElement)) {
+    return STANDALONE_BBOX_CACHE.get(textElement);
+  }
+  const weightMatch = textElement.match(/\bfont-weight="(\d+)"/);
+  const matchedFont = weightMatch?.[1] ? FONT_FILE_BY_WEIGHT[weightMatch[1]] : undefined;
   const wrapped = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${OG_IMAGE_WIDTH}" height="${OG_IMAGE_HEIGHT}" viewBox="0 0 ${OG_IMAGE_WIDTH} ${OG_IMAGE_HEIGHT}">${textElement}</svg>`;
   const resvg = new Resvg(wrapped, {
     fitTo: { mode: "width", value: OG_IMAGE_WIDTH },
     font: {
-      fontFiles: FONT_FILES,
+      fontFiles: matchedFont ? [matchedFont] : FONT_FILES,
       loadSystemFonts: false,
       defaultFontFamily: "Neue Haas Grotesk Display Pro",
     },
   });
-  return resvg.getBBox();
+  const bbox = resvg.getBBox();
+  STANDALONE_BBOX_CACHE.set(textElement, bbox);
+  return bbox;
 }
 
 describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
@@ -84,10 +99,16 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
     expect(seoPaths).toContain(SECURITY_PAGE_META.ogImage);
   });
 
-  test("every generated PNG has valid PNG signature, exact 1200x630 IHDR, valid IEND, healthy size, unique SHA-256, and byte-for-byte generator parity", () => {
+  test("every generated PNG has valid PNG signature, exact 1200x630 IHDR, valid IEND, healthy size, unique SHA-256, and byte-for-byte generator parity", async () => {
     const hashes = new Set<string>();
+    const renderedCards = await Promise.all(
+      OG_CARD_DEFINITIONS.map(async (def) => ({
+        def,
+        rendered: await renderCardPngAsync(def),
+      })),
+    );
 
-    for (const def of OG_CARD_DEFINITIONS) {
+    for (const { def, rendered } of renderedCards) {
       const relPath = `/og/${def.filename}`;
       const bytes = readFileSync(new URL(`../public${relPath}`, import.meta.url));
 
@@ -120,7 +141,6 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       hashes.add(diskDigest);
 
       // Deterministic byte-for-byte parity with generator output (catches stale PNGs)
-      const rendered = renderCardPng(def);
       const renderedDigest = createHash("sha256").update(rendered).digest("hex");
       expect(renderedDigest).toBe(diskDigest);
     }
@@ -148,6 +168,8 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
       /\b(soc\s*(?:2|ii)|iso(?:\/iec)?\s*27001|hipaa|pci(?:\s*-?\s*dss)?|fedramp|hitrust)\b/i;
     const secretLeakRe =
       /(?:pk_live_|pk_test_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|\bmc_agent_[0-9a-f]{8,}\b|CLERK_SECRET_KEY|STRIPE_SECRET_KEY|MC_AGENT_SECRET|\.convex\.(?:cloud|site)|hustle-testing|127\.0\.0\.1|localhost|vercel\.app)/i;
+
+    const checkedNonAsciiChars = new Set<string>();
 
     for (const def of OG_CARD_DEFINITIONS) {
       const svg = def.renderSvg();
@@ -192,6 +214,8 @@ describe("Static 1200x630 PNG OpenGraph & Twitter card integrity", () => {
         }
       }
       for (const ch of nonAsciiChars) {
+        if (checkedNonAsciiChars.has(ch)) continue;
+        checkedNonAsciiChars.add(ch);
         for (const weight of [400, 500, 700, 900] as const) {
           const glyphBox = measureStandaloneTextBBox(
             `<text x="64" y="200" font-family="Neue Haas Grotesk Display Pro" font-size="32" font-weight="${weight}" fill="#ffffff">${escapeXml(ch)}</text>`,
