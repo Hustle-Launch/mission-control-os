@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 
 mod mocha {
+    #[allow(dead_code)]
     pub const BASE: &str = "\x1b[38;2;30;30;46m"; // #1e1e2e
     pub const TEXT: &str = "\x1b[38;2;205;214;244m"; // #cdd6f4
     pub const SUB: &str = "\x1b[38;2;166;173;200m"; // #a6adc8
@@ -34,12 +35,8 @@ fn control_plane_url() -> String {
     std::env::var("MC_CONTROL_PLANE").unwrap_or_else(|_| "http://127.0.0.1:5173".to_string())
 }
 
-fn fetch_module_data(module: &str) -> Result<String, String> {
+fn fetch_module_data(client: &reqwest::blocking::Client, module: &str) -> Result<String, String> {
     let base = control_plane_url();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(4))
-        .build()
-        .map_err(|e| e.to_string())?;
 
     let endpoint = match module {
         "Clients" => format!("{base}/api/clients/list"),
@@ -71,6 +68,10 @@ fn fetch_module_data(module: &str) -> Result<String, String> {
 }
 
 fn main() {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .expect("failed to initialize HTTP client");
     let mut selected = 0usize;
     let mut command = String::new();
     let mut mode = Mode::Navigate;
@@ -108,7 +109,7 @@ fn main() {
                         m = m,
                         reset = mocha::RESET
                     );
-                    match fetch_module_data(m) {
+                    match fetch_module_data(&client, m) {
                         Ok(data) => println!(
                             "{green}✓ {m} Live Data:{reset}\n{sub}{data}{reset}",
                             green = mocha::GREEN,

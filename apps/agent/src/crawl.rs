@@ -672,14 +672,14 @@ fn cleanup_artifacts(dir: &Path) {
 }
 
 fn playwright_available() -> bool {
-    // Prefer local playwright package; fall back to npx
+    // Prefer local playwright package; never trigger a slow npm download via `npx --yes`
     Command::new("node")
         .args(["-e", "require('playwright'); console.log('ok')"])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
         || Command::new("npx")
-            .args(["--yes", "playwright", "--version"])
+            .args(["--no-install", "playwright", "--version"])
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false)
