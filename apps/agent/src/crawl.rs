@@ -197,8 +197,10 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         let page_path = artifacts.join(format!("page_{pages}.html"));
         let _ = fs::write(&page_path, &html);
 
+        let lower_html = html.to_ascii_lowercase();
+
         // title
-        let title = extract_title(&html);
+        let title = extract_title_lower(&html, &lower_html);
         if title.is_empty() {
             push_finding(
                 &mut findings,
@@ -222,7 +224,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // h1
-        let h1s = count_tag(&html, "h1");
+        let h1s = count_tag_lower(&lower_html, "h1");
         if h1s == 0 {
             push_finding(
                 &mut findings,
@@ -242,7 +244,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // meta description
-        if extract_meta_description(&html).is_none() {
+        if extract_meta_description_lower(&lower_html).is_none() {
             missing_meta += 1;
             push_finding(
                 &mut findings,
@@ -254,7 +256,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // canonical
-        if let Some(canon) = extract_rel(&html, "canonical") {
+        if let Some(canon) = extract_rel_lower(&html, &lower_html, "canonical") {
             let abs = resolve_url(&url, &canon);
             if !abs.starts_with(&origin) {
                 push_finding(
@@ -268,7 +270,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // noindex
-        if html_has_noindex(&html) {
+        if html_has_noindex_lower(&lower_html) {
             push_finding(
                 &mut findings,
                 "noindex",
@@ -279,7 +281,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // missing alt
-        for m in extract_imgs_missing_alt(&html) {
+        for m in extract_imgs_missing_alt_lower(&html, &lower_html) {
             missing_alt += 1;
             push_finding(&mut findings, "missing_alt", "medium", &url, m);
         }
@@ -297,8 +299,8 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // missing viewport
-        if !html.to_ascii_lowercase().contains("name=\"viewport\"")
-            && !html.to_ascii_lowercase().contains("name='viewport'")
+        if !lower_html.contains("name=\"viewport\"")
+            && !lower_html.contains("name='viewport'")
         {
             push_finding(
                 &mut findings,
@@ -310,7 +312,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // mixed content on https pages
-        if url.starts_with("https://") && html.to_ascii_lowercase().contains("src=\"http://") {
+        if url.starts_with("https://") && lower_html.contains("src=\"http://") {
             push_finding(
                 &mut findings,
                 "mixed_content",
@@ -321,14 +323,14 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
         }
 
         // missing lang attribute
-        if !html.to_ascii_lowercase().contains("<html")
-            || (!html.to_ascii_lowercase().contains("lang=")
-                && html.to_ascii_lowercase().contains("<html"))
-        {
-            let lower = html.to_ascii_lowercase();
-            if let Some(i) = lower.find("<html") {
-                let snippet = &lower[i..].chars().take(80).collect::<String>();
-                if !snippet.contains("lang=") {
+        if let Some(i) = lower_html.find("<html") {
+            if !lower_html.contains("lang=") {
+                let end = lower_html[i..]
+                    .char_indices()
+                    .nth(80)
+                    .map(|(off, _)| i + off)
+                    .unwrap_or(lower_html.len());
+                if !lower_html[i..end].contains("lang=") {
                     push_finding(
                         &mut findings,
                         "missing_html_lang",
@@ -339,8 +341,6 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
                 }
             }
         }
-
-        let lower_html = html.to_ascii_lowercase();
 
         // missing Open Graph title (social share readiness)
         if !lower_html.contains("property=\"og:title\"")
@@ -382,7 +382,6 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
 
         // title too short (SEO heuristic)
         {
-            let title = extract_title(&html);
             let t = title.trim();
             if !t.is_empty() && t.chars().count() < 10 {
                 push_finding(
@@ -443,7 +442,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
 
         // CWV-adjacent heuristics without full Lighthouse (ADR-0008 Sitebulb-class depth)
         // large images without width/height → CLS risk
-        for img in extract_imgs_no_dimensions(&html) {
+        for img in extract_imgs_no_dimensions_lower(&html, &lower_html) {
             push_finding(
                 &mut findings,
                 "large_image_no_dimensions",
@@ -453,7 +452,7 @@ pub fn run_crawl(data_dir: &Path, opts: &CrawlOptions) -> Result<CrawlResult, St
             );
         }
         // render-blocking classic scripts in head (no async/defer)
-        let blocking_scripts = count_render_blocking_scripts_in_head(&html);
+        let blocking_scripts = count_render_blocking_scripts_in_head_lower(&lower_html);
         if blocking_scripts > 0 {
             push_finding(
                 &mut findings,
@@ -917,16 +916,16 @@ fn extract_hrefs(html: &str) -> Vec<String> {
     out
 }
 
-fn extract_imgs_missing_alt(html: &str) -> Vec<String> {
+fn extract_imgs_missing_alt_lower(html: &str, lower: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let lower = html.to_ascii_lowercase();
     let mut idx = 0;
     while let Some(rel) = lower[idx..].find("<img") {
         let start = idx + rel;
         let end = lower[start..].find('>').map(|e| start + e).unwrap_or(html.len());
-        let tag = &html[start..end.min(html.len())];
-        let tlow = tag.to_ascii_lowercase();
+        let clamped_end = end.min(html.len());
+        let tlow = &lower[start..clamped_end];
         if !tlow.contains("alt=") || tlow.contains("alt=\"\"") || tlow.contains("alt=''") {
+            let tag = &html[start..clamped_end];
             out.push(tag.chars().take(120).collect());
         }
         idx = end + 1;
@@ -938,33 +937,33 @@ fn extract_imgs_missing_alt(html: &str) -> Vec<String> {
 }
 
 /// Images without width+height attributes (CLS risk — CWV-adjacent).
-fn extract_imgs_no_dimensions(html: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let lower = html.to_ascii_lowercase();
+fn extract_imgs_no_dimensions_lower(html: &str, lower: &str) -> Vec<String> {
+    let mut out = Vec::with_capacity(5);
     let mut idx = 0;
     while let Some(rel) = lower[idx..].find("<img") {
         let start = idx + rel;
         let end = lower[start..].find('>').map(|e| start + e).unwrap_or(html.len());
-        let tag = &html[start..end.min(html.len())];
-        let tlow = tag.to_ascii_lowercase();
+        let clamped_end = end.min(html.len());
+        let tlow = &lower[start..clamped_end];
         let has_w = tlow.contains("width=");
         let has_h = tlow.contains("height=");
         if !(has_w && has_h) {
+            let tag = &html[start..clamped_end];
             out.push(tag.chars().take(120).collect());
+            if out.len() >= 5 {
+                break;
+            }
         }
         idx = end + 1;
         if idx >= html.len() {
             break;
         }
     }
-    // Cap noise — sample first few per page
-    out.truncate(5);
     out
 }
 
 /// Classic scripts in `<head>` without async/defer (render-blocking heuristic).
-fn count_render_blocking_scripts_in_head(html: &str) -> usize {
-    let lower = html.to_ascii_lowercase();
+fn count_render_blocking_scripts_in_head_lower(lower: &str) -> usize {
     // Cap head scan on a char boundary (UTF-8 safe) — avoid panic on multi-byte slice
     let cap = lower
         .char_indices()
@@ -995,32 +994,30 @@ fn count_render_blocking_scripts_in_head(html: &str) -> usize {
     count
 }
 
-fn extract_title(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
+fn extract_title_lower(html: &str, lower: &str) -> String {
     if let Some(s) = lower.find("<title") {
-        let after = &html[s..];
-        if let Some(gt) = after.find('>') {
-            let rest = &after[gt + 1..];
-            if let Some(end) = rest.to_ascii_lowercase().find("</title>") {
-                return rest[..end].trim().to_string();
+        let after_lower = &lower[s..];
+        if let Some(gt) = after_lower.find('>') {
+            let content_start = s + gt + 1;
+            if let Some(end) = lower[content_start..].find("</title>") {
+                return html[content_start..content_start + end].trim().to_string();
             }
         }
     }
     String::new()
 }
 
-fn count_tag(html: &str, tag: &str) -> usize {
+fn count_tag_lower(lower: &str, tag: &str) -> usize {
     let needle = format!("<{tag}");
-    html.to_ascii_lowercase().matches(&needle).count()
+    lower.matches(&needle).count()
 }
 
-fn extract_meta_description(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
+fn extract_meta_description_lower(lower: &str) -> Option<String> {
     let mut idx = 0;
     while let Some(rel) = lower[idx..].find("<meta") {
         let start = idx + rel;
-        let end = lower[start..].find('>').map(|e| start + e).unwrap_or(html.len());
-        let tag = lower[start..end.min(lower.len())].to_string();
+        let end = lower[start..].find('>').map(|e| start + e).unwrap_or(lower.len());
+        let tag = &lower[start..end.min(lower.len())];
         if tag.contains("name=\"description\"") || tag.contains("name='description'") {
             // find content=
             if let Some(c) = tag.find("content=") {
@@ -1042,8 +1039,7 @@ fn extract_meta_description(html: &str) -> Option<String> {
     None
 }
 
-fn extract_rel(html: &str, rel: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
+fn extract_rel_lower(html: &str, lower: &str, rel: &str) -> Option<String> {
     let needle = format!("rel=\"{rel}\"");
     let needle2 = format!("rel='{rel}'");
     let mut idx = 0;
@@ -1054,17 +1050,16 @@ fn extract_rel(html: &str, rel: &str) -> Option<String> {
         let start = idx + rel_pos;
         // search backward for <link
         let window_start = start.saturating_sub(200);
-        let slice = &html[window_start..start.min(html.len())];
+        let slice = &lower[window_start..start.min(lower.len())];
         if let Some(link_rel) = slice.rfind("<link") {
             let tag_start = window_start + link_rel;
-            let tag_end = html[tag_start..]
+            let tag_end = lower[tag_start..]
                 .find('>')
                 .map(|e| tag_start + e)
-                .unwrap_or(html.len());
-            let tag = &html[tag_start..tag_end];
-            let tlow = tag.to_ascii_lowercase();
+                .unwrap_or(lower.len());
+            let tlow = &lower[tag_start..tag_end];
             if let Some(c) = tlow.find("href=") {
-                let rest = &tag[c + 5..];
+                let rest = &html[tag_start + c + 5..tag_end];
                 let q = rest.chars().next()?;
                 if q == '"' || q == '\'' {
                     let inner = &rest[1..];
@@ -1079,8 +1074,7 @@ fn extract_rel(html: &str, rel: &str) -> Option<String> {
     None
 }
 
-fn html_has_noindex(html: &str) -> bool {
-    let lower = html.to_ascii_lowercase();
+fn html_has_noindex_lower(lower: &str) -> bool {
     lower.contains("noindex")
         && (lower.contains("name=\"robots\"")
             || lower.contains("name='robots'")
@@ -1088,17 +1082,30 @@ fn html_has_noindex(html: &str) -> bool {
 }
 
 fn strip_tags_len(html: &str) -> usize {
-    let mut out = String::new();
+    let mut total_len = 0usize;
     let mut in_tag = false;
+    let mut in_word = false;
     for c in html.chars() {
         match c {
             '<' => in_tag = true,
             '>' => in_tag = false,
-            _ if !in_tag => out.push(c),
+            _ if !in_tag => {
+                if c.is_whitespace() {
+                    in_word = false;
+                } else {
+                    if !in_word {
+                        if total_len > 0 {
+                            total_len += 1;
+                        }
+                        in_word = true;
+                    }
+                    total_len += c.len_utf8();
+                }
+            }
             _ => {}
         }
     }
-    out.split_whitespace().map(|w| w.len() + 1).sum::<usize>().saturating_sub(1)
+    total_len
 }
 
 fn resolve_url(base: &str, href: &str) -> String {
@@ -1118,4 +1125,84 @@ fn resolve_url(base: &str, href: &str) -> String {
         base.trim_end_matches('/'),
         href.trim_start_matches('/')
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn sample_html(size_repeat: usize) -> String {
+        let mut s = String::with_capacity(220_000);
+        s.push_str(r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mission Control OS — Agency Platform</title><meta name="description" content="Unified agency operations platform"><link rel="canonical" href="https://example.com/page"><link rel="icon" href="/favicon.ico"><meta property="og:title" content="Mission Control OS"><script src="/app.js"></script><script src="/mod.js" type="module"></script><script src="/async.js" async></script><script type="application/ld+json">{"@context":"https://schema.org"}</script></head><body><h1>Mission Control</h1>"#);
+        for i in 0..size_repeat {
+            s.push_str(&format!(
+                r#"<section class="card"><h2>Section {i}</h2><p>This is a realistic paragraph of agency marketing copy describing SEO crawls, CRM pipelines, and local agent execution for client {i}.</p><img src="/img/{i}.png" alt="Image {i}" width="800" height="600"><img src="/img/missing-{i}.png"><a href="/page/{i}">Link {i}</a></section>"#
+            ));
+        }
+        s.push_str("</body></html>");
+        s
+    }
+
+    #[test]
+    fn bench_page_analysis_optimized() {
+        let html = sample_html(500);
+        let url = "https://example.com/page";
+        let origin = "https://example.com";
+        let iters = 50usize;
+
+        let t0 = Instant::now();
+        let mut checksum = 0usize;
+        for _ in 0..iters {
+            let lower_html = html.to_ascii_lowercase();
+            let title = extract_title_lower(&html, &lower_html);
+            let h1s = count_tag_lower(&lower_html, "h1");
+            let meta = extract_meta_description_lower(&lower_html);
+            let canon = extract_rel_lower(&html, &lower_html, "canonical");
+            let noindex = html_has_noindex_lower(&lower_html);
+            let missing_alt = extract_imgs_missing_alt_lower(&html, &lower_html);
+            let text_len = strip_tags_len(&html);
+            let has_vp = lower_html.contains("name=\"viewport\"")
+                || lower_html.contains("name='viewport'");
+            let mixed = url.starts_with("https://") && lower_html.contains("src=\"http://");
+            let has_og = lower_html.contains("property=\"og:title\"")
+                || lower_html.contains("property='og:title'");
+            let no_dim = extract_imgs_no_dimensions_lower(&html, &lower_html);
+            let blocking = count_render_blocking_scripts_in_head_lower(&lower_html);
+            let hrefs = extract_hrefs(&html);
+            checksum += title.len()
+                + h1s
+                + meta.map(|m| m.len()).unwrap_or(0)
+                + canon.map(|c| c.len()).unwrap_or(0)
+                + usize::from(noindex)
+                + missing_alt.len()
+                + text_len
+                + usize::from(has_vp)
+                + usize::from(mixed)
+                + usize::from(has_og)
+                + title.len()
+                + no_dim.len()
+                + blocking
+                + hrefs.len()
+                + origin.len();
+        }
+        let elapsed = t0.elapsed();
+        eprintln!(
+            "BENCH_HTML_ANALYSIS html_bytes={} iters={} elapsed_ms={:.2} checksum={}",
+            html.len(),
+            iters,
+            elapsed.as_secs_f64() * 1000.0,
+            checksum
+        );
+        assert_eq!(checksum, 3871000);
+    }
+
+    #[test]
+    fn strip_tags_len_matches_whitespace_norm() {
+        assert_eq!(strip_tags_len(""), 0);
+        assert_eq!(strip_tags_len("   <p>   </p>  "), 0);
+        assert_eq!(strip_tags_len("<div>hello   world</div>"), 11);
+        assert_eq!(strip_tags_len("<b>hel</b>lo  <i>world</i>"), 11);
+        assert_eq!(strip_tags_len("<p>a</p>"), 1);
+    }
 }
