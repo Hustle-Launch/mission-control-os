@@ -160,6 +160,27 @@ export function buildMarketingSearch(
 }
 
 /**
+ * Resolve the effective zero-PII attribution source for an interactive widget when
+ * an incoming route `?src=` query param is present.
+ * Normalizes both `incomingSrc` and `widgetSource` fail-closed against the closed allowlist.
+ * Upgrades generic hub self-referrals (e.g. `compare` -> `compare_roi_worksheet`,
+ * `pricing` -> `pricing_roi_worksheet`) so widget attribution is never coarsened.
+ */
+export function resolveWidgetAttributionSource(
+  incomingSrc: unknown,
+  widgetSource: PlanAttributionSource,
+  genericHubSource?: PlanAttributionSource | null,
+): PlanAttributionSource {
+  const safeWidget = normalizePlanAttributionSource(widgetSource) ?? "home";
+  const safeIncoming = normalizePlanAttributionSource(incomingSrc);
+  const safeGenericHub = normalizePlanAttributionSource(genericHubSource);
+  if (!safeIncoming || (safeGenericHub && safeIncoming === safeGenericHub)) {
+    return safeWidget;
+  }
+  return safeIncoming;
+}
+
+/**
  * Validate route search params for auth/onboarding routes without stripping
  * unrelated Clerk/OAuth callback params (`__clerk_ticket`, `code`, `state`, etc.).
  * Blocks prototype-mutating keys and case-variant `plan`/`src`/`next` keys,

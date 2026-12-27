@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, Info } from "lucide-react";
+import { ArrowRight, Calculator, CheckCircle2, Info } from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -118,7 +118,20 @@ export function CompareDetailView({
                 </Link>
               </div>
 
-              <p className="mt-3 text-[13px] text-zinc-600 dark:text-zinc-400">
+              <div className="mt-2.5 flex justify-center">
+                <Link
+                  to="/compare"
+                  hash="roi-worksheet"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Calculate your stack ROI</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+
+              <p className="mt-2 text-[13px] text-zinc-600 dark:text-zinc-400">
                 Every core module included on Starter (${PLANS.starter.priceMonthly}/mo), Agency Pro
                 (${PLANS.pro.priceMonthly}/mo), and Enterprise (${PLANS.enterprise.priceMonthly}/mo)
                 + unlimited Client Portal users at $0 extra.
@@ -414,19 +427,29 @@ export function CompareDetailView({
               />
             </div>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[14px]">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-center text-[14px]">
+              <Link
+                to="/compare"
+                hash="roi-worksheet"
+                search={ctaSearch}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+              >
+                <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Calculate your stack ROI</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
               <Link
                 to="/pricing"
                 hash="plan-estimator"
                 search={ctaSearch}
-                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
               >
                 Open the Agency Seat &amp; Plan Estimator{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <Link
                 to={relatedUseCase.path}
-                className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
               >
                 Read the {relatedUseCase.breadcrumbLabel} deep dive{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

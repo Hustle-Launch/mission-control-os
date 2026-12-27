@@ -13,9 +13,11 @@ import {
   DOCS_FAQS,
   DOCS_PAGE_META,
   FOR_AGENCIES_FAQS,
+  FOR_AGENCIES_PAGE_META,
   LANDING_FAQS,
   LEGAL_PAGE_META,
   PRICING_FAQS,
+  PRICING_PAGE_META,
   SECURITY_FAQS,
   SECURITY_PAGE_META,
   USE_CASE_LIST,
@@ -302,12 +304,10 @@ export function buildPricingJsonLd(): Record<string, unknown> {
       ...buildCoreEntityNodes(),
       buildWebPageNode({
         canonicalUrl,
-        name: "Pricing — Mission Control OS Agency Plans",
-        description:
-          "Flat monthly agency pricing for Mission Control OS: Starter ($99/mo, 3 seats), Agency Pro ($299/mo, 15 seats), and Enterprise ($699/mo, 100 seats) with every module included and zero per-page crawl fees.",
-        ogImage: OG_IMAGES.pricing,
-        ogImageAlt:
-          "Mission Control OS Pricing — Starter $99/mo (3 seats), Agency Pro $299/mo (15 seats), Enterprise $699/mo (100 seats) + unlimited Client Portal users.",
+        name: PRICING_PAGE_META.title,
+        description: PRICING_PAGE_META.description,
+        ogImage: PRICING_PAGE_META.ogImage,
+        ogImageAlt: PRICING_PAGE_META.ogImageAlt,
         hasBreadcrumb: true,
       }),
       buildBreadcrumbNode(canonicalUrl, [
@@ -331,12 +331,10 @@ export function buildForAgenciesJsonLd(): Record<string, unknown> {
       ...buildCoreEntityNodes(),
       buildWebPageNode({
         canonicalUrl,
-        name: "Mission Control OS for SEO & Digital Agencies",
-        description:
-          "Replace fragmented agency tool stacks with one multi-tenant workspace: local Rust SEO/AEO crawler, partitioned Agency and Client CRM, delivery projects, social approvals, and an isolated Client Portal.",
-        ogImage: OG_IMAGES.forAgencies,
-        ogImageAlt:
-          "Mission Control OS for SEO and Digital Agencies — replace disconnected crawlers, CRMs, task boards, and static client reporting inside one cockpit.",
+        name: FOR_AGENCIES_PAGE_META.title,
+        description: FOR_AGENCIES_PAGE_META.description,
+        ogImage: FOR_AGENCIES_PAGE_META.ogImage,
+        ogImageAlt: FOR_AGENCIES_PAGE_META.ogImageAlt,
         hasBreadcrumb: true,
       }),
       buildBreadcrumbNode(canonicalUrl, [

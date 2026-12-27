@@ -25,6 +25,7 @@ import {
   COMPARE_LIST,
   CRAWLER_CHECK_GROUPS,
   FOR_AGENCIES_FAQS,
+  FOR_AGENCIES_PAGE_META,
   STACK_REPLACEMENTS,
 } from "@/lib/marketing-content";
 import { initialStaffSeatsForPlan, recommendAgencyPlan } from "@/lib/plan-estimator";
@@ -32,7 +33,6 @@ import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-inten
 import {
   buildForAgenciesJsonLd,
   GITHUB_REPO_URL,
-  OG_IMAGES,
   publicPageHead,
 } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
@@ -43,13 +43,11 @@ export const Route = createFileRoute("/for-agencies")({
   validateSearch: validateStrictPlanSearch,
   head: () =>
     publicPageHead({
-      title: "Mission Control OS for SEO & Digital Agencies — Replace Fragmented Tool Stacks",
-      description:
-        "Unify local Rust technical SEO/AEO audits, partitioned Agency and Client CRM, delivery projects, social approvals, and an isolated Client Portal inside one multi-tenant workspace.",
+      title: FOR_AGENCIES_PAGE_META.title,
+      description: FOR_AGENCIES_PAGE_META.description,
       path: "/for-agencies",
-      ogImage: OG_IMAGES.forAgencies,
-      ogImageAlt:
-        "Mission Control OS for SEO and Digital Agencies — replace disconnected crawlers, CRMs, task boards, and static client reporting inside one cockpit.",
+      ogImage: FOR_AGENCIES_PAGE_META.ogImage,
+      ogImageAlt: FOR_AGENCIES_PAGE_META.ogImageAlt,
       jsonLd: FOR_AGENCIES_JSON_LD,
     }),
   component: ForAgenciesPage,

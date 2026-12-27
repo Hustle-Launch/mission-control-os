@@ -13,6 +13,7 @@ import {
   evaluateRoiWorksheet,
   findMatchingRoiPresetId,
   formatHours,
+  formatRoiWorksheetMarkdown,
   formatUsdExact,
   formatUsdWhole,
   getRoiIllustrativePreset,
@@ -375,7 +376,181 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
     // Mounted cleanly on both /compare and /pricing with closed-allowlist attribution IDs
     expect(compareSrc).toContain("<RoiWorksheetWidget");
     expect(compareSrc).toContain('attributionSource="compare_roi_worksheet"');
+    expect(compareSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(compareSrc).toContain('genericHubSource="compare"');
     expect(pricingSrc).toContain("<RoiWorksheetWidget");
     expect(pricingSrc).toContain('attributionSource="pricing_roi_worksheet"');
+    expect(pricingSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(pricingSrc).toContain('genericHubSource="pricing"');
+
+    // Pure-client Markdown export & closed-allowlist attribution resolution wiring
+    expect(widgetSrc).toContain("formatRoiWorksheetMarkdown");
+    expect(widgetSrc).toContain("Copy proposal summary");
+    expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(widgetSrc).toContain('aria-live="polite"');
+  });
+
+  test("formatRoiWorksheetMarkdown covers all 5 outcomes, PLANS grounding, illustrative disclosure, capacity separation, and adversarial input safety", () => {
+    const controlCharsRe = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r]/;
+    const htmlTagRe = /<[a-z!/]|<\/?[a-z][^>]*>/i;
+    const inlineAngleRe = /<|(?:^|[^^])(?<=.)>/m;
+    const mdLinkRe = /\[[^\]]*\]\([^)]*\)/;
+    const competitorBrands = [
+      "brightlocal",
+      "whitespark",
+      "semrush",
+      "ahrefs",
+      "screaming frog",
+      "sitebulb",
+      "gohighlevel",
+      "agencyanalytics",
+      "hubspot",
+      "monday.com",
+      "asana",
+      "sprout social",
+      "basecamp",
+      "looker",
+    ];
+
+    function assertSafeMarkdown(md: string) {
+      expect(controlCharsRe.test(md)).toBe(false);
+      expect(htmlTagRe.test(md)).toBe(false);
+      expect(inlineAngleRe.test(md)).toBe(false);
+      expect(mdLinkRe.test(md)).toBe(false);
+      expect(/\bstripe\b/i.test(md)).toBe(false);
+      expect(/\b(wrr|mrr|arr)\b/i.test(md)).toBe(false);
+      for (const brand of competitorBrands) {
+        expect(md.toLowerCase()).not.toContain(brand);
+      }
+      // Every export grounds all 3 canonical PLANS tiers + $0 Client Portal + $0 local crawls
+      expect(md).toContain(`Starter: $${PLANS.starter.priceMonthly}/mo — up to ${PLANS.starter.seats} agency staff seats`);
+      expect(md).toContain(`Agency Pro: $${PLANS.pro.priceMonthly}/mo — up to ${PLANS.pro.seats} agency staff seats`);
+      expect(md).toContain(`Enterprise: $${PLANS.enterprise.priceMonthly}/mo — up to ${PLANS.enterprise.seats} agency staff seats`);
+      expect(md).toContain("Unlimited ($0/mo extra, outside Clerk staff seats)");
+      expect(md).toContain("$0 per-page crawl fees");
+    }
+
+    // 1. Default ($0 unentered)
+    const unenteredEval = evaluateRoiWorksheet();
+    const unenteredMd = formatRoiWorksheetMarkdown(unenteredEval);
+    assertSafeMarkdown(unenteredMd);
+    expect(unenteredMd).toContain("No current monthly tool invoices entered ($0/mo)");
+    expect(unenteredMd).toContain("Self-Entered");
+    expect(unenteredMd).not.toContain("Illustrative Estimate Notice");
+    expect(unenteredMd).toContain("Agency Pro — $299/mo ($3,588/yr)");
+    expect(unenteredMd).toContain("$29.90/loc/mo");
+
+    // 2. Savings (lower_with_mc)
+    const savingsInputs = {
+      staffSeats: 10,
+      clientLocations: 25,
+      monthlySpend: {
+        seo_crawler: 260,
+        client_portal_reporting: 180,
+        crm_pipeline: 210,
+        task_delivery_pm: 150,
+        social_calendar: 100,
+      }, // $900/mo vs $299 Pro -> $601/mo ($7,212/yr)
+    };
+    const savingsMd = formatRoiWorksheetMarkdown(evaluateRoiWorksheet(savingsInputs), savingsInputs);
+    assertSafeMarkdown(savingsMd);
+    expect(savingsMd).toContain("Estimated monthly software reduction of **$601/mo** ($7,212/yr)");
+    expect(savingsMd).toContain("$900/mo ($10,800/yr)");
+    expect(savingsMd).toContain("$36.00/loc/mo");
+    expect(savingsMd).not.toContain("Illustrative Estimate Notice");
+
+    // 3. Even ($0 diff)
+    const evenEval = evaluateRoiWorksheet({
+      staffSeats: 3,
+      clientLocations: 3,
+      monthlySpend: { seo_crawler: 99 },
+    });
+    const evenMd = formatRoiWorksheetMarkdown(evenEval);
+    assertSafeMarkdown(evenMd);
+    expect(evenMd).toContain("Cost-neutral match ($0/mo software difference)");
+    expect(evenMd).toContain("Starter — $99/mo ($1,188/yr)");
+
+    // 4. Negative / higher-cost (current_costs_less) + separated fractional capacity
+    const higherCostEval = evaluateRoiWorksheet({
+      staffSeats: 5,
+      clientLocations: 1,
+      monthlySpend: { seo_crawler: 120, crm_pipeline: 80 }, // $200 vs $299 Pro (-$99/mo, -$1,188/yr)
+      hoursSavedPerLocationMonth: 0.3,
+      hourlyRateUsd: 75, // 0.3 * 75 = $22.50/mo, $270.00/yr (exact cents!)
+    });
+    const higherCostMd = formatRoiWorksheetMarkdown(higherCostEval);
+    assertSafeMarkdown(higherCostMd);
+    expect(higherCostMd).toContain("costs **$99/mo less** ($1,188/yr less) than Agency Pro ($299/mo)");
+    expect(higherCostMd).not.toContain("Estimated monthly software reduction");
+    expect(higherCostMd).toContain("$22.50/mo ($270.00/yr) — tracked strictly separate from software invoice math");
+
+    // 5. Custom volume (>100 seats): omits MC-OS annualized cost, net diff & per-location MC-OS cost
+    const customEval = evaluateRoiWorksheet({
+      staffSeats: 125,
+      clientLocations: 50,
+      monthlySpend: { seo_crawler: 2500 },
+    });
+    const customMd = formatRoiWorksheetMarkdown(customEval);
+    assertSafeMarkdown(customMd);
+    expect(customMd).toContain("Custom Enterprise volume quote required above 100 staff seats (125 seats entered)");
+    expect(customMd).toContain(ESTIMATOR_SALES_EMAIL);
+    expect(customMd).toContain("Custom quote required above 100 staff seats");
+    expect(customMd).not.toContain("$8,388/yr");
+    expect(customMd).not.toContain("Estimated monthly software reduction");
+
+    // 6. Illustrative placeholder disclosure (explicit flag, preset auto-detect, and modified-after-preset)
+    const preset = getRoiIllustrativePreset("growing_agency")!;
+    const presetEval = evaluateRoiWorksheet({
+      staffSeats: preset.staffSeats,
+      clientLocations: preset.clientLocations,
+      monthlySpend: preset.monthlySpend,
+    });
+    const presetAutoMd = formatRoiWorksheetMarkdown(presetEval);
+    assertSafeMarkdown(presetAutoMd);
+    expect(presetAutoMd).toContain("Illustrative Estimate Notice");
+    expect(presetAutoMd).toContain("Growing Team Example");
+    expect(presetAutoMd).toContain("(Illustrative Estimate)");
+
+    const modifiedAfterPresetEval = evaluateRoiWorksheet({
+      staffSeats: 12, // changed from preset's 10
+      clientLocations: preset.clientLocations,
+      monthlySpend: preset.monthlySpend,
+    });
+    const modifiedFlagMd = formatRoiWorksheetMarkdown(modifiedAfterPresetEval, undefined, {
+      isIllustrativeExample: true,
+    });
+    assertSafeMarkdown(modifiedFlagMd);
+    expect(modifiedFlagMd).toContain("Illustrative Estimate Notice");
+    expect(modifiedFlagMd).toContain("(Illustrative Estimate)");
+
+    // 7. Partial inputs preserve result fields & forged derived values are recomputed from PLANS
+    const forgedResult = {
+      ...savingsInputs,
+      ...evaluateRoiWorksheet(savingsInputs),
+      mcMonthlyUsd: 1,
+      netMonthlyDifferenceUsd: 999999,
+      netAnnualDifferenceUsd: 9999999,
+    };
+    const recomputedMd = formatRoiWorksheetMarkdown(forgedResult, { clientLocations: 50 });
+    assertSafeMarkdown(recomputedMd);
+    expect(recomputedMd).toContain("Active client locations / accounts: 50");
+    expect(recomputedMd).toContain("Internal agency staff seats: 10");
+    expect(recomputedMd).toContain("$601/mo");
+    expect(recomputedMd).not.toContain("999,999");
+
+    // 8. Adversarial XSS / Markdown injection / control-char / prototype payloads fail-closed
+    const adversarialInputs = JSON.parse(
+      '{"__proto__":{"seo_crawler":9999},"staffSeats":"<script>alert(1)</script>","clientLocations":"[evil](https://evil.example)\\r\\n# H1","monthlySpend":{"seo_crawler":"100\\u0000<img src=x>","__proto__":500}}',
+    ) as Record<string, unknown>;
+    const adversarialMd = formatRoiWorksheetMarkdown(
+      unenteredEval,
+      adversarialInputs,
+      { isIllustrativeExample: "true" as unknown as boolean, activePresetId: "__proto__" as never },
+    );
+    assertSafeMarkdown(adversarialMd);
+    expect(adversarialMd).not.toContain("Illustrative Estimate Notice");
+    expect(adversarialMd).not.toContain("script");
+    expect(adversarialMd).not.toContain("evil.example");
   });
 });

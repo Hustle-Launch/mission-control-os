@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import {
@@ -16,10 +16,11 @@ import {
   COMPARISON_ROWS,
   PLAN_CATALOG_LIST,
   PRICING_FAQS,
+  PRICING_PAGE_META,
 } from "@/lib/marketing-content";
 import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
-import { buildPricingJsonLd, OG_IMAGES, publicPageHead } from "@/lib/seo";
+import { buildPricingJsonLd, publicPageHead } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
 
 const PRICING_JSON_LD = buildPricingJsonLd();
@@ -28,13 +29,11 @@ export const Route = createFileRoute("/pricing")({
   validateSearch: validateStrictPlanSearch,
   head: () =>
     publicPageHead({
-      title: "Pricing — Mission Control OS Agency Plans ($99 / $299 / $699)",
-      description:
-        "Flat monthly pricing for SEO and digital agencies: Starter ($99/mo, 3 seats), Agency Pro ($299/mo, 15 seats), and Enterprise ($699/mo, 100 seats). Every module included with zero per-page crawl metering.",
+      title: PRICING_PAGE_META.title,
+      description: PRICING_PAGE_META.description,
       path: "/pricing",
-      ogImage: OG_IMAGES.pricing,
-      ogImageAlt:
-        "Mission Control OS Pricing — Starter $99/mo (3 seats), Agency Pro $299/mo (15 seats), Enterprise $699/mo (100 seats) + unlimited Client Portal users.",
+      ogImage: PRICING_PAGE_META.ogImage,
+      ogImageAlt: PRICING_PAGE_META.ogImageAlt,
       jsonLd: PRICING_JSON_LD,
     }),
   component: PricingPage,
@@ -48,6 +47,17 @@ function PricingPage() {
     initialStaffSeatsForPlan(search.plan ?? null),
   );
   const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const prevUrlPlanRef = useRef(search.plan ?? null);
+  useEffect(() => {
+    const nextPlan = search.plan ?? null;
+    if (nextPlan !== prevUrlPlanRef.current) {
+      prevUrlPlanRef.current = nextPlan;
+      setEstimatorPlan(null);
+      if (nextPlan) {
+        setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
+      }
+    }
+  }, [search.plan]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
@@ -137,6 +147,8 @@ function PricingPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="pricing_roi_worksheet"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="pricing"
           syncedSiblingLabel="Seat & Portal Estimator"
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#FCFCF9] dark:border-white/10 dark:bg-[#09090b]"

@@ -34,6 +34,24 @@ export type CrawlerCheckGroup = {
   readonly checks: ReadonlyArray<string>;
 };
 
+export const PRICING_PAGE_META = {
+  title: "Pricing — Mission Control OS Agency Plans ($99 / $299 / $699)",
+  description:
+    "Flat monthly agency plans ($99 / $299 / $699) with every module included, zero crawl fees, an interactive ROI worksheet, and $0 Client Portal seats.",
+  ogImage: "/og/pricing.png" as const,
+  ogImageAlt:
+    "Mission Control OS Pricing — Starter $99/mo (3 seats), Agency Pro $299/mo (15 seats), Enterprise $699/mo (100 seats) + unlimited Client Portal users.",
+} as const;
+
+export const FOR_AGENCIES_PAGE_META = {
+  title: "Mission Control OS for SEO & Digital Agencies",
+  description:
+    "Replace fragmented agency stacks with local Rust SEO/AEO audits, Dual CRM, $0 Client Portal, interactive stack builder, and launch checklist.",
+  ogImage: "/og/for-agencies.png" as const,
+  ogImageAlt:
+    "Mission Control OS for SEO and Digital Agencies — replace disconnected crawlers, CRMs, task boards, and static client reporting inside one cockpit.",
+} as const;
+
 export const PLAN_CATALOG_LIST = PLAN_ORDER.map((id) => PLANS[id]);
 
 /**
@@ -232,6 +250,11 @@ export const PRICING_FAQS: ReadonlyArray<FaqItem> = [
     answer:
       "All checkouts, invoices, card updates, and cancellations run directly through Stripe Checkout and the Stripe Customer Billing Portal. Mission Control OS never stores raw credit card numbers and verifies signed Stripe webhooks before updating subscription status and Clerk seat caps.",
   },
+  {
+    question: "Can we estimate per-location costs and share a stack proposal internally before subscribing?",
+    answer:
+      `Yes. Use the interactive ROI worksheet (#roi-worksheet) on /pricing or /compare to enter your actual monthly invoices (all five categories default to $0 with zero invented vendor estimates), calculate effective cost per client location against Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo), and copy a partner-ready Markdown summary purely in your browser with zero data transmitted.`,
+  },
 ];
 
 /**
@@ -263,6 +286,11 @@ export const FOR_AGENCIES_FAQS: ReadonlyArray<FaqItem> = [
     question: "How do clients view audit progress without accessing internal agency notes?",
     answer:
       "Admins invite client stakeholders by email from Client Portal setup. Clients sign in at /portal outside your staff organization and only see explicitly shared audit findings, site health trend snapshots, client contacts, and CSV exports—never internal tasks, deals, or other clients.",
+  },
+  {
+    question: "How can our operations team plan a zero-downtime agency migration before switching?",
+    answer:
+      "Use the interactive Stack Consolidation Builder (#stack-consolidation) and Agency Switch & Launch Readiness Checklist (#migration-checklist) on /for-agencies and /docs to scope replaced workflows, verify local Rust mc-agent and /portal readiness steps purely client-side, and onboard one client at a time without halting live delivery.",
   },
 ];
 
@@ -397,7 +425,7 @@ export type UseCaseSpec = {
 export const USE_CASES_HUB_META = {
   title: "Agency Use Cases — Mission Control OS",
   description:
-    "Explore six Mission Control OS workflows: local SEO crawls, AEO readiness, dual CRM, isolated /portal, social approvals, and multi-surface ops.",
+    "Filter six Mission Control OS agency workflows with interactive previews: local SEO crawls, AEO readiness, dual CRM, /portal, and social ops.",
   ogImage: "/og/use-cases.png" as const,
   ogImageAlt:
     "Mission Control OS Agency Use Cases — Local SEO Crawls, AEO Readiness Audits, Isolated Client Portal, Dual CRM, Social Approvals, and Multi-Surface Ops.",
@@ -423,6 +451,11 @@ export const USE_CASES_HUB_FAQS: ReadonlyArray<FaqItem> = [
     question: "Can we test these workflows before adding a credit card?",
     answer:
       "Yes. Create an agency workspace free without entering payment details. Your Self Client workspace is provisioned automatically so you can inspect the Audit cockpit sample demo, Dual CRM, Tasks & Projects, Social Calendar, Reports, and Automations before subscribing via Stripe Checkout.",
+  },
+  {
+    question: "Can we preview all six agency workflows and size our stack ROI without signing in?",
+    answer:
+      "Yes. Filter the six workflows by goal on /use-cases to jump straight into zero-login interactive previews (#crawl-preview, #aeo-preview, #portal-preview, #crm-preview, #social-preview, and #surfaces-preview), then open #roi-worksheet on /compare to benchmark your current monthly invoices against flat seat-based pricing.",
   },
 ];
 
@@ -1061,7 +1094,7 @@ export type CompareSpec = {
 export const COMPARE_HUB_META = {
   title: "Compare Mission Control OS — Agency Stack Comparisons",
   description:
-    "Compare Mission Control OS against Screaming Frog, Semrush, Ahrefs, Sitebulb, BrightLocal, Whitespark, HubSpot, Monday, Asana, Sprout, Buffer, and ClickUp.",
+    "Compare Mission Control OS across 8 agency stack guides and use the interactive ROI worksheet to compare your real monthly tool invoices.",
   ogImage: "/og/compare.png" as const,
   ogImageAlt:
     "Mission Control OS Agency Stack Comparisons — compare local Rust SEO/AEO crawlers, dual CRM, isolated /portal, and delivery ops across eight guides.",
@@ -1087,6 +1120,11 @@ export const COMPARE_HUB_FAQS: ReadonlyArray<FaqItem> = [
     question: "How are client accounts kept isolated when consolidating multiple tools into one workspace?",
     answer:
       "Every agency runs inside its own Clerk Organization with Admin and Member roles. Inside Convex, your Agency CRM stays partitioned from per-client CRM workspaces, delivery tasks and projects scope cleanly by client, and external client stakeholders access /portal through Admin-managed per-client grants outside your staff organization.",
+  },
+  {
+    question: "How does the interactive ROI worksheet on /compare avoid invented competitor prices?",
+    answer:
+      "Every spend category in #roi-worksheet strictly defaults to $0 so your agency enters its own real monthly invoices—never fabricated third-party vendor quotes. Optional illustrative placeholders are explicitly flagged as hypothetical estimates, optional reclaimed delivery hours stay separate from software invoice math, and you can copy a zero-PII Markdown proposal summary directly in your browser.",
   },
 ];
 
@@ -2377,11 +2415,11 @@ export const DOCS_PAGE_META = {
     "Mission Control OS Documentation — Agency Launch Walkthrough, Local Rust mc-agent CLI Quickstart, Isolated /portal Sharing, and Dual CRM Setup.",
   metaTitle: "Docs & Local Agent Quickstart — Mission Control OS",
   metaDescription:
-    "Launch your agency workspace, pair the local Rust mc-agent crawler for unmetered SEO/AEO audits, and invite clients to /portal.",
+    "Launch your agency workspace with our interactive mc-agent CLI builder, launch readiness checklist, local Rust crawler guide, and /portal setup.",
   articleHeadline: "Mission Control OS Agency Launch & Local Rust mc-agent Quickstart",
   breadcrumbLabel: "Docs",
   datePublished: "2026-12-19",
-  dateModified: "2026-12-20",
+  dateModified: "2026-12-27",
 } as const;
 
 export const DOCS_LAUNCH_STEPS: ReadonlyArray<DocsLaunchStep> = [
@@ -2515,6 +2553,11 @@ export const DOCS_FAQS: ReadonlyArray<FaqItem> = [
     answer:
       "Yes. Sign up free without a credit card to receive your Clerk Organization and auto-provisioned Self Client workspace. Add a website origin in /onboarding or /app/clients, click Run sample audit (demo) in /app/audit to populate clusters, link-graph structure, and report snapshots, and test Dual CRM, Tasks, Social Calendar, and /portal grants entirely in the browser before pairing mc-agent.",
   },
+  {
+    question: "Can we build mc-agent CLI commands and rollout checklists before installing the binary?",
+    answer:
+      "Yes. The interactive #cli-builder on /docs generates copy-ready commands for paths, crawl, heartbeat, poll, and daemon subcommands plus recurring 1–720 hour schedules purely client-side with zero tokens embedded in command arguments, paired with the interactive #migration-checklist launch readiness tracker.",
+  },
 ];
 
 export type SecurityPillar = {
@@ -2538,9 +2581,9 @@ export const SECURITY_PAGE_META = {
     "Mission Control OS Security Architecture — Multi-Tenant Clerk RBAC, Dual CRM Boundaries, Isolated /portal Grants, Local Rust Crawler Privacy, and HTTP Security Headers.",
   metaTitle: "Security & Multi-Tenant Architecture — Mission Control OS",
   metaDescription:
-    "Inspect Mission Control OS multi-tenant Clerk RBAC, Dual CRM boundaries, isolated /portal grants, local Rust crawler privacy, and HTTP headers.",
+    "Inspect multi-tenant Clerk RBAC, Dual CRM boundaries, /portal grants, HTTP headers, and our zero-network SSRF and tenant security inspector.",
   breadcrumbLabel: "Security",
-  dateModified: "2026-12-19",
+  dateModified: "2026-12-27",
 } as const;
 
 export const SECURITY_PILLARS: ReadonlyArray<SecurityPillar> = [
@@ -2660,6 +2703,11 @@ export const SECURITY_FAQS: ReadonlyArray<FaqItem> = [
     question: "Does Mission Control OS store raw crawl HTML or payment card numbers?",
     answer:
       "No. Raw crawl HTML stays on the local machine running mc-agent and per-run HTML directories are deleted automatically after each run (only structured findings, summary metrics, and bounded 200-node link graphs stream to Convex). All payment card entry and billing management happen directly on Stripe-hosted Checkout and Billing Portal pages.",
+  },
+  {
+    question: "Can our security reviewers test SSRF and tenant-isolation checks before signing up?",
+    answer:
+      "Yes. The interactive #security-inspector on /security runs purely client-side with zero outbound network requests against synthetic examples, letting reviewers inspect outbound webhook SSRF URL validation (HTTPS port 443 public FQDNs, blocking loopback, RFC 1918 private, CGNAT, link-local, and cloud metadata ranges) alongside Clerk Org RBAC, Dual CRM, and /portal grant boundaries.",
   },
 ];
 

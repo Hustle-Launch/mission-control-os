@@ -1,5 +1,6 @@
+import { useRef, useState, type KeyboardEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Calculator, CheckCircle2 } from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -14,6 +15,13 @@ import {
 } from "@/lib/marketing-content";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
 import { buildUseCasesIndexJsonLd, publicPageHead } from "@/lib/seo";
+import {
+  getUseCaseFilterCount,
+  isUseCaseInFilter,
+  USE_CASE_FILTER_GROUPS,
+  USE_CASE_PREVIEW_LINKS,
+  type UseCaseFilterId,
+} from "@/lib/use-case-switcher";
 import { PLANS } from "../../convex/lib/plans";
 
 const USE_CASES_JSON_LD = buildUseCasesIndexJsonLd();
@@ -36,6 +44,43 @@ function UseCasesHubPage() {
   const search = Route.useSearch();
   const auth = useMarketingAuth();
   const ctaSearch = buildMarketingSearch(search.plan ?? null, "use_cases");
+  const [activeFilter, setActiveFilter] = useState<UseCaseFilterId>("all");
+  const [filterAnnouncement, setFilterAnnouncement] = useState<string>("");
+  const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function selectFilter(nextFilter: UseCaseFilterId, focusIndex?: number) {
+    setActiveFilter(nextFilter);
+    const group =
+      USE_CASE_FILTER_GROUPS.find((g) => g.id === nextFilter) ?? USE_CASE_FILTER_GROUPS[0]!;
+    const count = getUseCaseFilterCount(nextFilter);
+    setFilterAnnouncement(
+      `Showing ${count} ${count === 1 ? "workflow" : "workflows"} in ${group.label}.`,
+    );
+    if (typeof focusIndex === "number") {
+      chipRefs.current[focusIndex]?.focus();
+    }
+  }
+
+  function handleChipKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const total = USE_CASE_FILTER_GROUPS.length;
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIndex = (index + 1) % total;
+    } else if (e.key === "ArrowLeft") {
+      nextIndex = (index - 1 + total) % total;
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      nextIndex = total - 1;
+    }
+    if (nextIndex !== null) {
+      e.preventDefault();
+      const targetGroup = USE_CASE_FILTER_GROUPS[nextIndex];
+      if (targetGroup) {
+        selectFilter(targetGroup.id, nextIndex);
+      }
+    }
+  }
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -130,47 +175,129 @@ function UseCasesHubPage() {
               </h2>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {USE_CASE_LIST.map((uc, idx) => (
-                <article
-                  key={uc.slug}
-                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-6 dark:border-white/10 dark:bg-zinc-800/60"
-                >
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                      Workflow 0{idx + 1} · {uc.eyebrow}
-                    </p>
-                    <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
-                      {uc.navLabel}
-                    </h3>
-                    <p className="mt-2.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
-                      {uc.hubSummary}
-                    </p>
-
-                    <ul className="mt-4 space-y-2 border-t border-black/[0.06] pt-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
-                      {uc.highlights.slice(0, 3).map((hl) => (
-                        <li key={hl.title} className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                            aria-hidden="true"
-                          />
-                          <span>{hl.title}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="mt-6">
-                    <Link
-                      to={uc.path}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+            {/* Zero-CLS accessible workflow goal switcher (all 6 cards visible in initial SSR HTML) */}
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <div
+                role="toolbar"
+                aria-label="Filter agency workflows by goal"
+                className="flex flex-wrap items-center justify-center gap-2"
+              >
+                {USE_CASE_FILTER_GROUPS.map((group, idx) => {
+                  const isActive = activeFilter === group.id;
+                  const count = getUseCaseFilterCount(group.id);
+                  return (
+                    <button
+                      key={group.id}
+                      ref={(el) => {
+                        chipRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      tabIndex={isActive ? 0 : -1}
+                      aria-pressed={isActive}
+                      onClick={() => selectFilter(group.id)}
+                      onKeyDown={(e) => handleChipKeyDown(e, idx)}
+                      className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-4 py-2 text-[13px] font-semibold leading-[18px] transition focus-visible:outline-[#0284c7] dark:focus-visible:outline-sky-400 ${
+                        isActive
+                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950"
+                          : "border-black/15 bg-[#FCFCF9] text-zinc-800 hover:bg-zinc-100 dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                      }`}
                     >
-                      Explore {uc.breadcrumbLabel}{" "}
-                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    </Link>
-                  </div>
-                </article>
-              ))}
+                      <span>{group.label}</span>
+                      <span
+                        className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-[14px] ${
+                          isActive
+                            ? "bg-white/20 text-white dark:bg-zinc-950/20 dark:text-zinc-950"
+                            : "bg-black/[0.06] text-zinc-700 dark:bg-white/10 dark:text-zinc-300"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Stacked single-cell description bar guarantees 0.0px vertical jitter on filter changes */}
+              <div className="grid w-full max-w-[680px] grid-cols-1 text-center">
+                {USE_CASE_FILTER_GROUPS.map((group) => {
+                  const isActive = activeFilter === group.id;
+                  return (
+                    <p
+                      key={group.id}
+                      aria-hidden={!isActive ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300 ${
+                        isActive ? "visible" : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      {group.summary}
+                    </p>
+                  );
+                })}
+              </div>
+
+              <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {filterAnnouncement}
+              </p>
+            </div>
+
+            <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {USE_CASE_LIST.map((uc, idx) => {
+                const isVisible = isUseCaseInFilter(uc.slug, activeFilter);
+                const preview = USE_CASE_PREVIEW_LINKS[uc.slug];
+                return (
+                  <article
+                    key={uc.slug}
+                    hidden={!isVisible}
+                    className={`${
+                      isVisible ? "flex" : "hidden"
+                    } min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-6 dark:border-white/10 dark:bg-zinc-800/60`}
+                  >
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        Workflow 0{idx + 1} · {uc.eyebrow}
+                      </p>
+                      <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
+                        {uc.navLabel}
+                      </h3>
+                      <p className="mt-2.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                        {uc.hubSummary}
+                      </p>
+
+                      <ul className="mt-4 space-y-2 border-t border-black/[0.06] pt-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
+                        {uc.highlights.slice(0, 3).map((hl) => (
+                          <li key={hl.title} className="flex items-start gap-2">
+                            <CheckCircle2
+                              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                              aria-hidden="true"
+                            />
+                            <span>{hl.title}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="mt-6 flex flex-col gap-2">
+                      <Link
+                        to={uc.path}
+                        search={ctaSearch}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                      >
+                        Explore {uc.breadcrumbLabel}{" "}
+                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </Link>
+                      <Link
+                        to={uc.path}
+                        hash={preview.hash}
+                        search={ctaSearch}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-4 py-2 text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                      >
+                        Try {preview.label}{" "}
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             <div className="mt-8 flex flex-col gap-[16px] rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-[16px] sm:p-[24px] dark:border-white/10 dark:bg-zinc-800/70">
@@ -234,30 +361,65 @@ function UseCasesHubPage() {
                 </Link>
               </div>
               <div className="flex w-full flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">
+                {auth.needsAgencySetup ? (
+                  <Link
+                    to="/select-agency"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                  >
+                    Finish agency setup <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link
+                    to="/app"
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                  >
+                    Open Cockpit <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    to="/sign-up"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                  >
+                    Create agency — free <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
                 <Link
                   to="/compare"
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  hash="roi-worksheet"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Calculate your stack ROI</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/compare"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Compare Stacks <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/docs"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Docs &amp; Quickstart <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/security"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Security Architecture <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   to="/pricing"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Pricing &amp; Estimator{" "}
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

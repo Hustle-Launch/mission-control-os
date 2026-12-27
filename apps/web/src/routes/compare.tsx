@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
@@ -16,7 +16,11 @@ import {
   COMPARE_LIST,
 } from "@/lib/marketing-content";
 import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
-import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  resolveWidgetAttributionSource,
+  validateStrictPlanSearch,
+} from "@/lib/plan-intent";
 import { buildCompareIndexJsonLd, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
 
@@ -43,7 +47,20 @@ function CompareHubPage() {
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
     initialStaffSeatsForPlan(search.plan ?? null),
   );
-  const hubCtaSearch = buildMarketingSearch(search.plan ?? null, "compare");
+  const prevUrlPlanRef = useRef(search.plan ?? null);
+  useEffect(() => {
+    const nextPlan = search.plan ?? null;
+    if (nextPlan !== prevUrlPlanRef.current) {
+      prevUrlPlanRef.current = nextPlan;
+      if (nextPlan) {
+        setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
+      }
+    }
+  }, [search.plan]);
+
+  const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "compare", "compare");
+  const hubCtaSearch = buildMarketingSearch(search.plan ?? null, topLevelSrc);
+  const cardGuideSearch = buildMarketingSearch(search.plan ?? null, "compare");
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -221,7 +238,7 @@ function CompareHubPage() {
                   <div className="mt-6">
                     <Link
                       to={item.path}
-                      search={hubCtaSearch}
+                      search={cardGuideSearch}
                       className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                     >
                       Read {item.breadcrumbLabel} guide{" "}
@@ -256,6 +273,8 @@ function CompareHubPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="compare_roi_worksheet"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="compare"
           syncedSiblingLabel="Stack Consolidation Builder"
           className="border-b border-black/[0.06] bg-[#FCFCF9] dark:border-white/10 dark:bg-[#09090b]"
         />

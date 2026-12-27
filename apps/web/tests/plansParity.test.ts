@@ -27,10 +27,12 @@ import {
   DOCS_LAUNCH_STEPS,
   DOCS_PAGE_META,
   FOR_AGENCIES_FAQS,
+  FOR_AGENCIES_PAGE_META,
   LANDING_FAQS,
   LEGAL_PAGE_LIST,
   LEGAL_PAGE_META,
   PRICING_FAQS,
+  PRICING_PAGE_META,
   SECURITY_FAQS,
   SECURITY_HEADERS_LIST,
   SECURITY_PAGE_META,
@@ -73,6 +75,7 @@ import {
   normalizePlanAttributionSource,
   PLAN_ATTRIBUTION_SOURCES,
   reconcilePlanIntentSession,
+  resolveWidgetAttributionSource,
   savePlanAttribution,
   savePlanIntent,
   validatePlanSearch,
@@ -554,7 +557,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     const competitorPriceRe = /\$\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
     const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
     const excludedClientNamesRe =
-      /\b(jennings|mack['’]?s\s+shack|king['’]?s\s+roofing|monarch|wnc\s+history\s+tours)\b/i;
+      /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
     const allowedMarketingDollarFigures = new Set([
       "$0",
       `$${PLANS.starter.priceMonthly}`,
@@ -580,6 +583,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       expect(legal.metaDescription.length).toBeGreaterThanOrEqual(120);
       expect(legal.metaDescription.length).toBeLessThanOrEqual(160);
       expect(legal.breadcrumbLabel.length).toBeLessThanOrEqual(22);
+    }
+    for (const hubMeta of [PRICING_PAGE_META, FOR_AGENCIES_PAGE_META]) {
+      expect(hubMeta.title.length).toBeLessThanOrEqual(65);
+      expect(hubMeta.description.length).toBeGreaterThanOrEqual(120);
+      expect(hubMeta.description.length).toBeLessThanOrEqual(160);
     }
     for (const trustPage of [DOCS_PAGE_META, SECURITY_PAGE_META]) {
       expect(trustPage.metaTitle.length).toBeLessThanOrEqual(65);
@@ -613,7 +621,9 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     const allMarketingText = JSON.stringify({
       COMPARISON_ROWS,
       LANDING_FAQS,
+      PRICING_PAGE_META,
       PRICING_FAQS,
+      FOR_AGENCIES_PAGE_META,
       FOR_AGENCIES_FAQS,
       USE_CASES_HUB_META,
       USE_CASES_HUB_FAQS,
@@ -670,6 +680,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/lib/workflow-previews.ts",
       "../src/lib/aeo-surfaces-previews.ts",
       "../src/lib/migration-checklist.ts",
+      "../src/lib/use-case-switcher.ts",
       "../scripts/generate-og-cards.ts",
       "../src/routes/index.tsx",
       "../src/routes/pricing.tsx",
@@ -838,6 +849,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("billing@hustlelaunch.com");
     expect(llmsTxt).toContain("`#aeo-preview`");
     expect(llmsTxt).toContain("`#surfaces-preview`");
+    expect(llmsTxt).toContain("`#roi-worksheet`");
+    expect(llmsTxt).toContain("`#security-inspector`");
     expect(llmsTxt).toContain("`#cli-builder`");
     expect(llmsTxt).toContain("`#migration-checklist`");
     for (const id of PLAN_ORDER) {
@@ -1031,6 +1044,60 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     });
     expect(buildMarketingSearch(null, "compare")).toEqual({ src: "compare" });
     expect(buildMarketingSearch("bad" as never, "user@example.com" as never)).toEqual({});
+
+    // resolveWidgetAttributionSource: preserves allowlisted incoming sources, upgrades generic hubs, fails closed on bad inputs
+    expect(resolveWidgetAttributionSource(null, "compare_roi_worksheet", "compare")).toBe(
+      "compare_roi_worksheet",
+    );
+    expect(resolveWidgetAttributionSource("compare", "compare_roi_worksheet", "compare")).toBe(
+      "compare_roi_worksheet",
+    );
+    expect(resolveWidgetAttributionSource("pricing", "pricing_roi_worksheet", "pricing")).toBe(
+      "pricing_roi_worksheet",
+    );
+    expect(resolveWidgetAttributionSource("use_cases", "compare_roi_worksheet", "compare")).toBe(
+      "use_cases",
+    );
+    for (const cmp of COMPARE_LIST) {
+      expect(
+        resolveWidgetAttributionSource(cmp.attributionSource, "compare_roi_worksheet", "compare"),
+      ).toBe(cmp.attributionSource);
+      expect(
+        resolveWidgetAttributionSource(
+          ` ${cmp.attributionSource.toUpperCase()} `,
+          "compare_roi_worksheet",
+          "compare",
+        ),
+      ).toBe(cmp.attributionSource);
+    }
+    for (const badSrc of [
+      "user@example.com",
+      "https://evil.example",
+      "<script>alert(1)</script>",
+      "__proto__",
+      "constructor",
+      "unknown_source",
+      "",
+      123,
+      {},
+    ]) {
+      expect(resolveWidgetAttributionSource(badSrc, "compare_roi_worksheet", "compare")).toBe(
+        "compare_roi_worksheet",
+      );
+      expect(resolveWidgetAttributionSource(badSrc, "pricing_roi_worksheet", "pricing")).toBe(
+        "pricing_roi_worksheet",
+      );
+    }
+
+    // All 8 /compare/* detail pages share CompareDetailView with attributed /compare#roi-worksheet bridge
+    const compareDetailSrc = readFileSync(
+      new URL("../src/components/marketing/compare-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(compareDetailSrc).toContain('to="/compare"');
+    expect(compareDetailSrc).toContain('hash="roi-worksheet"');
+    expect(compareDetailSrc).toContain("Calculate your stack ROI");
+    expect(compareDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
   });
 
   test("validatePlanSearch preserves Clerk/OAuth params, allowlists plan/src/next, and blocks case-variant & prototype mutation", () => {

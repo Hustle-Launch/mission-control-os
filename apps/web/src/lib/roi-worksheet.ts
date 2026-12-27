@@ -506,3 +506,196 @@ export function formatHours(hours: number): string {
   const safe = Number.isFinite(hours) ? (Object.is(hours, -0) ? 0 : hours) : 0;
   return HOURS_FORMATTER.format(safe);
 }
+
+export type RoiMarkdownExportOptions = {
+  readonly isIllustrativeExample?: boolean;
+  readonly activePresetId?: RoiIllustrativePresetId | null;
+};
+
+function pickOwnWorksheetField(
+  primary: unknown,
+  fallback: unknown,
+  key: keyof RoiWorksheetInput,
+): unknown {
+  if (primary !== null && typeof primary === "object" && !Array.isArray(primary)) {
+    const rec = primary as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(rec, key) && rec[key] !== undefined) {
+      return rec[key];
+    }
+  }
+  if (fallback !== null && typeof fallback === "object" && !Array.isArray(fallback)) {
+    const rec = fallback as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(rec, key) && rec[key] !== undefined) {
+      return rec[key];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pure, deterministic, zero-PII, vendor-neutral Markdown proposal summary generator for `#roi-worksheet`.
+ *
+ * Re-sanitizes all inputs through `evaluateRoiWorksheet` (ignoring any forged or stale derived values),
+ * grounds every plan price and seat cap 100% in `PLANS`, explicitly labels illustrative placeholder
+ * inputs whenever active, preserves honest zero/negative/custom-volume (>100 seats) verdicts, keeps
+ * optional reclaimed capacity strictly separate from software invoice math, and never interpolates
+ * arbitrary user text or competitor brand names.
+ */
+export function formatRoiWorksheetMarkdown(
+  result: RoiWorksheetEvaluation,
+  inputs?: RoiWorksheetInput,
+  options: RoiMarkdownExportOptions = {},
+): string {
+  const safeEval = evaluateRoiWorksheet({
+    staffSeats: pickOwnWorksheetField(inputs, result, "staffSeats"),
+    clientLocations: pickOwnWorksheetField(inputs, result, "clientLocations"),
+    monthlySpend: pickOwnWorksheetField(inputs, result, "monthlySpend"),
+    hoursSavedPerLocationMonth: pickOwnWorksheetField(
+      inputs,
+      result,
+      "hoursSavedPerLocationMonth",
+    ),
+    hourlyRateUsd: pickOwnWorksheetField(inputs, result, "hourlyRateUsd"),
+  });
+
+  const matchedPresetId = findMatchingRoiPresetId({
+    staffSeats: safeEval.staffSeats,
+    clientLocations: safeEval.clientLocations,
+    monthlySpend: safeEval.monthlySpend,
+  });
+  const hasOptionsObj = options !== null && typeof options === "object" && !Array.isArray(options);
+  const explicitPreset = hasOptionsObj ? getRoiIllustrativePreset(options.activePresetId) : null;
+  const matchedPreset = matchedPresetId ? getRoiIllustrativePreset(matchedPresetId) : null;
+  const isIllustrative =
+    (hasOptionsObj && options.isIllustrativeExample === true) ||
+    matchedPreset !== null ||
+    explicitPreset !== null;
+  const presetLabel = explicitPreset?.label ?? matchedPreset?.label ?? null;
+
+  const rec = safeEval.recommendation;
+  const locWord = safeEval.clientLocations === 1 ? "location" : "locations";
+  const verdictTag = isIllustrative ? " (Illustrative Estimate)" : "";
+
+  const lines: string[] = [
+    "## Mission Control OS — Agency Stack Cost & Sizing Summary",
+    "",
+  ];
+
+  if (isIllustrative) {
+    const originPhrase = presetLabel
+      ? `Loaded from "${presetLabel}" hypothetical worksheet placeholders`
+      : "One or more figures use hypothetical worksheet placeholders";
+    lines.push(
+      `> **Illustrative Estimate Notice:** ${originPhrase} (never third-party vendor list prices). Replace every placeholder line with your agency's actual monthly invoices before finalizing.`,
+    );
+  } else {
+    lines.push(
+      "> Generated client-side from self-entered monthly stack invoices and live Mission Control OS flat-tier pricing (zero third-party vendor estimates, zero data transmitted).",
+    );
+  }
+
+  lines.push(
+    "",
+    "### Agency Sizing & Recommended Tier",
+    `- Internal agency staff seats: ${safeEval.staffSeats}`,
+    `- Active client locations / accounts: ${safeEval.clientLocations}`,
+    "- External Client Portal users (/portal): Unlimited ($0/mo extra, outside Clerk staff seats)",
+    "- Local Rust mc-agent technical SEO & AEO crawls: $0 per-page crawl fees",
+  );
+
+  if (rec.exceedsEnterpriseSeats) {
+    lines.push(
+      `- Recommended tier: ${rec.plan.label} (${PLANS.enterprise.seats}+ seats — custom volume quote required; base ${rec.plan.label} includes ${PLANS.enterprise.seats} seats at ${formatUsdWhole(PLANS.enterprise.priceMonthly)}/mo; contact ${ESTIMATOR_SALES_EMAIL})`,
+      `- Effective Mission Control OS cost per location: Custom quote required above ${PLANS.enterprise.seats} staff seats`,
+    );
+  } else {
+    lines.push(
+      `- Recommended tier: ${rec.plan.label} — ${formatUsdWhole(safeEval.mcMonthlyUsd)}/mo (${formatUsdWhole(safeEval.mcAnnualUsd ?? 0)}/yr) · up to ${rec.includedStaffSeats} Clerk-synced staff seats`,
+      `- Effective Mission Control OS cost per location: ${formatUsdExact(safeEval.mcCostPerLocationMonthlyUsd ?? 0)}/loc/mo (${formatUsdWhole(safeEval.mcMonthlyUsd)} / ${safeEval.clientLocations} ${locWord})`,
+    );
+  }
+
+  lines.push(
+    "",
+    `### Current Monthly Stack Invoices (${isIllustrative ? "Illustrative Estimate" : "Self-Entered"})`,
+    "| Workflow Category | Mission Control OS Module | Monthly Spend |",
+    "| --- | --- | ---: |",
+  );
+
+  for (const category of ROI_SPEND_CATEGORIES) {
+    lines.push(
+      `| ${category.label} | ${category.mcModule} (\`${category.routeHint}\`) | ${formatUsdWhole(safeEval.monthlySpend[category.id])}/mo |`,
+    );
+  }
+
+  lines.push(
+    `| **Entered Stack Total** | **All 5 modules included in flat tier** | **${formatUsdWhole(safeEval.currentStackMonthlyUsd)}/mo (${formatUsdWhole(safeEval.currentStackAnnualUsd)}/yr)** |`,
+    "",
+    "### Software Invoice Comparison Verdict",
+  );
+
+  if (safeEval.comparisonOutcome === "custom_volume") {
+    lines.push(
+      `- **Verdict:** Custom Enterprise volume quote required above ${PLANS.enterprise.seats} staff seats (${safeEval.staffSeats} seats entered). Annualized Mission Control OS total, net software difference, and per-location Mission Control OS cost are paused so volume pricing is never overstated. Contact ${ESTIMATOR_SALES_EMAIL}.`,
+    );
+  } else if (safeEval.comparisonOutcome === "unentered") {
+    lines.push(
+      `- **Verdict:** No current monthly tool invoices entered ($0/mo). Replace the $0 category fields with your agency's actual monthly billing statements to compare against ${rec.plan.label} (${formatUsdWhole(safeEval.mcMonthlyUsd)}/mo).`,
+    );
+  } else if (safeEval.comparisonOutcome === "lower_with_mc") {
+    lines.push(
+      `- **Verdict${verdictTag}:** Estimated monthly software reduction of **${formatUsdWhole(Math.max(0, safeEval.netMonthlyDifferenceUsd ?? 0))}/mo** (${formatUsdWhole(Math.max(0, safeEval.netAnnualDifferenceUsd ?? 0))}/yr) — based strictly on your entered stack (${formatUsdWhole(safeEval.currentStackMonthlyUsd)}/mo) minus ${rec.plan.label} (${formatUsdWhole(safeEval.mcMonthlyUsd)}/mo).`,
+    );
+  } else if (safeEval.comparisonOutcome === "even") {
+    lines.push(
+      `- **Verdict${verdictTag}:** Cost-neutral match ($0/mo software difference) — your entered stack (${formatUsdWhole(safeEval.currentStackMonthlyUsd)}/mo) matches ${rec.plan.label} (${formatUsdWhole(safeEval.mcMonthlyUsd)}/mo), consolidating workflows with $0 external Client Portal seats and $0 local crawl fees.`,
+    );
+  } else {
+    lines.push(
+      `- **Verdict${verdictTag}:** Your current entered stack (${formatUsdWhole(safeEval.currentStackMonthlyUsd)}/mo) costs **${formatUsdWhole(Math.abs(safeEval.netMonthlyDifferenceUsd ?? 0))}/mo less** (${formatUsdWhole(Math.abs(safeEval.netAnnualDifferenceUsd ?? 0))}/yr less) than ${rec.plan.label} (${formatUsdWhole(safeEval.mcMonthlyUsd)}/mo). Switch only if workflow consolidation, unmetered local crawling, and $0 Client Portal seats justify the difference.`,
+    );
+  }
+
+  lines.push(
+    `- Entered stack cost per location: ${
+      safeEval.currentCostPerLocationMonthlyUsd !== null
+        ? `${formatUsdExact(safeEval.currentCostPerLocationMonthlyUsd)}/loc/mo`
+        : "$0.00/loc/mo (no current invoices entered)"
+    }`,
+    "",
+    "### Optional Reclaimed Delivery Capacity (Separate from Software Invoices)",
+  );
+
+  if (safeEval.monthlyHoursReclaimed > 0) {
+    lines.push(
+      `- Reclaimed delivery time: ${formatHours(safeEval.monthlyHoursReclaimed)} hrs/mo (${formatHours(safeEval.annualHoursReclaimed)} hrs/yr) at ${formatHours(safeEval.hoursSavedPerLocationMonth)} hrs/location/month across ${safeEval.clientLocations} ${locWord}`,
+    );
+    if (safeEval.monthlyCapacityValueUsd !== null && safeEval.annualCapacityValueUsd !== null) {
+      lines.push(
+        `- Self-entered billable rate (${formatUsdWhole(safeEval.hourlyRateUsd)}/hr): ${formatUsdExact(safeEval.monthlyCapacityValueUsd)}/mo (${formatUsdExact(safeEval.annualCapacityValueUsd)}/yr) — tracked strictly separate from software invoice math`,
+      );
+    } else {
+      lines.push(
+        "- Billable rate not entered ($0/hr) — reclaimed hours are tracked strictly separate from software invoice math",
+      );
+    }
+  } else {
+    lines.push(
+      "- Not modeled (0 hrs/location/month entered; always tracked strictly separate from software invoice math)",
+    );
+  }
+
+  lines.push("", "### Published Mission Control OS Flat Monthly Plans");
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${plan.label}: ${formatUsdWhole(plan.priceMonthly)}/mo — up to ${plan.seats} agency staff seats (${plan.summary})`,
+    );
+  }
+  lines.push(
+    "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
+    `- Custom 100+ seat inquiries: ${ESTIMATOR_SALES_EMAIL}`,
+  );
+
+  return lines.join("\n");
+}
