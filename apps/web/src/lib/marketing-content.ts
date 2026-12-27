@@ -290,7 +290,7 @@ export const FOR_AGENCIES_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "How can our operations team plan a zero-downtime agency migration before switching?",
     answer:
-      "Use the interactive Stack Consolidation Builder (#stack-consolidation) and Agency Switch & Launch Readiness Checklist (#migration-checklist) on /for-agencies and /docs to scope replaced workflows, verify local Rust mc-agent and /portal readiness steps purely client-side, and onboard one client at a time without halting live delivery.",
+      "Use the interactive Stack Consolidation Builder (#stack-consolidation) — which links directly to the #roi-worksheet proposal calculator — and the Agency Switch & Launch Readiness Checklist (#migration-checklist) on /for-agencies and /docs to scope replaced workflows, verify local Rust mc-agent and /portal readiness steps, copy a partner-ready Markdown readiness summary purely client-side, and onboard one client at a time without halting live delivery.",
   },
 ];
 
@@ -2556,7 +2556,7 @@ export const DOCS_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Can we build mc-agent CLI commands and rollout checklists before installing the binary?",
     answer:
-      "Yes. The interactive #cli-builder on /docs generates copy-ready commands for paths, crawl, heartbeat, poll, and daemon subcommands plus recurring 1–720 hour schedules purely client-side with zero tokens embedded in command arguments, paired with the interactive #migration-checklist launch readiness tracker.",
+      "Yes. The interactive #cli-builder on /docs generates copy-ready commands for paths, crawl, heartbeat, poll, and daemon subcommands plus recurring 1–720 hour schedules purely client-side with zero tokens embedded in command arguments, paired with the interactive #migration-checklist launch readiness tracker and one-click partner-ready Markdown readiness summary export.",
   },
 ];
 
@@ -2707,7 +2707,7 @@ export const SECURITY_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Can our security reviewers test SSRF and tenant-isolation checks before signing up?",
     answer:
-      "Yes. The interactive #security-inspector on /security runs purely client-side with zero outbound network requests against synthetic examples, letting reviewers inspect outbound webhook SSRF URL validation (HTTPS port 443 public FQDNs, blocking loopback, RFC 1918 private, CGNAT, link-local, and cloud metadata ranges) alongside Clerk Org RBAC, Dual CRM, and /portal grant boundaries.",
+      "Yes. The interactive #security-inspector on /security runs purely client-side with zero outbound network requests against synthetic examples, letting reviewers inspect outbound webhook SSRF URL validation (HTTPS port 443 public FQDNs, blocking loopback, RFC 1918 private, CGNAT, link-local, and cloud metadata ranges) alongside Clerk Org RBAC, Dual CRM, and /portal grant boundaries, and copy a synthetic partner-ready Markdown verification summary for internal review docs.",
   },
 ];
 

@@ -2,7 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
+  FileText,
+  Info,
   Lock,
   RotateCcw,
   Server,
@@ -16,6 +20,7 @@ import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-int
 import {
   AGENCY_ID_BINDING_PRESETS,
   AUX_VERIFIER_MODES,
+  formatSecurityInspectorMarkdown,
   IDEMPOTENCY_PRESETS,
   INSPECTOR_ALLOWED_ORIGINS,
   inspectOperatorAgencyIdBinding,
@@ -31,15 +36,21 @@ import {
   SAME_ORIGIN_PRESETS,
   TENANT_ACTOR_PROFILES,
   WEBHOOK_SSRF_PRESETS,
+  type AgencyIdBindingPresetId,
   type AuxVerifierMode,
+  type IdempotencyPresetId,
   type PlanId,
+  type ResendFromPresetId,
+  type SameOriginPresetId,
+  type SecurityInspectorTabId,
   type TenantActorId,
+  type WebhookSsrfPresetId,
 } from "@/lib/security-inspector";
 
-type InspectorTabId = "ssrf_guard" | "tenant_scope";
+type ExportCopyState = "idle" | "copied" | "manual";
 
 const INSPECTOR_TABS: ReadonlyArray<{
-  readonly id: InspectorTabId;
+  readonly id: SecurityInspectorTabId;
   readonly label: string;
 }> = [
   { id: "ssrf_guard", label: "Outbound Webhook SSRF & Origin Guard" },
@@ -77,14 +88,26 @@ export function SecurityInspectorWidget({
   className?: string;
 }) {
   const baseId = useId();
-  const [activeTab, setActiveTab] = useState<InspectorTabId>("ssrf_guard");
+  const [activeTab, setActiveTab] = useState<SecurityInspectorTabId>("ssrf_guard");
 
   // Tab 1 state (purely in browser memory; never read from or written to URL/storage)
   const [webhookUrlInput, setWebhookUrlInput] = useState<string>(DEFAULT_WEBHOOK_URL);
+  const [lastWebhookPresetId, setLastWebhookPresetId] = useState<WebhookSsrfPresetId>(
+    WEBHOOK_SSRF_PRESETS[0]!.id,
+  );
   const [auxMode, setAuxMode] = useState<AuxVerifierMode>("same_origin");
   const [sameOriginInput, setSameOriginInput] = useState<string>(SAME_ORIGIN_PRESETS[0]!.value);
+  const [lastSameOriginPresetId, setLastSameOriginPresetId] = useState<SameOriginPresetId>(
+    SAME_ORIGIN_PRESETS[0]!.id,
+  );
   const [idempotencyInput, setIdempotencyInput] = useState<string>(IDEMPOTENCY_PRESETS[0]!.value);
+  const [lastIdempotencyPresetId, setLastIdempotencyPresetId] = useState<IdempotencyPresetId>(
+    IDEMPOTENCY_PRESETS[0]!.id,
+  );
   const [resendFromInput, setResendFromInput] = useState<string>(RESEND_FROM_PRESETS[0]!.value);
+  const [lastResendFromPresetId, setLastResendFromPresetId] = useState<ResendFromPresetId>(
+    RESEND_FROM_PRESETS[0]!.id,
+  );
 
   // Tab 2 state (synthetic RFC-2606 actors + Path 2 operator extractValidatedAgencyId tester)
   const [selectedActorId, setSelectedActorId] = useState<TenantActorId>("agency_admin");
@@ -94,19 +117,49 @@ export function SecurityInspectorWidget({
   const [agencyBodyInput, setAgencyBodyInput] = useState<string>(
     AGENCY_ID_BINDING_PRESETS[0]!.bodyVal,
   );
+  const [lastAgencyBindingPresetId, setLastAgencyBindingPresetId] =
+    useState<AgencyIdBindingPresetId>(AGENCY_ID_BINDING_PRESETS[0]!.id);
 
-  // Bottom plan selector state
+  // Bottom plan selector + pure-client Markdown export state
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
     resolveSecurityInspectorPlan(initialPlan),
   );
   const [announcement, setAnnouncement] = useState<string>("");
+  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
 
-  const tabRefs = useRef<Record<InspectorTabId, HTMLButtonElement | null>>({
+  const tabRefs = useRef<Record<SecurityInspectorTabId, HTMLButtonElement | null>>({
     ssrf_guard: null,
     tenant_scope: null,
   });
   const interactedRef = useRef<boolean>(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingManualFocusRef = useRef<boolean>(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals textarea
+  useEffect(() => {
+    if (manualFocusTick > 0 && pendingManualFocusRef.current && previewOpen) {
+      pendingManualFocusRef.current = false;
+      markdownTextareaRef.current?.focus();
+      markdownTextareaRef.current?.select();
+    }
+  }, [manualFocusTick, previewOpen]);
 
   const webhookInspection = useMemo(
     () => inspectOutboundWebhook(webhookUrlInput),
@@ -135,6 +188,85 @@ export function SecurityInspectorWidget({
       TENANT_ACTOR_PROFILES[0]!,
     [selectedActorId],
   );
+
+  // Match inputs against closed-allowlist synthetic presets; custom typed text is NEVER exported
+  const matchedWebhookPreset = useMemo(
+    () => WEBHOOK_SSRF_PRESETS.find((preset) => preset.url === webhookUrlInput) ?? null,
+    [webhookUrlInput],
+  );
+  const matchedSameOriginPreset = useMemo(
+    () => SAME_ORIGIN_PRESETS.find((preset) => preset.value === sameOriginInput) ?? null,
+    [sameOriginInput],
+  );
+  const matchedIdempotencyPreset = useMemo(
+    () => IDEMPOTENCY_PRESETS.find((preset) => preset.value === idempotencyInput) ?? null,
+    [idempotencyInput],
+  );
+  const matchedResendFromPreset = useMemo(
+    () => RESEND_FROM_PRESETS.find((preset) => preset.value === resendFromInput) ?? null,
+    [resendFromInput],
+  );
+  const matchedAgencyBindingPreset = useMemo(
+    () =>
+      AGENCY_ID_BINDING_PRESETS.find(
+        (preset) => preset.headerVal === agencyHeaderInput && preset.bodyVal === agencyBodyInput,
+      ) ?? null,
+    [agencyHeaderInput, agencyBodyInput],
+  );
+
+  const effectiveWebhookPresetId = matchedWebhookPreset?.id ?? lastWebhookPresetId;
+  const effectiveAuxPresetId =
+    auxMode === "same_origin"
+      ? (matchedSameOriginPreset?.id ?? lastSameOriginPresetId)
+      : auxMode === "idempotency"
+        ? (matchedIdempotencyPreset?.id ?? lastIdempotencyPresetId)
+        : (matchedResendFromPreset?.id ?? lastResendFromPresetId);
+  const effectiveAgencyBindingPresetId =
+    matchedAgencyBindingPreset?.id ?? lastAgencyBindingPresetId;
+
+  const customInputOmitted =
+    activeTab === "ssrf_guard"
+      ? matchedWebhookPreset === null ||
+        (auxMode === "same_origin"
+          ? matchedSameOriginPreset === null
+          : auxMode === "idempotency"
+            ? matchedIdempotencyPreset === null
+            : matchedResendFromPreset === null)
+      : matchedAgencyBindingPreset === null;
+
+  const securityMarkdown = useMemo(
+    () =>
+      formatSecurityInspectorMarkdown({
+        activeTab,
+        webhookPresetId: effectiveWebhookPresetId,
+        auxMode,
+        auxPresetId: effectiveAuxPresetId,
+        actorId: selectedActorId,
+        agencyBindingPresetId: effectiveAgencyBindingPresetId,
+        planId: chosenPlan,
+        customInputOmitted,
+      }),
+    [
+      activeTab,
+      effectiveWebhookPresetId,
+      auxMode,
+      effectiveAuxPresetId,
+      selectedActorId,
+      effectiveAgencyBindingPresetId,
+      chosenPlan,
+      customInputOmitted,
+    ],
+  );
+
+  // Reset stale copy feedback whenever exported Markdown changes
+  useEffect(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyState("idle");
+    setExportAnnouncement("");
+  }, [securityMarkdown]);
 
   // Polite debounced status announcement strictly after user interaction
   useEffect(() => {
@@ -165,11 +297,53 @@ export function SecurityInspectorWidget({
     };
   }, [activeTab, webhookInspection, activeActor, agencyBindingVerdict]);
 
-  function selectTab(nextTab: InspectorTabId, focus = false) {
+  function selectTab(nextTab: SecurityInspectorTabId, focus = false) {
     interactedRef.current = true;
     setActiveTab(nextTab);
     if (focus) {
       tabRefs.current[nextTab]?.focus();
+    }
+  }
+
+  async function handleCopySecuritySummary() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setExportAnnouncement("");
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(securityMarkdown);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    const customSuffix = customInputOmitted
+      ? " using active synthetic preset (custom typed input excluded)"
+      : "";
+    if (ok) {
+      setCopyState("copied");
+      setExportAnnouncement(
+        `Copied partner-ready Markdown security verification summary to clipboard${customSuffix}.`,
+      );
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) {
+          setCopyState("idle");
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      pendingManualFocusRef.current = true;
+      setCopyState("manual");
+      setPreviewOpen(true);
+      setManualFocusTick((n) => n + 1);
+      setExportAnnouncement(
+        `Clipboard unavailable. Partner-ready Markdown security summary preview opened below for manual copy${customSuffix}.`,
+      );
     }
   }
 
@@ -213,6 +387,7 @@ export function SecurityInspectorWidget({
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const isPassPreflight = webhookInspection.stage1Verdict === "pass_preflight";
+  const markdownPanelId = `${baseId}-markdown-panel`;
 
   return (
     <section
@@ -330,6 +505,7 @@ export function SecurityInspectorWidget({
                         aria-pressed={isSelected}
                         onClick={() => {
                           interactedRef.current = true;
+                          setLastWebhookPresetId(preset.id);
                           setWebhookUrlInput(preset.url);
                         }}
                         className={`flex min-h-[48px] min-w-0 flex-col items-start justify-center rounded-xl border px-[8px] py-[6px] text-left transition ${
@@ -379,6 +555,7 @@ export function SecurityInspectorWidget({
                       type="button"
                       onClick={() => {
                         interactedRef.current = true;
+                        setLastWebhookPresetId(WEBHOOK_SSRF_PRESETS[0]!.id);
                         setWebhookUrlInput(DEFAULT_WEBHOOK_URL);
                       }}
                       className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-[6px] rounded-xl border border-black/15 bg-white px-[14px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -559,6 +736,7 @@ export function SecurityInspectorWidget({
                           aria-pressed={sameOriginInput === p.value}
                           onClick={() => {
                             interactedRef.current = true;
+                            setLastSameOriginPresetId(p.id);
                             setSameOriginInput(p.value);
                           }}
                           className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-[10px] text-[12px] font-semibold leading-[16px] transition ${
@@ -615,6 +793,7 @@ export function SecurityInspectorWidget({
                           aria-pressed={idempotencyInput === p.value}
                           onClick={() => {
                             interactedRef.current = true;
+                            setLastIdempotencyPresetId(p.id);
                             setIdempotencyInput(p.value);
                           }}
                           className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-[10px] text-[12px] font-semibold leading-[16px] transition ${
@@ -667,6 +846,7 @@ export function SecurityInspectorWidget({
                           aria-pressed={resendFromInput === p.value}
                           onClick={() => {
                             interactedRef.current = true;
+                            setLastResendFromPresetId(p.id);
                             setResendFromInput(p.value);
                           }}
                           className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-[10px] text-[12px] font-semibold leading-[16px] transition ${
@@ -845,6 +1025,7 @@ export function SecurityInspectorWidget({
                           aria-pressed={isActive}
                           onClick={() => {
                             interactedRef.current = true;
+                            setLastAgencyBindingPresetId(preset.id);
                             setAgencyHeaderInput(preset.headerVal);
                             setAgencyBodyInput(preset.bodyVal);
                           }}
@@ -966,11 +1147,182 @@ export function SecurityInspectorWidget({
               )}
             </div>
           </div>
+          {/* Pure-Client Partner-Ready Security Verification Markdown Export */}
+          <div className="space-y-[10px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] dark:border-white/10 dark:bg-zinc-950/70">
+            <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
+                Share security verification proof with technical reviewers
+              </p>
+              <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
+                <span
+                  aria-hidden={copyState !== "idle" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
+                    copyState === "idle"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Markdown for security reviews or Notion
+                </span>
+                <span
+                  aria-hidden={copyState !== "copied" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                    copyState === "copied"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Copied Markdown to clipboard
+                </span>
+                <span
+                  aria-hidden={copyState !== "manual" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                    copyState === "manual"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Select &amp; copy below
+                </span>
+              </div>
+            </div>
+
+            {/* Zero-CLS stacked synthetic-only privacy disclosure */}
+            <div className="grid min-w-0 grid-cols-1">
+              <div
+                aria-hidden={!customInputOmitted ? "true" : undefined}
+                className={`col-start-1 row-start-1 flex items-start gap-[8px] rounded-xl border border-amber-300 bg-amber-50 px-[10px] py-[8px] text-[12px] font-medium leading-[17px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 ${
+                  customInputOmitted
+                    ? "visible"
+                    : "invisible pointer-events-none select-none"
+                }`}
+              >
+                <Info className="mt-[1px] h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>
+                  Custom typed input stays strictly in browser memory — Markdown export reflects the
+                  active synthetic preset only.
+                </span>
+              </div>
+              <div
+                aria-hidden={customInputOmitted ? "true" : undefined}
+                className={`col-start-1 row-start-1 flex items-start gap-[8px] rounded-xl border border-black/[0.08] bg-white px-[10px] py-[8px] text-[12px] font-medium leading-[17px] text-zinc-700 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 ${
+                  !customInputOmitted
+                    ? "visible"
+                    : "invisible pointer-events-none select-none"
+                }`}
+              >
+                <CheckCircle2
+                  className="mt-[1px] h-[15px] w-[15px] shrink-0 text-emerald-700 dark:text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  Active synthetic scenario ready — exports deterministic guardrails with zero live
+                  credentials, zero PII, and zero network calls.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap">
+              <button
+                type="button"
+                aria-label={
+                  copyState === "copied"
+                    ? "Copied summary — security verification Markdown"
+                    : "Copy security summary as Markdown"
+                }
+                onClick={() => void handleCopySecuritySummary()}
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+              >
+                <span className="grid grid-cols-1 place-items-center">
+                  <span
+                    aria-hidden={copyState === "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      copyState === "copied"
+                        ? "invisible pointer-events-none select-none"
+                        : "visible"
+                    }`}
+                  >
+                    <Copy className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copy security summary</span>
+                  </span>
+                  <span
+                    aria-hidden={copyState !== "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                      copyState === "copied"
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copied summary</span>
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                aria-expanded={previewOpen}
+                aria-controls={markdownPanelId}
+                onClick={() => setPreviewOpen((prev) => !prev)}
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+              >
+                <span className="grid grid-cols-1 place-items-center">
+                  <span
+                    aria-hidden={previewOpen ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      previewOpen
+                        ? "invisible pointer-events-none select-none"
+                        : "visible"
+                    }`}
+                  >
+                    <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Preview Markdown</span>
+                  </span>
+                  <span
+                    aria-hidden={!previewOpen ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      previewOpen
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Hide Markdown</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div
+              id={markdownPanelId}
+              hidden={!previewOpen}
+              className={previewOpen ? "mt-[10px]" : "hidden"}
+            >
+              <textarea
+                ref={markdownTextareaRef}
+                readOnly
+                rows={10}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Partner-ready security verification Markdown summary"
+                value={securityMarkdown}
+                onFocus={(e) => e.currentTarget.select()}
+                className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-white p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+              />
+              <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                Pure-client synthetic verification brief mirroring convex/lib/security.ts — zero
+                network requests, zero credentials or PII.
+              </p>
+            </div>
+          </div>
         </div>
 
-        {/* Dedicated polite status region — announces only after user interaction */}
+        {/* Dedicated polite status regions — live evaluation & clipboard export never collide */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
+        </p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {exportAnnouncement}
         </p>
       </div>
     </section>

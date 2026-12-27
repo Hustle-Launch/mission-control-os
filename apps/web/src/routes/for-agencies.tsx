@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -61,6 +61,17 @@ function ForAgenciesPage() {
     initialStaffSeatsForPlan(search.plan ?? null),
   );
   const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const prevUrlPlanRef = useRef(search.plan ?? null);
+  useEffect(() => {
+    const nextPlan = search.plan ?? null;
+    if (nextPlan !== prevUrlPlanRef.current) {
+      prevUrlPlanRef.current = nextPlan;
+      setEstimatorPlan(null);
+      if (nextPlan) {
+        setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
+      }
+    }
+  }, [search.plan]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
@@ -232,6 +243,7 @@ function ForAgenciesPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_stack"
+          showRoiWorksheetLink
           onPlanChange={setEstimatorPlan}
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />

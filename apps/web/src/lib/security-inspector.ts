@@ -712,8 +712,26 @@ export function inspectOperatorAgencyIdBinding(
 /* RFC-2606 / RFC-5737 / RFC-1918 / RFC-4291 Synthetic Presets                */
 /* -------------------------------------------------------------------------- */
 
+export const SECURITY_INSPECTOR_TABS = ["ssrf_guard", "tenant_scope"] as const;
+export type SecurityInspectorTabId = (typeof SECURITY_INSPECTOR_TABS)[number];
+
+export const WEBHOOK_SSRF_PRESET_IDS = [
+  "valid_rfc2606",
+  "blocked_http",
+  "blocked_loopback",
+  "blocked_metadata",
+  "blocked_ipv4_mapped_v6",
+  "blocked_hex_ip",
+  "blocked_creds",
+  "blocked_port",
+  "blocked_internal_host",
+  "blocked_rfc5737",
+] as const;
+
+export type WebhookSsrfPresetId = (typeof WEBHOOK_SSRF_PRESET_IDS)[number];
+
 export type WebhookSsrfPreset = {
-  readonly id: string;
+  readonly id: WebhookSsrfPresetId;
   readonly label: string;
   readonly expectedVerdict: "pass_preflight" | "blocked";
   readonly url: string;
@@ -1128,7 +1146,322 @@ export const TENANT_ACTOR_PROFILES: ReadonlyArray<TenantActorProfile> = [
   },
 ] as const;
 
-export function resolveSecurityInspectorPlan(raw?: PlanId | null): PlanId {
-  if (raw === "starter" || raw === "pro" || raw === "enterprise") return raw;
+export type SameOriginPresetId = (typeof SAME_ORIGIN_PRESETS)[number]["id"];
+export type IdempotencyPresetId = (typeof IDEMPOTENCY_PRESETS)[number]["id"];
+export type ResendFromPresetId = (typeof RESEND_FROM_PRESETS)[number]["id"];
+export type AgencyIdBindingPresetId = (typeof AGENCY_ID_BINDING_PRESETS)[number]["id"];
+export type AuxVerifierPresetId =
+  | SameOriginPresetId
+  | IdempotencyPresetId
+  | ResendFromPresetId;
+
+const SECURITY_INSPECTOR_TAB_SET: ReadonlySet<string> = new Set(SECURITY_INSPECTOR_TABS);
+const WEBHOOK_SSRF_PRESET_SET: ReadonlySet<string> = new Set(WEBHOOK_SSRF_PRESET_IDS);
+const AUX_VERIFIER_MODE_SET: ReadonlySet<string> = new Set(AUX_VERIFIER_MODES);
+const TENANT_ACTOR_SET: ReadonlySet<string> = new Set(TENANT_ACTOR_IDS);
+const AGENCY_ID_BINDING_PRESET_SET: ReadonlySet<string> = new Set(
+  AGENCY_ID_BINDING_PRESETS.map((p) => p.id),
+);
+const SAME_ORIGIN_PRESET_SET: ReadonlySet<string> = new Set(SAME_ORIGIN_PRESETS.map((p) => p.id));
+const IDEMPOTENCY_PRESET_SET: ReadonlySet<string> = new Set(IDEMPOTENCY_PRESETS.map((p) => p.id));
+const RESEND_FROM_PRESET_SET: ReadonlySet<string> = new Set(RESEND_FROM_PRESETS.map((p) => p.id));
+
+/** Prototype-safe membership checks against closed security-inspector scenario allowlists. */
+export function isSecurityInspectorTabId(value: unknown): value is SecurityInspectorTabId {
+  return typeof value === "string" && SECURITY_INSPECTOR_TAB_SET.has(value);
+}
+
+export function isWebhookSsrfPresetId(value: unknown): value is WebhookSsrfPresetId {
+  return typeof value === "string" && WEBHOOK_SSRF_PRESET_SET.has(value);
+}
+
+export function isAuxVerifierMode(value: unknown): value is AuxVerifierMode {
+  return typeof value === "string" && AUX_VERIFIER_MODE_SET.has(value);
+}
+
+export function isTenantActorId(value: unknown): value is TenantActorId {
+  return typeof value === "string" && TENANT_ACTOR_SET.has(value);
+}
+
+export function isAgencyIdBindingPresetId(value: unknown): value is AgencyIdBindingPresetId {
+  return typeof value === "string" && AGENCY_ID_BINDING_PRESET_SET.has(value);
+}
+
+export function getWebhookSsrfPreset(rawId: unknown): WebhookSsrfPreset | null {
+  if (!isWebhookSsrfPresetId(rawId)) return null;
+  return WEBHOOK_SSRF_PRESETS.find((preset) => preset.id === rawId) ?? null;
+}
+
+export function getAuxVerifierPreset(
+  mode: AuxVerifierMode,
+  rawId: unknown,
+): { readonly id: AuxVerifierPresetId; readonly label: string; readonly value: string } {
+  if (mode === "same_origin") {
+    if (typeof rawId === "string" && SAME_ORIGIN_PRESET_SET.has(rawId)) {
+      const matched = SAME_ORIGIN_PRESETS.find((p) => p.id === rawId);
+      if (matched) return matched;
+    }
+    return SAME_ORIGIN_PRESETS[0]!;
+  }
+  if (mode === "idempotency") {
+    if (typeof rawId === "string" && IDEMPOTENCY_PRESET_SET.has(rawId)) {
+      const matched = IDEMPOTENCY_PRESETS.find((p) => p.id === rawId);
+      if (matched) return matched;
+    }
+    return IDEMPOTENCY_PRESETS[0]!;
+  }
+  if (typeof rawId === "string" && RESEND_FROM_PRESET_SET.has(rawId)) {
+    const matched = RESEND_FROM_PRESETS.find((p) => p.id === rawId);
+    if (matched) return matched;
+  }
+  return RESEND_FROM_PRESETS[0]!;
+}
+
+export function getTenantActorProfile(rawId: unknown): TenantActorProfile | null {
+  if (!isTenantActorId(rawId)) return null;
+  return TENANT_ACTOR_PROFILES.find((actor) => actor.id === rawId) ?? null;
+}
+
+export function getAgencyIdBindingPreset(
+  rawId: unknown,
+): (typeof AGENCY_ID_BINDING_PRESETS)[number] | null {
+  if (!isAgencyIdBindingPresetId(rawId)) return null;
+  return AGENCY_ID_BINDING_PRESETS.find((preset) => preset.id === rawId) ?? null;
+}
+
+export function resolveSecurityInspectorPlan(raw?: unknown): PlanId {
+  if (typeof raw === "string") {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "starter" || normalized === "pro" || normalized === "enterprise") {
+      return normalized;
+    }
+  }
   return "pro";
+}
+
+function sanitizeSecurityMarkdownText(raw: string): string {
+  return raw
+    .replaceAll("\r", "\\r")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\t", "\\t")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replaceAll("<", "(")
+    .replaceAll(">", ")");
+}
+
+function sanitizeSecurityTableCell(raw: string): string {
+  return sanitizeSecurityMarkdownText(raw).replaceAll("|", "\\|");
+}
+
+function pickOwnInspectorField(
+  source: unknown,
+  key: keyof SecurityInspectorMarkdownInput,
+): unknown {
+  if (source !== null && typeof source === "object" && !Array.isArray(source)) {
+    const record = source as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      return record[key];
+    }
+  }
+  return undefined;
+}
+
+export type SecurityInspectorMarkdownInput = {
+  readonly activeTab?: unknown;
+  readonly webhookPresetId?: unknown;
+  readonly auxMode?: unknown;
+  readonly auxPresetId?: unknown;
+  readonly actorId?: unknown;
+  readonly agencyBindingPresetId?: unknown;
+  readonly planId?: unknown;
+  readonly customInputOmitted?: unknown;
+};
+
+const AUX_MODE_DISPLAY_LABELS: Record<AuxVerifierMode, string> = {
+  same_origin: "Same-Origin Redirect",
+  idempotency: "Idempotency Key",
+  resend_from: "Resend From Header",
+};
+
+/**
+ * Pure, deterministic, zero-PII partner-ready Markdown verification summary generator for
+ * `#security-inspector` (`/security`).
+ *
+ * Accepts strictly closed-allowlist synthetic scenario IDs only (never interpolating user-entered
+ * free text, credentials, internal hosts, or PII). Every output string is sanitized against raw
+ * control characters, angle brackets, and Markdown table injection, grounded 1:1 in
+ * `convex/lib/security.ts`, `convex/lib/auth.ts`, `convex/lib/tenant.ts`, `convex/webhooks.ts`,
+ * `convex/http.ts`, and `PLANS`.
+ */
+export function formatSecurityInspectorMarkdown(
+  input: SecurityInspectorMarkdownInput = {},
+): string {
+  const rawTab = pickOwnInspectorField(input, "activeTab");
+  const safeTab: SecurityInspectorTabId = isSecurityInspectorTabId(rawTab)
+    ? rawTab
+    : "ssrf_guard";
+
+  const webhookPreset =
+    getWebhookSsrfPreset(pickOwnInspectorField(input, "webhookPresetId")) ??
+    WEBHOOK_SSRF_PRESETS[0]!;
+
+  const rawAuxMode = pickOwnInspectorField(input, "auxMode");
+  const safeAuxMode: AuxVerifierMode = isAuxVerifierMode(rawAuxMode)
+    ? rawAuxMode
+    : "same_origin";
+  const auxPreset = getAuxVerifierPreset(
+    safeAuxMode,
+    pickOwnInspectorField(input, "auxPresetId"),
+  );
+
+  const actor =
+    getTenantActorProfile(pickOwnInspectorField(input, "actorId")) ??
+    TENANT_ACTOR_PROFILES[0]!;
+
+  const agencyBindingPreset =
+    getAgencyIdBindingPreset(pickOwnInspectorField(input, "agencyBindingPresetId")) ??
+    AGENCY_ID_BINDING_PRESETS[0]!;
+
+  const safePlanId = resolveSecurityInspectorPlan(pickOwnInspectorField(input, "planId"));
+  const selectedPlan = PLANS[safePlanId];
+  const isCustomInputOmitted = pickOwnInspectorField(input, "customInputOmitted") === true;
+
+  const lines: string[] = [
+    "## Mission Control OS — Security & Multi-Tenant Verification Summary",
+    "",
+    "> Generated client-side from deterministic synthetic test scenarios mirroring `convex/lib/security.ts`, `convex/lib/auth.ts`, `convex/lib/tenant.ts`, `convex/webhooks.ts`, and `convex/http.ts` (zero live credentials, zero PII, zero outbound network requests).",
+  ];
+
+  if (isCustomInputOmitted) {
+    lines.push(
+      "> **Custom Input Excluded:** Browser-typed text is omitted to prevent leaking internal hostnames, credentials, or PII. The verdicts below reflect the active synthetic preset only.",
+    );
+  }
+
+  if (safeTab === "ssrf_guard") {
+    const webhookInspection = inspectOutboundWebhook(webhookPreset.url);
+    const auxVerdict =
+      safeAuxMode === "same_origin"
+        ? inspectSameOriginRedirect(auxPreset.value)
+        : safeAuxMode === "idempotency"
+          ? inspectWebhookIdempotency(auxPreset.value)
+          : inspectResendFrom(auxPreset.value);
+
+    lines.push(
+      "",
+      "### Outbound Webhook SSRF Pre-Flight Verdict (Synthetic Scenario)",
+      `- Synthetic preset: ${sanitizeSecurityMarkdownText(webhookPreset.label)} (${sanitizeSecurityMarkdownText(webhookPreset.category)})`,
+      `- Synthetic target vector: \`${sanitizeSecurityMarkdownText(webhookPreset.url)}\``,
+      `- Stage 1 verdict: **${sanitizeSecurityMarkdownText(webhookInspection.verdictBadge)}**`,
+      `- Enforcing guard: \`${sanitizeSecurityMarkdownText(webhookInspection.guardSymbol)}\``,
+    );
+
+    if (webhookInspection.exactError) {
+      lines.push(
+        `- Rejection reason: ${sanitizeSecurityMarkdownText(webhookInspection.exactError)}`,
+      );
+    }
+    if (webhookInspection.normalizedIpv4) {
+      lines.push(
+        `- Normalized IPv4 address: \`${sanitizeSecurityMarkdownText(webhookInspection.normalizedIpv4)}\``,
+      );
+    }
+
+    lines.push(
+      "",
+      "| Guard Check | Stage | Status | Detail |",
+      "| --- | --- | --- | --- |",
+    );
+
+    for (const check of webhookInspection.checks) {
+      const stageText =
+        check.stage === "stage_1_preflight" ? "Stage 1 Pre-Flight" : "Stage 2 Server";
+      const statusText =
+        check.status === "pass"
+          ? "PASS"
+          : check.status === "fail"
+            ? "BLOCKED"
+            : "SERVER-ONLY";
+      lines.push(
+        `| ${sanitizeSecurityTableCell(check.label)} | ${stageText} | ${statusText} | ${sanitizeSecurityTableCell(check.detail)} |`,
+      );
+    }
+
+    lines.push(
+      "",
+      `- Stage 2 server delivery guard: ${sanitizeSecurityMarkdownText(webhookInspection.serverStage2Note)}`,
+      "",
+      "### Companion Guard Verifier (Synthetic Scenario)",
+      `- Verifier: ${AUX_MODE_DISPLAY_LABELS[safeAuxMode]}`,
+      `- Synthetic preset: ${sanitizeSecurityMarkdownText(auxPreset.label)}`,
+      `- Synthetic input: \`${sanitizeSecurityMarkdownText(auxPreset.value)}\``,
+      `- Verdict: **${sanitizeSecurityMarkdownText(auxVerdict.badge)}**`,
+      `- Guard reference: \`${sanitizeSecurityMarkdownText(auxVerdict.sourceRef)}\``,
+      `- Detail: ${sanitizeSecurityMarkdownText(auxVerdict.detail)}`,
+    );
+  } else {
+    const bindingVerdict = inspectOperatorAgencyIdBinding(
+      agencyBindingPreset.headerVal,
+      agencyBindingPreset.bodyVal,
+    );
+    const headerDisplay = agencyBindingPreset.headerVal
+      ? `\`${sanitizeSecurityMarkdownText(agencyBindingPreset.headerVal)}\``
+      : "(empty)";
+    const bodyDisplay = agencyBindingPreset.bodyVal
+      ? `\`${sanitizeSecurityMarkdownText(agencyBindingPreset.bodyVal)}\``
+      : "(empty)";
+
+    lines.push(
+      "",
+      "### Multi-Tenant Workspace & Role Scope Matrix (Synthetic Actor)",
+      `- Synthetic actor: ${sanitizeSecurityMarkdownText(actor.title)}`,
+      `- Seat & isolation model: ${sanitizeSecurityMarkdownText(actor.seatModel)}`,
+      `- Synthetic identity: \`${sanitizeSecurityMarkdownText(actor.syntheticIdentity)}\``,
+      `- Scope summary: ${sanitizeSecurityMarkdownText(actor.summary)}`,
+      "",
+      "#### Authorization Boundary Checks",
+    );
+
+    for (const row of actor.rows) {
+      lines.push(
+        `- **[${row.verdict}] ${sanitizeSecurityMarkdownText(row.resource)}** (Scope: ${sanitizeSecurityMarkdownText(row.tenantScope)}) — Guard: \`${sanitizeSecurityMarkdownText(row.serverGuard)}\`. ${sanitizeSecurityMarkdownText(row.explanation)}`,
+      );
+    }
+
+    lines.push(
+      "",
+      "### Path 2 Operator agencyId Binding Check (Synthetic Scenario)",
+      `- Synthetic preset: ${sanitizeSecurityMarkdownText(agencyBindingPreset.label)}`,
+      `- X-MC-Agency-Id header: ${headerDisplay}`,
+      `- Request body agencyId: ${bodyDisplay}`,
+      `- Verdict: **${sanitizeSecurityMarkdownText(bindingVerdict.badge)}**`,
+      `- Guard reference: \`${sanitizeSecurityMarkdownText(bindingVerdict.sourceRef)}\``,
+      `- Detail: ${sanitizeSecurityMarkdownText(bindingVerdict.detail)}`,
+    );
+  }
+
+  lines.push(
+    "",
+    "### Shipped Server-Side Guardrails Summary",
+    "- Outbound webhook SSRF defense (`convex/lib/security.ts` & `convex/webhooks.ts`): `validateOutboundWebhookUrl`, `parseIpv4Numeric`, `parseIpv6Groups`, and `isPrivateOrReservedIp` enforce HTTPS port 443 public FQDNs and reject loopback, RFC 1918 private, CGNAT, link-local/cloud metadata, RFC 5737, alternate numeric IP encodings, IPv6 literals, and embedded credentials; Stage 2 validates all DNS A/AAAA records, pins the TLS socket, blocks 3xx redirects, and caps payloads at 64 KB / 10s (SSRF-hardened HTTPS-only, not HMAC-signed).",
+    "- Origin, header & binding validators (`convex/lib/security.ts`): `validateSameOriginUrl`, `validateWebhookIdempotencyKey`, `validateResendFromAddress`, and `extractValidatedAgencyId` enforce strict callback origins, CRLF-free idempotency keys, non-sandbox sender addresses, and fail-closed operator agencyId matching.",
+    "- Multi-tenant isolation & crawler privacy (`convex/lib/auth.ts`, `convex/lib/tenant.ts`, `convex/http.ts`): 1:1 Clerk Organization isolation (`agencies.by_clerkOrg`), server-side Admin RBAC (`requireAgencyAdmin`), partitioned Dual CRM (`agency` vs `client`), verified-email `$0` `/portal` grants outside Clerk staff seats, SHA-256 hashed per-agency `mc-agent` tokens, and strict HTTP response headers (`HSTS`, `CSP frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`).",
+    "",
+    "### Plan Tier & Source Audit Links",
+    `- Selected flat tier: ${selectedPlan.label} — $${selectedPlan.priceMonthly}/mo (up to ${selectedPlan.seats} Clerk-synced staff seats; every security control included on all tiers + unlimited $0 external Client Portal users)`,
+  );
+
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${plan.label}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizeSecurityMarkdownText(plan.summary)})`,
+    );
+  }
+  lines.push(
+    "- Security architecture & inspector: https://mc.hustlelaunch.com/security",
+    "- Open-source repository: https://github.com/Hustle-Launch/mission-control-os",
+    "- Security & Enterprise (100+ seats) inquiries: sales@hustlelaunch.com",
+  );
+
+  return lines.join("\n");
 }

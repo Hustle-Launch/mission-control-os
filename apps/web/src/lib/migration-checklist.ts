@@ -104,10 +104,19 @@ export function isMigrationChecklistItemId(value: unknown): value is MigrationCh
   return typeof value === "string" && CHECKLIST_ITEM_SET.has(value);
 }
 
-/** Deduplicate and order checked item IDs fail-closed (drops prototype keys & unknowns). */
+function isSafeIterable(value: unknown): value is Iterable<unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { readonly [Symbol.iterator]?: unknown })[Symbol.iterator] === "function"
+  );
+}
+
+/** Deduplicate and order checked item IDs fail-closed (drops non-iterables, strings, prototype keys & unknowns). */
 export function normalizeChecklistItemIds(
-  raw: Iterable<unknown>,
+  raw: unknown,
 ): MigrationChecklistItemId[] {
+  if (!isSafeIterable(raw)) return [];
   const seen = new Set<MigrationChecklistItemId>();
   for (const item of raw) {
     if (isMigrationChecklistItemId(item)) {
@@ -130,7 +139,7 @@ export function normalizeMigrationSeatBand(raw?: unknown): PlanId {
 
 /** Evaluate deterministic launch readiness + `PLANS` tier recommendation. */
 export function evaluateMigrationReadiness(
-  rawCheckedIds: Iterable<unknown>,
+  rawCheckedIds: unknown,
   rawPlanBand: unknown = "pro",
 ): MigrationReadinessSummary {
   const checkedIds = normalizeChecklistItemIds(rawCheckedIds);
@@ -176,4 +185,112 @@ export function evaluateMigrationReadiness(
     seatRangeLabel: band.seatRangeLabel,
     salesEmail: ESTIMATOR_SALES_EMAIL,
   };
+}
+
+function sanitizeChecklistMarkdownText(raw: string): string {
+  return raw
+    .replaceAll("->", "→")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replaceAll("<", "(")
+    .replaceAll(">", ")")
+    .trim();
+}
+
+export type MigrationChecklistMarkdownInput =
+  | { readonly checkedIds?: unknown; readonly planId?: unknown }
+  | Iterable<unknown>
+  | null
+  | undefined;
+
+/**
+ * Pure, deterministic, zero-PII partner-ready Markdown launch readiness summary for
+ * `#migration-checklist` (`/for-agencies` and `/docs`).
+ *
+ * Re-validates all inputs fail-closed via `evaluateMigrationReadiness` (discarding forged
+ * derived counts, prices, labels, non-iterables, strings, and prototype payloads), grounds
+ * every tier price and seat cap strictly in `PLANS`, and never interpolates free-text input.
+ */
+export function formatMigrationChecklistMarkdown(
+  summaryOrCheckedIds: MigrationChecklistMarkdownInput = [],
+  rawPlanBand?: unknown,
+): string {
+  let safeCheckedInput: unknown = [];
+  let safePlanInput: unknown = rawPlanBand;
+
+  if (isSafeIterable(summaryOrCheckedIds)) {
+    safeCheckedInput = summaryOrCheckedIds;
+  } else if (summaryOrCheckedIds !== null && typeof summaryOrCheckedIds === "object") {
+    const record = summaryOrCheckedIds as Record<string, unknown>;
+    if (Object.prototype.hasOwnProperty.call(record, "checkedIds")) {
+      safeCheckedInput = record.checkedIds;
+    }
+    if (safePlanInput === undefined && Object.prototype.hasOwnProperty.call(record, "planId")) {
+      safePlanInput = record.planId;
+    }
+  }
+
+  const summary = evaluateMigrationReadiness(safeCheckedInput, safePlanInput);
+  const checkedSet = new Set<MigrationChecklistItemId>(summary.checkedIds);
+  const completedItems = MIGRATION_CHECKLIST_ITEMS.filter((item) => checkedSet.has(item.id));
+  const remainingItems = MIGRATION_CHECKLIST_ITEMS.filter((item) => !checkedSet.has(item.id));
+
+  const lines: string[] = [
+    "## Mission Control OS — Agency Switch & Launch Readiness Summary",
+    "",
+    "> Generated client-side from the Mission Control OS launch readiness checklist (zero PII, zero data transmitted, grounded in live flat-tier pricing).",
+    "",
+    "### Launch Readiness Status",
+    `- Completion: ${summary.checkedCount} of ${summary.totalCount} prerequisites confirmed (${summary.percentComplete}%)`,
+    `- Readiness stage: ${sanitizeChecklistMarkdownText(summary.stageLabel)}`,
+    `- Next recommended prerequisite: ${
+      summary.nextStepTitle
+        ? sanitizeChecklistMarkdownText(summary.nextStepTitle)
+        : "None — all 5 launch prerequisites confirmed"
+    }`,
+    "",
+    "### Target Flat Monthly Tier",
+    `- Selected tier: ${summary.plan.label} — $${summary.plan.priceMonthly}/mo (up to ${summary.plan.seats} Clerk-synced staff seats · ${sanitizeChecklistMarkdownText(summary.seatRangeLabel)})`,
+    "- External Client Portal users (/portal): Unlimited ($0/mo extra, outside Clerk staff seats)",
+    "- Local Rust mc-agent technical SEO & AEO crawls: $0 per-page crawl fees",
+    "- Included modules: Local crawler, Dual Agency & Client CRM, delivery projects & tasks, look-ahead social calendar, saved reports, automations, and /portal",
+    "",
+    `### Completed Prerequisites (${completedItems.length} of ${summary.totalCount})`,
+  ];
+
+  if (completedItems.length === 0) {
+    lines.push("- None confirmed yet.");
+  } else {
+    for (const item of completedItems) {
+      lines.push(
+        `- [x] ${sanitizeChecklistMarkdownText(item.title)} (\`${sanitizeChecklistMarkdownText(item.routeHint)}\`)`,
+      );
+    }
+  }
+
+  lines.push("", `### Remaining Prerequisites (${remainingItems.length} of ${summary.totalCount})`);
+
+  if (remainingItems.length === 0) {
+    lines.push("- None remaining — launch your workspace free and walk through /onboarding.");
+  } else {
+    for (const item of remainingItems) {
+      lines.push(
+        `- [ ] ${sanitizeChecklistMarkdownText(item.title)} (\`${sanitizeChecklistMarkdownText(item.routeHint)}\`)`,
+      );
+    }
+  }
+
+  lines.push("", "### Published Mission Control OS Flat Monthly Plans");
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${plan.label}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizeChecklistMarkdownText(plan.summary)})`,
+    );
+  }
+  lines.push(
+    "- Explore free without a credit card: https://mc.hustlelaunch.com/docs",
+    `- Custom 100+ seat inquiries: ${summary.salesEmail}`,
+  );
+
+  return lines.join("\n");
 }

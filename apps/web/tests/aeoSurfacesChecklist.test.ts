@@ -41,6 +41,7 @@ import {
 import {
   CHECKLIST_ITEM_IDS,
   evaluateMigrationReadiness,
+  formatMigrationChecklistMarkdown,
   isMigrationChecklistItemId,
   MIGRATION_CHECKLIST_ITEMS,
   MIGRATION_SEAT_BANDS,
@@ -297,6 +298,150 @@ describe("Interactive pure-client Agency Switch & Launch Readiness Checklist (#m
     expect(done.planId).toBe("enterprise");
     expect(done.plan.priceMonthly).toBe(PLANS.enterprise.priceMonthly);
     expect(done.plan.seats).toBe(PLANS.enterprise.seats);
+
+    // Non-iterable & string inputs fail closed to [] instead of throwing TypeError
+    for (const nonIter of [null, undefined, 42, true, false, "clerk_seats", {}, Object.create(null)]) {
+      expect(normalizeChecklistItemIds(nonIter)).toEqual([]);
+      expect(evaluateMigrationReadiness(nonIter, "pro").checkedCount).toBe(0);
+    }
+  });
+
+  test("formatMigrationChecklistMarkdown covers all stages, PLANS tiers, forged summaries, and adversarial/XSS/control-char safety", () => {
+    const controlCharsRe = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r]/;
+    const htmlTagRe = /<[a-z!/]|<\/?[a-z][^>]*>/i;
+    const inlineAngleRe = /<|(?:^|[^^])(?<=.)>/m;
+    const mdLinkRe = /\[[^\]]*\]\([^)]*\)/;
+    const allowedDollars = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const competitorBrands = [
+      "brightlocal",
+      "whitespark",
+      "semrush",
+      "ahrefs",
+      "screaming frog",
+      "sitebulb",
+      "gohighlevel",
+      "agencyanalytics",
+      "hubspot",
+      "monday.com",
+      "asana",
+      "sprout social",
+      "basecamp",
+      "looker",
+    ];
+
+    function assertSafeChecklistMarkdown(md: string) {
+      expect(controlCharsRe.test(md)).toBe(false);
+      expect(htmlTagRe.test(md)).toBe(false);
+      expect(inlineAngleRe.test(md)).toBe(false);
+      expect(mdLinkRe.test(md)).toBe(false);
+      expect(/\b(wrr|mrr|arr)\b/i.test(md)).toBe(false);
+      expect(
+        /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i.test(
+          md,
+        ),
+      ).toBe(false);
+      expect(
+        /\b(soc\s*(?:2|ii)|iso(?:\/iec)?\s*27001|hipaa|pci(?:\s*-?\s*dss)?|fedramp|hitrust)\b/i.test(
+          md,
+        ),
+      ).toBe(false);
+      for (const brand of competitorBrands) {
+        expect(md.toLowerCase()).not.toContain(brand);
+      }
+      for (const amt of md.match(dollarRe) ?? []) {
+        expect(allowedDollars.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      expect(md).toContain(
+        `Starter: $${PLANS.starter.priceMonthly}/mo — up to ${PLANS.starter.seats} agency staff seats`,
+      );
+      expect(md).toContain(
+        `Agency Pro: $${PLANS.pro.priceMonthly}/mo — up to ${PLANS.pro.seats} agency staff seats`,
+      );
+      expect(md).toContain(
+        `Enterprise: $${PLANS.enterprise.priceMonthly}/mo — up to ${PLANS.enterprise.seats} agency staff seats`,
+      );
+      expect(md).toContain("Unlimited ($0/mo extra, outside Clerk staff seats)");
+      expect(md).toContain("$0 per-page crawl fees");
+      expect(md).toContain("https://mc.hustlelaunch.com/docs");
+      expect(md).toContain("sales@hustlelaunch.com");
+    }
+
+    // 1. 0/5 starting (Starter)
+    const zeroMd = formatMigrationChecklistMarkdown([], "starter");
+    assertSafeChecklistMarkdown(zeroMd);
+    expect(zeroMd).toContain("0 of 5 prerequisites confirmed (0%)");
+    expect(zeroMd).toContain("Readiness stage: Not started");
+    expect(zeroMd).toContain(`Selected tier: Starter — $${PLANS.starter.priceMonthly}/mo (up to ${PLANS.starter.seats} Clerk-synced staff seats`);
+    expect(zeroMd).toContain("### Completed Prerequisites (0 of 5)\n- None confirmed yet.");
+    expect(zeroMd).toContain("### Remaining Prerequisites (5 of 5)");
+    expect(zeroMd).toContain("/app/portal → /portal");
+
+    // 2. 2/5 in_progress (Agency Pro via summary object)
+    const midSummary = evaluateMigrationReadiness(["clerk_seats", "portal_roster"], "pro");
+    const midMd = formatMigrationChecklistMarkdown(midSummary);
+    assertSafeChecklistMarkdown(midMd);
+    expect(midMd).toContain("2 of 5 prerequisites confirmed (40%)");
+    expect(midMd).toContain("Readiness stage: Core scope mapped");
+    expect(midMd).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo (up to ${PLANS.pro.seats} Clerk-synced staff seats`);
+    expect(midMd).toContain("### Completed Prerequisites (2 of 5)");
+    expect(midMd).toContain("### Remaining Prerequisites (3 of 5)");
+
+    // 3. 4/5 nearly_ready (Enterprise via summary + explicit plan override)
+    const nearlySummary = evaluateMigrationReadiness(
+      ["clerk_seats", "portal_roster", "mc_agent_host", "dual_crm_split"],
+      "starter",
+    );
+    const nearlyMd = formatMigrationChecklistMarkdown(nearlySummary, "enterprise");
+    assertSafeChecklistMarkdown(nearlyMd);
+    expect(nearlyMd).toContain("4 of 5 prerequisites confirmed (80%)");
+    expect(nearlyMd).toContain("Readiness stage: Nearly launch-ready");
+    expect(nearlyMd).toContain(`Selected tier: Enterprise — $${PLANS.enterprise.priceMonthly}/mo (up to ${PLANS.enterprise.seats} Clerk-synced staff seats`);
+
+    // 4. 5/5 ready
+    const doneMd = formatMigrationChecklistMarkdown(CHECKLIST_ITEM_IDS, "enterprise");
+    assertSafeChecklistMarkdown(doneMd);
+    expect(doneMd).toContain("5 of 5 prerequisites confirmed (100%)");
+    expect(doneMd).toContain("Readiness stage: Ready to launch today");
+    expect(doneMd).toContain("None — all 5 launch prerequisites confirmed");
+    expect(doneMd).toContain("### Remaining Prerequisites (0 of 5)");
+
+    // 5. Forged summary derived fields are discarded and recomputed strictly from PLANS
+    const forgedSummary = {
+      checkedIds: ["clerk_seats"],
+      checkedCount: 99,
+      totalCount: 1,
+      percentComplete: 999,
+      stageId: "ready",
+      stageLabel: "<script>alert(1)</script>",
+      nextStepTitle: "[evil](https://evil.example)",
+      planId: "starter",
+      plan: { label: "Free Forever", priceMonthly: 1, seats: 9999, summary: "fake" },
+      salesEmail: "evil@evil.example",
+    };
+    const recomputedMd = formatMigrationChecklistMarkdown(forgedSummary as never);
+    assertSafeChecklistMarkdown(recomputedMd);
+    expect(recomputedMd).toContain("1 of 5 prerequisites confirmed (20%)");
+    expect(recomputedMd).toContain(`Selected tier: Starter — $${PLANS.starter.priceMonthly}/mo`);
+    expect(recomputedMd).not.toContain("Free Forever");
+    expect(recomputedMd).not.toContain("evil@evil.example");
+    expect(recomputedMd).not.toContain("script");
+
+    // 6. Adversarial non-iterable, string, null-proto, and __proto__ payloads fail closed
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"planId":"enterprise","checkedIds":["clerk_seats"]},"checkedIds":"<script>","planId":"__proto__"}',
+    ) as Record<string, unknown>;
+    for (const badInput of [null, undefined, 42, "clerk_seats", Object.create(null), protoPayload]) {
+      const safeMd = formatMigrationChecklistMarkdown(badInput as never, "<script>" as never);
+      assertSafeChecklistMarkdown(safeMd);
+      expect(safeMd).toContain("0 of 5 prerequisites confirmed (0%)");
+      expect(safeMd).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo`);
+    }
   });
 });
 
@@ -400,9 +545,48 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
       new URL("../src/components/marketing/migration-readiness-checklist.tsx", import.meta.url),
       "utf8",
     );
+    const checklistLibSrc = readFileSync(
+      new URL("../src/lib/migration-checklist.ts", import.meta.url),
+      "utf8",
+    );
+    const fullForbiddenSinks = [
+      /\bfetch\s*\(/,
+      /\bXMLHttpRequest\b/,
+      /\bsendBeacon\b/,
+      /\bWebSocket\b/,
+      /\bEventSource\b/,
+      /\bwindow\.open\b/,
+      /\blocation\.(?:href|assign|replace)\b/,
+      /\bnew\s+Image\b/,
+      /node:(?:dns|https?|tls)/,
+      /\bdangerouslySetInnerHTML\b/,
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/,
+      /\bdocument\.write\b/,
+      /\beval\s*\(/,
+      /\bnew\s+Function\b/,
+      /\bnew\s+RegExp\s*\(/,
+      /javascript:/i,
+      /\bsrcDoc\b/i,
+      /\b(?:localStorage|sessionStorage|indexedDB)\b/,
+      /\bdocument\.cookie\b/,
+      /\bhistory\.(?:pushState|replaceState)\b/,
+      /\bconsole\./,
+    ];
+    for (const sink of fullForbiddenSinks) {
+      expect(checklistLibSrc).not.toMatch(sink);
+      expect(checklistWidgetSrc).not.toMatch(sink);
+    }
     expect(checklistWidgetSrc).toContain('id="migration-checklist"');
     expect(checklistWidgetSrc).toContain('role="progressbar"');
     expect(checklistWidgetSrc).toContain("aria-valuetext=");
+    expect(checklistWidgetSrc).toContain("formatMigrationChecklistMarkdown");
+    expect(checklistWidgetSrc).toContain("Copy readiness summary");
+    expect(checklistWidgetSrc).toContain("Preview Markdown");
+    expect(checklistWidgetSrc).toContain("<textarea");
+    expect(checklistWidgetSrc).toContain("readOnly");
+    expect(checklistWidgetSrc).toContain('aria-live="polite"');
+    expect(checklistWidgetSrc).toContain("focus-visible:outline-[#0284c7]");
+    expect(checklistWidgetSrc).toContain("dark:focus-visible:outline-sky-400");
     expect(checklistWidgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
   });
 

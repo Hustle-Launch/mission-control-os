@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Calculator, CheckCircle2 } from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -115,7 +115,20 @@ export function UseCaseDetailView({
                 </Link>
               </div>
 
-              <p className="mt-3 text-[13px] text-zinc-600 dark:text-zinc-400">
+              <div className="mt-2.5 flex justify-center">
+                <Link
+                  to="/compare"
+                  hash="roi-worksheet"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  <span>Calculate your stack ROI</span>
+                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+
+              <p className="mt-2 text-[13px] text-zinc-600 dark:text-zinc-400">
                 Included on every plan — Starter (${PLANS.starter.priceMonthly}/mo), Agency Pro ($
                 {PLANS.pro.priceMonthly}/mo), and Enterprise (${PLANS.enterprise.priceMonthly}/mo).
                 No credit card required to explore.
@@ -294,7 +307,7 @@ export function UseCaseDetailView({
 
             {/* Bottom conversion strip */}
             <div className="mt-8 flex flex-col items-start justify-between gap-5 rounded-2xl border border-black/[0.08] bg-[#f6f6f3] p-5 sm:flex-row sm:items-center sm:p-6 dark:border-white/10 dark:bg-zinc-800/70">
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <h3 className="text-[18px] font-semibold text-zinc-900 dark:text-white">
                   Ready to consolidate your agency stack?
                 </h3>
@@ -302,6 +315,18 @@ export function UseCaseDetailView({
                   Estimate your flat monthly plan or explore how Mission Control OS replaces six
                   disconnected agency tools.
                 </p>
+                <div className="pt-[4px]">
+                  <Link
+                    to="/compare"
+                    hash="roi-worksheet"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    <span>Build partner-ready ROI summary</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
               </div>
               <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
@@ -325,7 +350,7 @@ export function UseCaseDetailView({
                 <Link
                   to="/pricing"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                 >
                   Estimate seats &amp; pricing{" "}
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -333,7 +358,8 @@ export function UseCaseDetailView({
                 <Link
                   to="/for-agencies"
                   hash="stack-consolidation"
-                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  search={ctaSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Stack Consolidation Builder
                 </Link>

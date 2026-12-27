@@ -853,6 +853,9 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#security-inspector`");
     expect(llmsTxt).toContain("`#cli-builder`");
     expect(llmsTxt).toContain("`#migration-checklist`");
+    expect(llmsTxt).toContain("partner-ready Markdown proposal summary");
+    expect(llmsTxt).toContain("partner-ready Markdown verification summary");
+    expect(llmsTxt).toContain("partner-ready Markdown readiness summary");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
       expect(llmsTxt).toContain(p.label);
@@ -1070,6 +1073,26 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
         ),
       ).toBe(cmp.attributionSource);
     }
+    for (const extraSrc of [
+      "for_agencies",
+      "for_agencies_stack",
+      "compare_stack",
+      ...USE_CASE_LIST.map((uc) => uc.attributionSource),
+    ] as const) {
+      expect(
+        resolveWidgetAttributionSource(extraSrc, "compare_roi_worksheet", "compare"),
+      ).toBe(extraSrc);
+      expect(
+        resolveWidgetAttributionSource(
+          ` ${extraSrc.toUpperCase()} `,
+          "compare_roi_worksheet",
+          "compare",
+        ),
+      ).toBe(extraSrc);
+      const label = getPlanAttributionLabel(extraSrc);
+      expect(label).not.toBeNull();
+      expect(label!.length).toBeLessThanOrEqual(24);
+    }
     for (const badSrc of [
       "user@example.com",
       "https://evil.example",
@@ -1098,6 +1121,42 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(compareDetailSrc).toContain('hash="roi-worksheet"');
     expect(compareDetailSrc).toContain("Calculate your stack ROI");
     expect(compareDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
+
+    // /for-agencies (#stack-consolidation) & all 6 /use-cases/* detail pages bridge cleanly to /compare#roi-worksheet
+    const stackWidgetSrc = readFileSync(
+      new URL("../src/components/marketing/stack-consolidation-widget.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(stackWidgetSrc).toContain("showRoiWorksheetLink");
+    expect(stackWidgetSrc).toContain('to="/compare"');
+    expect(stackWidgetSrc).toContain('hash="roi-worksheet"');
+    expect(stackWidgetSrc).toContain("Build partner-ready ROI summary");
+    expect(stackWidgetSrc).toContain("search={ctaSearch}");
+
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(forAgenciesSrc).toContain('attributionSource="for_agencies_stack"');
+    expect(forAgenciesSrc).toContain("showRoiWorksheetLink");
+
+    // /compare already mounts #roi-worksheet directly below #stack-consolidation, so showRoiWorksheetLink stays omitted
+    const compareHubSrc = readFileSync(
+      new URL("../src/routes/compare.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(compareHubSrc).toContain('attributionSource="compare_stack"');
+    expect(compareHubSrc).not.toContain("showRoiWorksheetLink");
+
+    const useCaseDetailSrc = readFileSync(
+      new URL("../src/components/marketing/use-case-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(useCaseDetailSrc).toContain('to="/compare"');
+    expect(useCaseDetailSrc).toContain('hash="roi-worksheet"');
+    expect(useCaseDetailSrc).toContain("Calculate your stack ROI");
+    expect(useCaseDetailSrc).toContain("Build partner-ready ROI summary");
+    expect(useCaseDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
   });
 
   test("validatePlanSearch preserves Clerk/OAuth params, allowlists plan/src/next, and blocks case-variant & prototype mutation", () => {

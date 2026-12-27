@@ -331,7 +331,187 @@ describe("Zero-Login Interactive Security Inspector (#security-inspector) 1:1 Co
     // Plans parity inside security inspector
     expect(clientSecurity.PLANS).toEqual(PLANS);
     expect(clientSecurity.resolveSecurityInspectorPlan("starter")).toBe("starter");
+    expect(clientSecurity.resolveSecurityInspectorPlan(" ENTERPRISE ")).toBe("enterprise");
     expect(clientSecurity.resolveSecurityInspectorPlan(null)).toBe("pro");
+    expect(clientSecurity.resolveSecurityInspectorPlan("__proto__")).toBe("pro");
+
+    // Closed-allowlist scenario lookup guards fail closed on prototype/unknown keys
+    for (const bad of ["__proto__", "constructor", "prototype", "toString", "unknown", "", null, 42]) {
+      expect(clientSecurity.isSecurityInspectorTabId(bad)).toBe(false);
+      expect(clientSecurity.isWebhookSsrfPresetId(bad)).toBe(false);
+      expect(clientSecurity.isAuxVerifierMode(bad)).toBe(false);
+      expect(clientSecurity.isTenantActorId(bad)).toBe(false);
+      expect(clientSecurity.isAgencyIdBindingPresetId(bad)).toBe(false);
+      expect(clientSecurity.getWebhookSsrfPreset(bad)).toBeNull();
+      expect(clientSecurity.getTenantActorProfile(bad)).toBeNull();
+      expect(clientSecurity.getAgencyIdBindingPreset(bad)).toBeNull();
+    }
+    // Cross-mode auxPresetId mismatch fails closed to the resolved mode's first canonical preset
+    expect(clientSecurity.getAuxVerifierPreset("idempotency", "stripe_callback").id).toBe(
+      clientSecurity.IDEMPOTENCY_PRESETS[0]!.id,
+    );
+    expect(clientSecurity.getAuxVerifierPreset("resend_from", "crlf_inject").id).toBe(
+      clientSecurity.RESEND_FROM_PRESETS[0]!.id,
+    );
+  });
+
+  test("formatSecurityInspectorMarkdown covers all synthetic presets, both tabs, custom-input omission, PLANS parity, and zero PII/XSS/control-char leaks", () => {
+    const controlCharsRe = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r]/;
+    const htmlTagRe = /<[a-z!/]|<\/?[a-z][^>]*>/i;
+    const inlineAngleRe = /<|(?:^|[^^])(?<=.)>/m;
+    const mdLinkRe = /\[[^\]]*\]\([^)]*\)/;
+    const excludedClientsRe =
+      /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
+    const internalMetricsRe = /\b(wrr|mrr|arr)\b/i;
+    const unshippedCertsRe = /\b(soc\s*2|iso\s*27001|hipaa|pci[\s-]*dss|fedramp|hitrust)\b/i;
+    const secretShapeRe =
+      /(sk_(?:live|test)_[A-Za-z0-9]{10,}|pk_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}|mc_agent_[0-9a-f]{8,}|\b(?:re|org|user|ins|app)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,}\b)/;
+
+    function assertSafeSecurityMarkdown(md: string) {
+      expect(controlCharsRe.test(md)).toBe(false);
+      expect(htmlTagRe.test(md)).toBe(false);
+      expect(inlineAngleRe.test(md)).toBe(false);
+      expect(mdLinkRe.test(md)).toBe(false);
+      expect(excludedClientsRe.test(md)).toBe(false);
+      expect(internalMetricsRe.test(md)).toBe(false);
+      expect(unshippedCertsRe.test(md)).toBe(false);
+      expect(secretShapeRe.test(md)).toBe(false);
+      expect(md).not.toContain("signed HTTPS webhooks");
+      expect(md).toContain("not HMAC-signed");
+      expect(md).toContain("convex/lib/security.ts");
+      expect(md).toContain("validateOutboundWebhookUrl");
+      expect(md).toContain(
+        `Starter: $${PLANS.starter.priceMonthly}/mo — up to ${PLANS.starter.seats} agency staff seats`,
+      );
+      expect(md).toContain(
+        `Agency Pro: $${PLANS.pro.priceMonthly}/mo — up to ${PLANS.pro.seats} agency staff seats`,
+      );
+      expect(md).toContain(
+        `Enterprise: $${PLANS.enterprise.priceMonthly}/mo — up to ${PLANS.enterprise.seats} agency staff seats`,
+      );
+      expect(md).toContain("https://mc.hustlelaunch.com/security");
+      expect(md).toContain("https://github.com/Hustle-Launch/mission-control-os");
+    }
+
+    // 1. All 10 SSRF presets on Tab 1
+    for (const preset of clientSecurity.WEBHOOK_SSRF_PRESETS) {
+      const md = clientSecurity.formatSecurityInspectorMarkdown({
+        activeTab: "ssrf_guard",
+        webhookPresetId: preset.id,
+        planId: "starter",
+      });
+      assertSafeSecurityMarkdown(md);
+      expect(md).toContain(preset.label);
+      expect(md).toContain(preset.url);
+      if (preset.expectedVerdict === "pass_preflight") {
+        expect(md).toContain("PASSES URL PRE-FLIGHT (SERVER DNS CHECK AT DELIVERY)");
+      } else {
+        expect(md).toContain("BLOCKED AT URL PRE-FLIGHT");
+      }
+    }
+
+    // 2. All 3 companion verifier modes & every preset (including CRLF & Resend From angle brackets)
+    for (const p of clientSecurity.SAME_ORIGIN_PRESETS) {
+      const md = clientSecurity.formatSecurityInspectorMarkdown({
+        activeTab: "ssrf_guard",
+        auxMode: "same_origin",
+        auxPresetId: p.id,
+      });
+      assertSafeSecurityMarkdown(md);
+      expect(md).toContain("Verifier: Same-Origin Redirect");
+      expect(md).toContain(p.label);
+    }
+    for (const p of clientSecurity.IDEMPOTENCY_PRESETS) {
+      const md = clientSecurity.formatSecurityInspectorMarkdown({
+        activeTab: "ssrf_guard",
+        auxMode: "idempotency",
+        auxPresetId: p.id,
+      });
+      assertSafeSecurityMarkdown(md);
+      expect(md).toContain("Verifier: Idempotency Key");
+      expect(md).toContain(p.label);
+      if (p.id === "crlf_inject") {
+        expect(md).toContain("bad\\r\\nX-Inject: 1");
+      }
+    }
+    for (const p of clientSecurity.RESEND_FROM_PRESETS) {
+      const md = clientSecurity.formatSecurityInspectorMarkdown({
+        activeTab: "ssrf_guard",
+        auxMode: "resend_from",
+        auxPresetId: p.id,
+      });
+      assertSafeSecurityMarkdown(md);
+      expect(md).toContain("Verifier: Resend From Header");
+      expect(md).toContain(p.label);
+    }
+
+    // 3. All 5 synthetic tenant actors & all 3 operator agencyId binding presets on Tab 2
+    for (const actor of clientSecurity.TENANT_ACTOR_PROFILES) {
+      for (const binding of clientSecurity.AGENCY_ID_BINDING_PRESETS) {
+        const md = clientSecurity.formatSecurityInspectorMarkdown({
+          activeTab: "tenant_scope",
+          actorId: actor.id,
+          agencyBindingPresetId: binding.id,
+          planId: "enterprise",
+        });
+        assertSafeSecurityMarkdown(md);
+        expect(md).toContain(actor.title);
+        expect(md).toContain(binding.label);
+        expect(md).toContain(`Selected flat tier: Enterprise — $${PLANS.enterprise.priceMonthly}/mo`);
+        if (binding.id === "missing") {
+          expect(md).toContain("X-MC-Agency-Id header: (empty)");
+          expect(md).toContain("Request body agencyId: (empty)");
+        }
+      }
+    }
+
+    // 4. Explicit customInputOmitted notice & strict zero-leakage across all 6 free-text fields + adversarial payloads
+    const omittedMd = clientSecurity.formatSecurityInspectorMarkdown({
+      activeTab: "ssrf_guard",
+      webhookPresetId: "blocked_metadata",
+      customInputOmitted: true,
+    });
+    assertSafeSecurityMarkdown(omittedMd);
+    expect(omittedMd).toContain("Custom Input Excluded");
+    expect(omittedMd).toContain("Cloud Metadata");
+
+    const adversarialPayload = JSON.parse(
+      JSON.stringify({
+        activeTab: "<script>alert(1)</script>",
+        webhookPresetId: "https://admin:hunter2@corp.internal/hook",
+        auxMode: "__proto__",
+        auxPresetId: "ceo@realagency.com",
+        actorId: "[evil](https://evil.example)",
+        agencyBindingPresetId: "bad\r\nX-Inject: 1",
+        planId: "constructor",
+        customInputOmitted: "true",
+        webhookUrlInput: "https://secret:token@internal.corp.local/api",
+        sameOriginInput: "https://evil.example/steal?email=ceo@realagency.com",
+        idempotencyInput: "leak\r\nAuthorization: Bearer supersecret",
+        resendFromInput: "CEO <ceo@realagency.com>",
+        agencyHeaderInput: "ag_real_customer_999",
+        agencyBodyInput: "ag_other_customer_888",
+      }),
+    ) as Record<string, unknown>;
+
+    const adversarialMd = clientSecurity.formatSecurityInspectorMarkdown(adversarialPayload as never);
+    assertSafeSecurityMarkdown(adversarialMd);
+    expect(adversarialMd).not.toContain("Custom Input Excluded");
+    for (const leaked of [
+      "hunter2",
+      "corp.internal",
+      "internal.corp.local",
+      "realagency.com",
+      "supersecret",
+      "ag_real_customer_999",
+      "ag_other_customer_888",
+      "evil.example",
+      "script",
+    ]) {
+      expect(adversarialMd).not.toContain(leaked);
+    }
+    expect(adversarialMd).toContain("Valid RFC-2606");
+    expect(adversarialMd).toContain(`Selected flat tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo`);
   });
 
   test("Tab 2 tenant policy matrix references real convex/lib/auth.ts, convex/lib/tenant.ts & convex/http.ts guards", () => {
@@ -435,10 +615,19 @@ describe("Zero-Login Interactive Security Inspector (#security-inspector) 1:1 Co
     expect(securityRouteSrc).not.toContain("127.0.0.1");
     expect(securityRouteSrc).not.toContain("localhost");
 
-    // Widget accessibility, typography, scroll-mt, and zero `inert=""` checks
+    // Widget accessibility, typography, scroll-mt, export UI, and zero `inert=""` checks
     expect(widgetSrc).toContain('id="security-inspector"');
     expect(widgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
     expect(widgetSrc).toContain('autoComplete="off"');
+    expect(widgetSrc).toContain("formatSecurityInspectorMarkdown");
+    expect(widgetSrc).toContain("Copy security summary");
+    expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("customInputOmitted");
+    expect(widgetSrc).toContain("<textarea");
+    expect(widgetSrc).toContain("readOnly");
+    expect(widgetSrc).toContain('aria-live="polite"');
+    expect(widgetSrc).toContain("focus-visible:outline-[#0284c7]");
+    expect(widgetSrc).toContain("dark:focus-visible:outline-sky-400");
     expect(widgetSrc).not.toContain('inert=""');
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
 

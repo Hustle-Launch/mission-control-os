@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Mail, Minus, Plus } from "lucide-react";
+import { ArrowRight, Calculator, Check, Mail, Minus, Plus } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   clampStaffSeats,
@@ -28,6 +28,7 @@ export function StackConsolidationWidget({
   hasActiveSubscription = false,
   attributionSource,
   showPortalEstimatorLink = false,
+  showRoiWorksheetLink = false,
   onPlanChange,
   className = "",
 }: {
@@ -39,6 +40,7 @@ export function StackConsolidationWidget({
   hasActiveSubscription?: boolean;
   attributionSource: PlanAttributionSource;
   showPortalEstimatorLink?: boolean;
+  showRoiWorksheetLink?: boolean;
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
 }) {
@@ -527,6 +529,21 @@ export function StackConsolidationWidget({
                 Compare {rec.plan.label} on Pricing{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
+
+              {showRoiWorksheetLink ? (
+                <div className="flex justify-center">
+                  <Link
+                    to="/compare"
+                    hash="roi-worksheet"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    <span>Build partner-ready ROI summary</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
+              ) : null}
 
               <p className="min-h-[36px] text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
                 {rec.exceedsEnterpriseSeats ? (

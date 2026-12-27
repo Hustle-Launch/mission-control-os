@@ -1,11 +1,12 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CheckCircle2, ClipboardCheck } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ClipboardCheck, Copy, FileText } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
 import {
   CHECKLIST_ITEM_IDS,
   evaluateMigrationReadiness,
+  formatMigrationChecklistMarkdown,
   MIGRATION_CHECKLIST_ITEMS,
   MIGRATION_SEAT_BANDS,
   normalizeMigrationSeatBand,
@@ -13,6 +14,8 @@ import {
   type ReadinessStageId,
 } from "@/lib/migration-checklist";
 import { PLANS, type PlanId } from "../../../convex/lib/plans";
+
+type ExportCopyState = "idle" | "copied" | "manual";
 
 const STAGE_COPY: Record<ReadinessStageId, { readonly badge: string; readonly note: string }> = {
   starting: {
@@ -71,6 +74,35 @@ export function MigrationReadinessChecklist({
     normalizeMigrationSeatBand(initialPlan),
   );
   const [liveStatus, setLiveStatus] = useState("");
+  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
+
+  const mountedRef = useRef<boolean>(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingManualFocusRef = useRef<boolean>(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals textarea
+  useEffect(() => {
+    if (manualFocusTick > 0 && pendingManualFocusRef.current && previewOpen) {
+      pendingManualFocusRef.current = false;
+      markdownTextareaRef.current?.focus();
+      markdownTextareaRef.current?.select();
+    }
+  }, [manualFocusTick, previewOpen]);
 
   const effectiveBand: PlanId = controlledPlan
     ? normalizeMigrationSeatBand(controlledPlan)
@@ -84,6 +116,20 @@ export function MigrationReadinessChecklist({
     () => new Set<MigrationChecklistItemId>(summary.checkedIds),
     [summary.checkedIds],
   );
+  const readinessMarkdown = useMemo(
+    () => formatMigrationChecklistMarkdown(summary),
+    [summary],
+  );
+
+  // Reset stale copy feedback whenever checklist state or selected tier changes
+  useEffect(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyState("idle");
+    setExportAnnouncement("");
+  }, [readinessMarkdown]);
 
   function handleSelectBand(planId: PlanId) {
     setUncontrolledBand(planId);
@@ -122,7 +168,45 @@ export function MigrationReadinessChecklist({
     setLiveStatus(`Checklist reset to 0 of ${summary.totalCount} checks (0%).`);
   }
 
+  async function handleCopyReadiness() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setExportAnnouncement("");
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(readinessMarkdown);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setCopyState("copied");
+      setExportAnnouncement("Copied partner-ready Markdown launch readiness summary to clipboard.");
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) {
+          setCopyState("idle");
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      pendingManualFocusRef.current = true;
+      setCopyState("manual");
+      setPreviewOpen(true);
+      setManualFocusTick((n) => n + 1);
+      setExportAnnouncement(
+        "Clipboard unavailable. Partner-ready Markdown launch readiness preview opened below for manual copy.",
+      );
+    }
+  }
+
   const ctaSearch = buildMarketingSearch(summary.planId, attributionSource);
+  const markdownPanelId = `${baseId}-markdown-panel`;
   const isCurrent = auth.isReadySignedIn && activePlan === summary.planId;
 
   const primaryCtaLabel = isCurrent
@@ -170,7 +254,7 @@ export function MigrationReadinessChecklist({
 
         <div className="mt-[24px] grid min-w-0 grid-cols-1 gap-[16px] rounded-2xl border border-black/[0.08] bg-white p-[12px] shadow-sm sm:p-[20px] lg:grid-cols-[1.15fr_0.9fr] lg:items-stretch dark:border-white/10 dark:bg-zinc-900">
           {/* Left column: Seat band selector + 5 interactive checklist toggles */}
-          <div className="flex min-w-0 flex-col justify-between gap-[16px]">
+          <div className="flex min-w-0 flex-col gap-[16px]">
             <div>
               <h3
                 id={`${baseId}-seat-band-label`}
@@ -491,12 +575,150 @@ export function MigrationReadinessChecklist({
                 Explore free without a credit card — activate or change tiers anytime in the Stripe
                 Billing Portal.
               </p>
+
+              {/* Pure-client Partner-Ready Launch Readiness Markdown Export */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                  <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
+                    Share internally with partners
+                  </p>
+                  <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
+                    <span
+                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
+                        copyState === "idle"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Markdown for Slack or Notion
+                    </span>
+                    <span
+                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        copyState === "copied"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Copied Markdown to clipboard
+                    </span>
+                    <span
+                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        copyState === "manual"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Select &amp; copy below
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-[8px] flex flex-col gap-[8px] sm:flex-row sm:flex-wrap">
+                  <button
+                    type="button"
+                    aria-label={
+                      copyState === "copied"
+                        ? "Copied summary — launch readiness Markdown"
+                        : "Copy readiness summary as Markdown"
+                    }
+                    onClick={() => void handleCopyReadiness()}
+                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={copyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          copyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Copy className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy readiness summary</span>
+                      </span>
+                      <span
+                        aria-hidden={copyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          copyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied summary</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-expanded={previewOpen}
+                    aria-controls={markdownPanelId}
+                    onClick={() => setPreviewOpen((prev) => !prev)}
+                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Preview Markdown</span>
+                      </span>
+                      <span
+                        aria-hidden={!previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Hide Markdown</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  id={markdownPanelId}
+                  hidden={!previewOpen}
+                  className={previewOpen ? "mt-[10px]" : "hidden"}
+                >
+                  <textarea
+                    ref={markdownTextareaRef}
+                    readOnly
+                    rows={10}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Partner-ready agency launch readiness Markdown summary"
+                    value={readinessMarkdown}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                  />
+                  <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Pure-client export grounded in live PLANS tiers — zero network requests, zero
+                    PII.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
+        {/* Dedicated polite status regions — checklist toggles & clipboard export never collide */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {liveStatus}
+        </p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {exportAnnouncement}
         </p>
       </div>
     </section>
