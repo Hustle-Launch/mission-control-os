@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
+  Calculator,
   Check,
   CheckCircle2,
   Copy,
@@ -182,10 +183,23 @@ function AeoSurfacesPlanCtaBar({
           </Link>
         </div>
 
-        <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
-          No credit card required to explore your agency workspace, Self Client, and browser sample
-          audit demo.
-        </p>
+        <div className="flex flex-col items-start gap-[6px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <Link
+            to="/compare"
+            hash="roi-worksheet"
+            search={ctaSearch}
+            className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+          >
+            <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+            <span>Benchmark your stack ROI</span>
+            <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+          </Link>
+
+          <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
+            No credit card required to explore your agency workspace, Self Client, and browser
+            sample audit demo.
+          </p>
+        </div>
       </div>
     </div>
   );

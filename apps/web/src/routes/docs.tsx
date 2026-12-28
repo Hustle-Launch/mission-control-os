@@ -23,7 +23,11 @@ import {
   DOCS_LAUNCH_STEPS,
   DOCS_PAGE_META,
 } from "@/lib/marketing-content";
-import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  resolveWidgetAttributionSource,
+  validateStrictPlanSearch,
+} from "@/lib/plan-intent";
 import {
   buildDocsJsonLd,
   GITHUB_REPO_URL,
@@ -53,8 +57,19 @@ function DocsPage() {
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(search.plan ?? null);
+  const prevUrlPlanRef = useRef<PlanId | null>(search.plan ?? null);
+  useEffect(() => {
+    const nextPlan = search.plan ?? null;
+    if (nextPlan !== prevUrlPlanRef.current) {
+      prevUrlPlanRef.current = nextPlan;
+      if (nextPlan) {
+        setSelectedPlan(nextPlan);
+      }
+    }
+  }, [search.plan]);
   const effectivePlan = selectedPlan ?? search.plan ?? null;
-  const ctaSearch = buildMarketingSearch(effectivePlan, "docs");
+  const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "docs", "docs");
+  const ctaSearch = buildMarketingSearch(effectivePlan, topLevelSrc);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState("");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -287,6 +302,7 @@ function DocsPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="docs_cli_builder"
+          incomingAttributionSource={search.src ?? null}
           onPlanChange={setSelectedPlan}
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />

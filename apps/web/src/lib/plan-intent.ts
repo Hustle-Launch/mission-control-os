@@ -61,6 +61,23 @@ export const PLAN_ATTRIBUTION_SOURCES = [
 
 export type PlanAttributionSource = (typeof PLAN_ATTRIBUTION_SOURCES)[number];
 
+/**
+ * Closed allowlist of the six interactive workflow preview widget attribution tokens
+ * (`#crawl-preview`, `#aeo-preview`, `#portal-preview`, `#crm-preview`, `#social-preview`,
+ * `#surfaces-preview`) that bridge directly into `/compare#roi-worksheet`.
+ */
+export const WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES = [
+  "use_case_crawl_preview",
+  "use_case_aeo_preview",
+  "use_case_portal_preview",
+  "use_case_crm_preview",
+  "use_case_social_preview",
+  "use_case_surfaces_preview",
+] as const satisfies ReadonlyArray<PlanAttributionSource>;
+
+export type WorkflowPreviewAttributionSource =
+  (typeof WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES)[number];
+
 const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
 
 /**

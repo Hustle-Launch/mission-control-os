@@ -539,6 +539,9 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
     expect(previewWidgetSrc).toContain('role="tab"');
     expect(previewWidgetSrc).toContain('role="tabpanel"');
     expect(previewWidgetSrc).toContain("inert={activeTab !==");
+    expect(previewWidgetSrc).toContain('to="/compare"');
+    expect(previewWidgetSrc).toContain('hash="roi-worksheet"');
+    expect(previewWidgetSrc).toContain("Benchmark your stack ROI");
     expect(previewWidgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
 
     const checklistWidgetSrc = readFileSync(

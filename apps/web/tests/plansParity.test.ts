@@ -81,6 +81,7 @@ import {
   validatePlanSearch,
   validateSettingsSearch,
   validateStrictPlanSearch,
+  WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES,
 } from "../src/lib/plan-intent";
 
 describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
@@ -856,6 +857,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("partner-ready Markdown proposal summary");
     expect(llmsTxt).toContain("partner-ready Markdown verification summary");
     expect(llmsTxt).toContain("partner-ready Markdown readiness summary");
+    expect(llmsTxt).toContain("partner-ready Markdown rollout plan");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
       expect(llmsTxt).toContain(p.label);
@@ -1078,6 +1080,7 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "for_agencies_stack",
       "compare_stack",
       ...USE_CASE_LIST.map((uc) => uc.attributionSource),
+      ...WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES,
     ] as const) {
       expect(
         resolveWidgetAttributionSource(extraSrc, "compare_roi_worksheet", "compare"),
@@ -1093,6 +1096,18 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       expect(label).not.toBeNull();
       expect(label!.length).toBeLessThanOrEqual(24);
     }
+    expect(WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES).toHaveLength(6);
+    for (const cliUpstreamSrc of ["use_case_seo_audits", "use_case_aeo_audits"] as const) {
+      expect(resolveWidgetAttributionSource(cliUpstreamSrc, "docs_cli_builder", "docs")).toBe(
+        cliUpstreamSrc,
+      );
+    }
+    expect(resolveWidgetAttributionSource("docs", "docs_cli_builder", "docs")).toBe(
+      "docs_cli_builder",
+    );
+    expect(resolveWidgetAttributionSource("bad@evil.com", "docs_cli_builder", "docs")).toBe(
+      "docs_cli_builder",
+    );
     for (const badSrc of [
       "user@example.com",
       "https://evil.example",
@@ -1157,6 +1172,19 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(useCaseDetailSrc).toContain("Calculate your stack ROI");
     expect(useCaseDetailSrc).toContain("Build partner-ready ROI summary");
     expect(useCaseDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
+
+    // All 6 interactive workflow preview widgets bridge cleanly to /compare#roi-worksheet with ctaSearch
+    for (const widgetPath of [
+      "../src/components/marketing/portal-crawl-preview-widget.tsx",
+      "../src/components/marketing/workflow-preview-widget.tsx",
+      "../src/components/marketing/aeo-surfaces-preview-widget.tsx",
+    ]) {
+      const previewSrc = readFileSync(new URL(widgetPath, import.meta.url), "utf8");
+      expect(previewSrc).toContain('to="/compare"');
+      expect(previewSrc).toContain('hash="roi-worksheet"');
+      expect(previewSrc).toContain("Benchmark your stack ROI");
+      expect(previewSrc).toContain("search={ctaSearch}");
+    }
   });
 
   test("validatePlanSearch preserves Clerk/OAuth params, allowlists plan/src/next, and blocks case-variant & prototype mutation", () => {

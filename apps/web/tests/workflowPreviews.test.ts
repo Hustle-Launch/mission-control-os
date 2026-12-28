@@ -251,6 +251,9 @@ describe("Interactive pure-client Dual CRM & Social Approvals preview logic", ()
     expect(widgetSrc).toContain('role="tab"');
     expect(widgetSrc).toContain('role="tabpanel"');
     expect(widgetSrc).toContain("inert={activeTab !==");
+    expect(widgetSrc).toContain('to="/compare"');
+    expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain("Benchmark your stack ROI");
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
   });
 });

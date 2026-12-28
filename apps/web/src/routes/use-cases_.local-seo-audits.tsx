@@ -32,6 +32,7 @@ function LocalSeoAuditsUseCasePage() {
       spec={SPEC}
       auth={auth}
       selectedPlan={search.plan ?? null}
+      showCliBuilderLink
       previewSlot={
         <PortalCrawlPreviewWidget
           auth={auth}

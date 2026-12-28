@@ -6,12 +6,17 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileText,
   ShieldAlert,
   ShieldCheck,
   Terminal,
 } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   applyCliPreset,
   buildMcAgentCommand,
@@ -32,6 +37,7 @@ import {
   DEFAULT_MC_AGENT_CLI_STATE,
   evaluateCrawlSchedule,
   findMatchingCliPresetId,
+  formatCliBuilderRolloutMarkdown,
   resolveCliBuilderPlan,
   SCHEDULE_INTERVAL_PRESETS,
   type CliCrawlMode,
@@ -96,6 +102,7 @@ export function McAgentCliBuilder({
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "docs_cli_builder",
+  incomingAttributionSource = null,
   onPlanChange,
   className = "",
 }: {
@@ -105,6 +112,7 @@ export function McAgentCliBuilder({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
 }) {
@@ -118,6 +126,10 @@ export function McAgentCliBuilder({
   );
   const [copyState, setCopyState] = useState<CopyFeedbackState>("idle");
   const [liveStatus, setLiveStatus] = useState("");
+  const [exportCopyState, setExportCopyState] = useState<CopyFeedbackState>("idle");
+  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
   const tabRefs = useRef<Record<CliSubcommand, HTMLButtonElement | null>>({
     paths: null,
     crawl: null,
@@ -126,6 +138,9 @@ export function McAgentCliBuilder({
     daemon: null,
   });
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exportCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingManualFocusRef = useRef<boolean>(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -136,8 +151,21 @@ export function McAgentCliBuilder({
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      if (exportCopyTimerRef.current) {
+        clearTimeout(exportCopyTimerRef.current);
+        exportCopyTimerRef.current = null;
+      }
     };
   }, []);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals textarea
+  useEffect(() => {
+    if (manualFocusTick > 0 && pendingManualFocusRef.current && previewOpen) {
+      pendingManualFocusRef.current = false;
+      markdownTextareaRef.current?.focus();
+      markdownTextareaRef.current?.select();
+    }
+  }, [manualFocusTick, previewOpen]);
 
   const chosenPlan: PlanId = controlledPlan
     ? resolveCliBuilderPlan(controlledPlan)
@@ -149,6 +177,25 @@ export function McAgentCliBuilder({
     [built.effectiveState],
   );
   const schedule = useMemo(() => evaluateCrawlSchedule(scheduleState), [scheduleState]);
+  const rolloutMarkdown = useMemo(
+    () =>
+      formatCliBuilderRolloutMarkdown({
+        cliState: built.effectiveState,
+        scheduleState: schedule,
+        planId: chosenPlan,
+      }),
+    [built.effectiveState, schedule, chosenPlan],
+  );
+
+  // Reset stale rollout export feedback whenever generated Markdown changes
+  useEffect(() => {
+    if (exportCopyTimerRef.current) {
+      clearTimeout(exportCopyTimerRef.current);
+      exportCopyTimerRef.current = null;
+    }
+    setExportCopyState("idle");
+    setExportAnnouncement("");
+  }, [rolloutMarkdown]);
 
   function resetCopyFeedback() {
     if (timerRef.current) {
@@ -231,6 +278,45 @@ export function McAgentCliBuilder({
     }
   }
 
+  async function handleCopyRolloutPlan() {
+    if (exportCopyTimerRef.current) {
+      clearTimeout(exportCopyTimerRef.current);
+      exportCopyTimerRef.current = null;
+    }
+    setExportAnnouncement("");
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rolloutMarkdown);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setExportCopyState("copied");
+      setExportAnnouncement(
+        "Copied partner-ready mc-agent CLI and recurring crawl rollout plan Markdown to clipboard.",
+      );
+      exportCopyTimerRef.current = setTimeout(() => {
+        exportCopyTimerRef.current = null;
+        if (mountedRef.current) {
+          setExportCopyState("idle");
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      pendingManualFocusRef.current = true;
+      setExportCopyState("manual");
+      setPreviewOpen(true);
+      setManualFocusTick((n) => n + 1);
+      setExportAnnouncement(
+        "Clipboard unavailable. Partner-ready mc-agent rollout plan Markdown preview opened below for manual copy.",
+      );
+    }
+  }
+
   function handleSelectPlan(planId: PlanId) {
     setUncontrolledPlan(planId);
     onPlanChange?.(planId);
@@ -240,8 +326,13 @@ export function McAgentCliBuilder({
     );
   }
 
-  const selectedPlanSpec = PLANS[chosenPlan];
-  const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    "docs",
+  );
+  const ctaSearch = buildMarketingSearch(chosenPlan, effectiveAttributionSource);
+  const markdownPanelId = `${baseId}-rollout-markdown-panel`;
   const isCurrent = auth.isReadySignedIn && activePlan === chosenPlan;
 
   const primaryCtaLabelFor = (planId: PlanId) => {
@@ -1438,10 +1529,147 @@ export function McAgentCliBuilder({
               </div>
             </div>
           </div>
+          {/* 5. Pure-Client Partner & DevOps Rollout Plan Markdown Export */}
+          <div className="space-y-[10px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[12px] sm:p-[16px] dark:border-white/10 dark:bg-zinc-950/70">
+            <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
+                Share CLI &amp; schedule rollout plan
+              </p>
+              <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
+                <span
+                  aria-hidden={exportCopyState !== "idle" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
+                    exportCopyState === "idle"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Markdown for Slack, Notion, or DevOps
+                </span>
+                <span
+                  aria-hidden={exportCopyState !== "copied" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                    exportCopyState === "copied"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Copied Markdown to clipboard
+                </span>
+                <span
+                  aria-hidden={exportCopyState !== "manual" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                    exportCopyState === "manual"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Select &amp; copy below
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap">
+              <button
+                type="button"
+                aria-label={
+                  exportCopyState === "copied"
+                    ? "Copied plan — mc-agent CLI and schedule rollout Markdown"
+                    : "Copy mc-agent CLI and schedule rollout plan as Markdown"
+                }
+                onClick={() => void handleCopyRolloutPlan()}
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+              >
+                <span className="grid grid-cols-1 place-items-center">
+                  <span
+                    aria-hidden={exportCopyState === "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      exportCopyState === "copied"
+                        ? "invisible pointer-events-none select-none"
+                        : "visible"
+                    }`}
+                  >
+                    <Copy className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copy rollout plan</span>
+                  </span>
+                  <span
+                    aria-hidden={exportCopyState !== "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                      exportCopyState === "copied"
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copied plan</span>
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                aria-expanded={previewOpen}
+                aria-controls={markdownPanelId}
+                onClick={() => setPreviewOpen((prev) => !prev)}
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+              >
+                <span className="grid grid-cols-1 place-items-center">
+                  <span
+                    aria-hidden={previewOpen ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      previewOpen
+                        ? "invisible pointer-events-none select-none"
+                        : "visible"
+                    }`}
+                  >
+                    <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Preview Markdown</span>
+                  </span>
+                  <span
+                    aria-hidden={!previewOpen ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                      previewOpen
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Hide Markdown</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div
+              id={markdownPanelId}
+              hidden={!previewOpen}
+              className={previewOpen ? "mt-[10px]" : "hidden"}
+            >
+              <textarea
+                ref={markdownTextareaRef}
+                readOnly
+                rows={12}
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="Partner-ready mc-agent CLI and recurring crawl rollout plan Markdown"
+                value={rolloutMarkdown}
+                onFocus={(e) => e.currentTarget.select()}
+                className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-white p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+              />
+              <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                Pure-client rollout brief matched 1:1 to apps/agent/src/main.rs and
+                convex/schedules.ts — zero network requests, zero live credentials or PII.
+              </p>
+            </div>
+          </div>
         </div>
 
+        {/* Dedicated polite status regions — CLI controls & rollout plan export never collide */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {liveStatus}
+        </p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {exportAnnouncement}
         </p>
       </div>
     </section>

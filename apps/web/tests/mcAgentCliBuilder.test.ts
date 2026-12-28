@@ -32,6 +32,7 @@ import {
   DEFAULT_MC_AGENT_CLI_STATE,
   evaluateCrawlSchedule,
   findMatchingCliPresetId,
+  formatCliBuilderRolloutMarkdown,
   formatScheduleCadenceLabel,
   isCliCrawlMode,
   isCliCredentialMode,
@@ -170,26 +171,34 @@ describe("Interactive mc-agent CLI & Schedule Builder (#cli-builder) 1:1 Rust/Co
       expect(normalizeCliCredentialMode(bad)).toBe("config_json");
     }
 
-    // Numeric clamping (NaN, Infinity, negative, zero, decimals, over-max)
+    // Numeric clamping (NaN, Infinity, negative, zero, decimals, over-max, Symbol, Object.create(null), empty/null/boolean)
     expect(clampMaxPages(0)).toBe(CLI_MAX_PAGES_MIN);
     expect(clampMaxPages(-50)).toBe(CLI_MAX_PAGES_MIN);
     expect(clampMaxPages(9999)).toBe(CLI_MAX_PAGES_MAX);
     expect(clampMaxPages(42.9)).toBe(42);
+    expect(clampMaxPages("100")).toBe(100);
     expect(clampMaxPages(Number.NaN)).toBe(CLI_MAX_PAGES_DEFAULT);
     expect(clampMaxPages(Number.POSITIVE_INFINITY)).toBe(CLI_MAX_PAGES_DEFAULT);
     expect(clampMaxPages("not-a-number")).toBe(CLI_MAX_PAGES_DEFAULT);
+    for (const nonNum of ["", "   ", null, undefined, true, false, [], {}, Symbol("x"), Object.create(null)]) {
+      expect(clampMaxPages(nonNum)).toBe(CLI_MAX_PAGES_DEFAULT);
+      expect(clampScheduleIntervalHours(nonNum)).toBe(SCHEDULE_INTERVAL_DEFAULT_HOURS);
+    }
 
     expect(clampScheduleIntervalHours(0)).toBe(1);
     expect(clampScheduleIntervalHours(-10)).toBe(1);
     expect(clampScheduleIntervalHours(2000)).toBe(720);
     expect(clampScheduleIntervalHours(12.7)).toBe(12);
+    expect(clampScheduleIntervalHours("168")).toBe(168);
     expect(clampScheduleIntervalHours(Number.NaN)).toBe(24);
     expect(clampScheduleIntervalHours(Number.POSITIVE_INFINITY)).toBe(24);
 
     expect(resolveCliBuilderPlan("starter")).toBe("starter");
     expect(resolveCliBuilderPlan("enterprise")).toBe("enterprise");
     expect(resolveCliBuilderPlan(null)).toBe("pro");
-    expect(resolveCliBuilderPlan("__proto__" as never)).toBe("pro");
+    expect(resolveCliBuilderPlan("__proto__")).toBe("pro");
+    expect(resolveCliBuilderPlan(Symbol("plan"))).toBe("pro");
+    expect(resolveCliBuilderPlan(Object.create(null))).toBe("pro");
   });
 
   test("generates exact commands across all 5 subcommands, presets, credential modes, and schedule states", () => {
@@ -445,6 +454,40 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       expect(src).not.toContain('inert=""');
     }
 
+    // Verify all 21 forbidden sinks (matching aeoSurfacesChecklist.test.ts), zero raw inert="", and explicit px typography
+    const fullForbiddenSinks = [
+      /\bfetch\s*\(/,
+      /\bXMLHttpRequest\b/,
+      /\bsendBeacon\b/,
+      /\bWebSocket\b/,
+      /\bEventSource\b/,
+      /\bwindow\.open\b/,
+      /\blocation\.(?:href|assign|replace)\b/,
+      /\bnew\s+Image\b/,
+      /node:(?:dns|https?|tls)/,
+      /\bdangerouslySetInnerHTML\b/,
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/,
+      /\bdocument\.write\b/,
+      /\beval\s*\(/,
+      /\bnew\s+Function\b/,
+      /\bnew\s+RegExp\s*\(/,
+      /javascript:/i,
+      /\bsrcDoc\b/i,
+      /\b(?:localStorage|sessionStorage|indexedDB)\b/,
+      /\bdocument\.cookie\b/,
+      /\bhistory\.(?:pushState|replaceState)\b/,
+      /\bconsole\./,
+    ];
+    for (const relPath of [
+      "../src/lib/mc-agent-cli-builder.ts",
+      "../src/components/marketing/mc-agent-cli-builder.tsx",
+    ]) {
+      const src = readFileSync(new URL(relPath, import.meta.url), "utf8");
+      for (const sink of fullForbiddenSinks) {
+        expect(src).not.toMatch(sink);
+      }
+    }
+
     const widgetSrc = readFileSync(
       new URL("../src/components/marketing/mc-agent-cli-builder.tsx", import.meta.url),
       "utf8",
@@ -456,12 +499,23 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
     expect(widgetSrc).toContain('aria-live="polite"');
     expect(widgetSrc).toContain("inert={effective.subcommand !==");
     expect(widgetSrc).toContain("CLI_BUILDER_PHANTOM_COMMAND");
+    expect(widgetSrc).toContain("formatCliBuilderRolloutMarkdown");
+    expect(widgetSrc).toContain("Copy rollout plan");
+    expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("<textarea");
+    expect(widgetSrc).toContain("readOnly");
+    expect(widgetSrc).toContain("incomingAttributionSource");
+    expect(widgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(widgetSrc).toContain("focus-visible:outline-[#0284c7]");
+    expect(widgetSrc).toContain("dark:focus-visible:outline-sky-400");
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
 
-    // Verify route wiring on /docs and cross-link from /for-agencies
+    // Verify route wiring on /docs, cross-link from /for-agencies, and SEO/AEO /use-cases/* jump CTAs
     const docsSrc = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
     expect(docsSrc).toContain("McAgentCliBuilder");
     expect(docsSrc).toContain('attributionSource="docs_cli_builder"');
+    expect(docsSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(docsSrc).toContain("prevUrlPlanRef");
     expect(docsSrc).toContain('href="#cli-builder"');
 
     const forAgenciesSrc = readFileSync(
@@ -469,5 +523,205 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       "utf8",
     );
     expect(forAgenciesSrc).toContain('hash="cli-builder"');
+
+    const useCaseDetailSrc = readFileSync(
+      new URL("../src/components/marketing/use-case-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(useCaseDetailSrc).toContain("showCliBuilderLink");
+    expect(useCaseDetailSrc).toContain('to="/docs"');
+    expect(useCaseDetailSrc).toContain('hash="cli-builder"');
+    expect(useCaseDetailSrc).toContain("Build CLI rollout plan");
+    expect(useCaseDetailSrc).toContain("Configure recurring mc-agent crawl");
+
+    for (const cliUseCaseRoute of [
+      "../src/routes/use-cases_.local-seo-audits.tsx",
+      "../src/routes/use-cases_.aeo-and-ai-search-audits.tsx",
+    ]) {
+      const routeSrc = readFileSync(new URL(cliUseCaseRoute, import.meta.url), "utf8");
+      expect(routeSrc).toContain("showCliBuilderLink");
+    }
+    for (const nonCliUseCaseRoute of [
+      "../src/routes/use-cases_.agency-client-portal.tsx",
+      "../src/routes/use-cases_.dual-agency-and-client-crm.tsx",
+      "../src/routes/use-cases_.social-approvals-and-reporting.tsx",
+      "../src/routes/use-cases_.multi-surface-agency-operations.tsx",
+    ]) {
+      const routeSrc = readFileSync(new URL(nonCliUseCaseRoute, import.meta.url), "utf8");
+      expect(routeSrc).not.toContain("showCliBuilderLink");
+    }
+  });
+
+  test("formatCliBuilderRolloutMarkdown generates deterministic, zero-PII, XSS-safe rollout plans across presets, subcommands, schedules, plans, and adversarial inputs", () => {
+    const allowedDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const inlineAngleRe = /<|(?<=.)>/;
+    const mdLinkRe = /\[[^\]]+\]\([^)]+\)/;
+    const rawControlRe = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\r]/;
+    const realSecretLeakRe =
+      /(?:pk_live_|pk_test_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|\b(?:re|org|user|ins|app)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,}\b|\bmc_agent_[0-9a-f]{8,}\b|CLERK_SECRET_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|RESEND_API_KEY|MC_TRIGGER_SECRET|VERCEL_TOKEN|BEGIN PRIVATE KEY|hustle-testing|127\.0\.0\.1|localhost|vercel\.app)/i;
+    const excludedClientsRe =
+      /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
+
+    function assertSafeRolloutMarkdown(md: string) {
+      expect(md).toContain("## Mission Control OS — Local Rust mc-agent CLI & Recurring-Crawl Rollout Plan");
+      expect(md).toContain("apps/agent/install/install.sh");
+      expect(md).toContain("apps/agent/install/windows/install-user-task.ps1");
+      expect(md).toContain("YOUR_PER_AGENCY_TOKEN");
+      expect(md).toContain("YOUR_AGENCY_RECORD_ID");
+      expect(md).toContain("https://your-deployment.convex.site");
+      expect(md).toContain("https://mc.hustlelaunch.com/docs#cli-builder");
+      expect(md).toContain("https://github.com/Hustle-Launch/mission-control-os");
+      expect(md).toContain("sales@hustlelaunch.com");
+      expect(md).not.toContain("cat ) config.json");
+      expect(inlineAngleRe.test(md)).toBe(false);
+      expect(mdLinkRe.test(md)).toBe(false);
+      expect(rawControlRe.test(md)).toBe(false);
+      expect(/MC_AGENT_SECRET\s*=/i.test(md)).toBe(false);
+      expect(/javascript:/i.test(md)).toBe(false);
+      expect(realSecretLeakRe.test(md)).toBe(false);
+      expect(excludedClientsRe.test(md)).toBe(false);
+      expect(/\b(wrr|mrr|arr)\b/i.test(md)).toBe(false);
+      expect(/signed https webhooks/i.test(md)).toBe(false);
+      for (const amt of md.match(dollarRe) ?? []) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      const convexHosts = md.match(/[a-z0-9.-]+\.convex\.(?:site|cloud)/gi) ?? [];
+      for (const host of convexHosts) {
+        expect(host.toLowerCase()).toBe("your-deployment.convex.site");
+      }
+    }
+
+    // 1. Default output is deterministic
+    const defaultMd1 = formatCliBuilderRolloutMarkdown();
+    const defaultMd2 = formatCliBuilderRolloutMarkdown({});
+    expect(defaultMd1).toBe(defaultMd2);
+    assertSafeRolloutMarkdown(defaultMd1);
+    expect(defaultMd1).toContain("Quick rendered crawl");
+    expect(defaultMd1).toContain("mc-agent crawl --origin https://example.com --mode rendered --max-pages 25");
+    expect(defaultMd1).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo`);
+
+    // 2. All 6 presets round-trip cleanly
+    for (const preset of CLI_BUILDER_PRESETS) {
+      const state = applyCliPreset(DEFAULT_MC_AGENT_CLI_STATE, preset.id);
+      const md = formatCliBuilderRolloutMarkdown({
+        cliState: state,
+        scheduleState: DEFAULT_CRAWL_SCHEDULE_STATE,
+        planId: "starter",
+      });
+      assertSafeRolloutMarkdown(md);
+      expect(md).toContain(preset.label);
+      expect(md).toContain(buildMcAgentCommand(state).command);
+      expect(md).toContain(`Selected tier: Starter — $${PLANS.starter.priceMonthly}/mo`);
+    }
+
+    // 3. All 5 subcommands x all 3 credential modes x both runners + control_plane stub
+    for (const subcommand of CLI_SUBCOMMANDS) {
+      for (const credentialMode of CLI_CREDENTIAL_MODES) {
+        for (const runner of CLI_RUNNERS) {
+          const cliState = {
+            subcommand,
+            runner,
+            credentialMode,
+            includeAgencyId: true,
+            endpointTarget: subcommand === "daemon" ? ("control_plane" as const) : ("convex_site" as const),
+          };
+          const md = formatCliBuilderRolloutMarkdown({
+            cliState,
+            scheduleState: { intervalHours: 168, mode: "cwv", ignoreRobots: true, enabled: true },
+            planId: "enterprise",
+          });
+          assertSafeRolloutMarkdown(md);
+          expect(md).toContain(`Commands::${CLI_SUBCOMMAND_META[subcommand].rustVariant}`);
+          expect(md).toContain(buildMcAgentCommand(cliState).command);
+          expect(md).toContain("Every 168 hours (Weekly)");
+          expect(md).toContain("4 runs / 30d at $0 per-page crawl fees");
+          expect(md).toContain(`Selected tier: Enterprise — $${PLANS.enterprise.priceMonthly}/mo`);
+        }
+      }
+    }
+
+    // 4. Paused schedule & all 4 interval presets
+    for (const hours of SCHEDULE_INTERVAL_PRESETS) {
+      const md = formatCliBuilderRolloutMarkdown({
+        scheduleState: { intervalHours: hours, mode: "http_only", enabled: false },
+      });
+      assertSafeRolloutMarkdown(md);
+      expect(md).toContain("Paused (skipped by tickDue until re-enabled)");
+      expect(md).toContain("0 runs / 30d at $0 per-page crawl fees");
+    }
+
+    // 5. Strict boolean customInputOmitted disclosure
+    const omittedMd = formatCliBuilderRolloutMarkdown({ customInputOmitted: true });
+    assertSafeRolloutMarkdown(omittedMd);
+    expect(omittedMd).toContain("Custom Input Excluded");
+    for (const truthyNonBool of ["true", 1, {}, []]) {
+      const nonBoolMd = formatCliBuilderRolloutMarkdown({ customInputOmitted: truthyNonBool });
+      expect(nonBoolMd).not.toContain("Custom Input Excluded");
+    }
+
+    // 6. Adversarial, prototype-polluted, XSS, CRLF, and secret-stuffed inputs fail closed with zero leakage
+    const fakeSecretToken = ["sk", "live", "secret1234567890"].join("_");
+    const fakeSecretPrefix = ["sk", "live", ""].join("_");
+    const adversarialInput = JSON.parse(
+      JSON.stringify({
+        cliState: {
+          subcommand: "<script>alert(1)</script>",
+          runner: "__proto__",
+          origin: "https://admin:hunter2@secret-client.corp.internal; rm -rf /",
+          mode: "constructor",
+          maxPages: "999999999",
+          ignoreRobots: "true",
+          cwv: "true",
+          endpointTarget: "https://real-prod-123.convex.site",
+          credentialMode: "bad\r\nX-Inject: 1",
+          includeAgencyId: 1,
+          token: ["mc", "agent", "deadbeef12345678"].join("_"),
+          email: "owner@realagency.com",
+          markdownLink: "[click](https://evil.example)",
+        },
+        scheduleState: {
+          intervalHours: "not-a-number",
+          mode: "javascript:alert(1)",
+          ignoreRobots: "true",
+          enabled: "false",
+          notes: `${fakeSecretToken} <img src=x onerror=alert(1)>`,
+        },
+        planId: "prototype",
+        customInputOmitted: "true",
+      }),
+    ) as Record<string, unknown>;
+
+    const adversarialMd = formatCliBuilderRolloutMarkdown(adversarialInput);
+    assertSafeRolloutMarkdown(adversarialMd);
+    expect(adversarialMd).not.toContain("Custom Input Excluded");
+    for (const leaked of [
+      "hunter2",
+      "secret-client",
+      "corp.internal",
+      "real-prod-123",
+      "deadbeef",
+      "realagency.com",
+      "evil.example",
+      fakeSecretPrefix,
+      "script",
+      "onerror",
+      "X-Inject",
+    ]) {
+      expect(adversarialMd).not.toContain(leaked);
+    }
+    expect(adversarialMd).toContain("mc-agent crawl --origin https://example.com --mode rendered --max-pages 500");
+    expect(adversarialMd).toContain("Every 24 hours (Daily)");
+    expect(adversarialMd).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo`);
+
+    // Primitives / null / arrays never throw
+    for (const badRoot of [null, undefined, [], "bad", 42, Symbol("bad"), Object.create(null)]) {
+      assertSafeRolloutMarkdown(formatCliBuilderRolloutMarkdown(badRoot as never));
+    }
   });
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Calculator, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Calculator, CheckCircle2, Terminal } from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -16,11 +16,13 @@ export function UseCaseDetailView({
   spec,
   auth,
   selectedPlan = null,
+  showCliBuilderLink = false,
   previewSlot,
 }: {
   spec: UseCaseSpec;
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  showCliBuilderLink?: boolean;
   previewSlot?: ReactNode;
 }) {
   const currentIndex = USE_CASE_LIST.findIndex((item) => item.slug === spec.slug);
@@ -115,17 +117,29 @@ export function UseCaseDetailView({
                 </Link>
               </div>
 
-              <div className="mt-2.5 flex justify-center">
+              <div className="mt-[10px] flex flex-wrap items-center justify-center gap-x-[16px] gap-y-[4px]">
                 <Link
                   to="/compare"
                   hash="roi-worksheet"
                   search={ctaSearch}
-                  className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                 >
                   <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                   <span>Calculate your stack ROI</span>
                   <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                 </Link>
+                {showCliBuilderLink ? (
+                  <Link
+                    to="/docs"
+                    hash="cli-builder"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    <Terminal className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    <span>Build CLI rollout plan</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : null}
               </div>
 
               <p className="mt-2 text-[13px] text-zinc-600 dark:text-zinc-400">
@@ -235,6 +249,20 @@ export function UseCaseDetailView({
                   </li>
                 ))}
               </ul>
+              {showCliBuilderLink ? (
+                <div className="mt-[14px] border-t border-black/[0.06] pt-[10px] dark:border-white/10">
+                  <Link
+                    to="/docs"
+                    hash="cli-builder"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    <Terminal className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    <span>Configure recurring mc-agent crawl</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
+              ) : null}
             </div>
           </div>
         </section>

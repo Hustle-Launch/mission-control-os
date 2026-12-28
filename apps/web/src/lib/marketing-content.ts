@@ -455,7 +455,7 @@ export const USE_CASES_HUB_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Can we preview all six agency workflows and size our stack ROI without signing in?",
     answer:
-      "Yes. Filter the six workflows by goal on /use-cases to jump straight into zero-login interactive previews (#crawl-preview, #aeo-preview, #portal-preview, #crm-preview, #social-preview, and #surfaces-preview), then open #roi-worksheet on /compare to benchmark your current monthly invoices against flat seat-based pricing.",
+      "Yes. Filter the six workflows by goal on /use-cases to jump straight into zero-login interactive previews (#crawl-preview, #aeo-preview, #portal-preview, #crm-preview, #social-preview, and #surfaces-preview) — every preview links directly to #roi-worksheet on /compare to benchmark your current monthly invoices against flat seat-based pricing, and the Local SEO and AEO pages link straight into #cli-builder on /docs.",
   },
 ];
 
@@ -2556,7 +2556,7 @@ export const DOCS_FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Can we build mc-agent CLI commands and rollout checklists before installing the binary?",
     answer:
-      "Yes. The interactive #cli-builder on /docs generates copy-ready commands for paths, crawl, heartbeat, poll, and daemon subcommands plus recurring 1–720 hour schedules purely client-side with zero tokens embedded in command arguments, paired with the interactive #migration-checklist launch readiness tracker and one-click partner-ready Markdown readiness summary export.",
+      "Yes. The interactive #cli-builder on /docs generates copy-ready commands for paths, crawl, heartbeat, poll, and daemon subcommands plus recurring 1–720 hour schedules and exports a one-click partner-ready Markdown rollout plan purely client-side with zero tokens embedded in command arguments, paired with the interactive #migration-checklist launch readiness tracker and Markdown readiness summary export.",
   },
 ];
 

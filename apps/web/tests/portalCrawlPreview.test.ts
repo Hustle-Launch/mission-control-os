@@ -178,6 +178,9 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
     expect(widgetSrc).toContain('role="tab"');
     expect(widgetSrc).toContain('role="tabpanel"');
     expect(widgetSrc).toContain("inert={activeTab !==");
+    expect(widgetSrc).toContain('to="/compare"');
+    expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain("Benchmark your stack ROI");
     // Root font-size is 21px (`packages/tokens/src/theme.css`), so widget must use explicit px text sizes
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl)\b/);
   });

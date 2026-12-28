@@ -32,6 +32,7 @@ function AeoAndAiSearchAuditsUseCasePage() {
       spec={SPEC}
       auth={auth}
       selectedPlan={search.plan ?? null}
+      showCliBuilderLink
       previewSlot={
         <AeoAuditPreviewWidget
           auth={auth}

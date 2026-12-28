@@ -139,9 +139,31 @@ export function normalizeCliCredentialMode(
   return isCliCredentialMode(normalized) ? normalized : fallback;
 }
 
+function parseSafeFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function pickOwnField(source: unknown, key: string): unknown {
+  if (!isPlainRecord(source)) return undefined;
+  return Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
+}
+
 export function clampMaxPages(raw: unknown): number {
-  const n = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(n)) return CLI_MAX_PAGES_DEFAULT;
+  const n = parseSafeFiniteNumber(raw);
+  if (n === null) return CLI_MAX_PAGES_DEFAULT;
   const truncated = Math.trunc(n);
   if (truncated < CLI_MAX_PAGES_MIN) return CLI_MAX_PAGES_MIN;
   if (truncated > CLI_MAX_PAGES_MAX) return CLI_MAX_PAGES_MAX;
@@ -149,15 +171,15 @@ export function clampMaxPages(raw: unknown): number {
 }
 
 export function clampScheduleIntervalHours(raw: unknown): number {
-  const n = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(n)) return SCHEDULE_INTERVAL_DEFAULT_HOURS;
+  const n = parseSafeFiniteNumber(raw);
+  if (n === null) return SCHEDULE_INTERVAL_DEFAULT_HOURS;
   const truncated = Math.trunc(n);
   if (truncated < SCHEDULE_INTERVAL_MIN_HOURS) return SCHEDULE_INTERVAL_MIN_HOURS;
   if (truncated > SCHEDULE_INTERVAL_MAX_HOURS) return SCHEDULE_INTERVAL_MAX_HOURS;
   return truncated;
 }
 
-export function resolveCliBuilderPlan(plan: PlanId | null | undefined): PlanId {
+export function resolveCliBuilderPlan(plan?: unknown): PlanId {
   return normalizePlanIntent(plan) ?? "pro";
 }
 
@@ -374,31 +396,58 @@ export type BuiltMcAgentCommand = {
   readonly isLocalDevStub: boolean;
 };
 
-export function normalizeMcAgentCliState(raw: Partial<McAgentCliState>): McAgentCliState {
-  const subcommand = normalizeCliSubcommand(raw.subcommand, DEFAULT_MC_AGENT_CLI_STATE.subcommand);
-  const runner = normalizeCliRunner(raw.runner, DEFAULT_MC_AGENT_CLI_STATE.runner);
-  const origin = normalizeCliExampleOrigin(raw.origin, DEFAULT_MC_AGENT_CLI_STATE.origin);
-  const mode = normalizeCliCrawlMode(raw.mode, DEFAULT_MC_AGENT_CLI_STATE.mode);
-  const maxPages = clampMaxPages(
-    raw.maxPages !== undefined ? raw.maxPages : DEFAULT_MC_AGENT_CLI_STATE.maxPages,
+export function normalizeMcAgentCliState(raw: unknown): McAgentCliState {
+  const record = isPlainRecord(raw) ? raw : {};
+  const subcommand = normalizeCliSubcommand(
+    pickOwnField(record, "subcommand"),
+    DEFAULT_MC_AGENT_CLI_STATE.subcommand,
   );
-  const ignoreRobots = Boolean(raw.ignoreRobots);
-  const cwv = mode === "rendered" ? Boolean(raw.cwv) : false;
+  const runner = normalizeCliRunner(
+    pickOwnField(record, "runner"),
+    DEFAULT_MC_AGENT_CLI_STATE.runner,
+  );
+  const origin = normalizeCliExampleOrigin(
+    pickOwnField(record, "origin"),
+    DEFAULT_MC_AGENT_CLI_STATE.origin,
+  );
+  const mode = normalizeCliCrawlMode(
+    pickOwnField(record, "mode"),
+    DEFAULT_MC_AGENT_CLI_STATE.mode,
+  );
+  const rawMaxPages = pickOwnField(record, "maxPages");
+  const maxPages = clampMaxPages(
+    rawMaxPages !== undefined ? rawMaxPages : DEFAULT_MC_AGENT_CLI_STATE.maxPages,
+  );
+  const rawIgnoreRobots = pickOwnField(record, "ignoreRobots");
+  const ignoreRobots =
+    typeof rawIgnoreRobots === "boolean"
+      ? rawIgnoreRobots
+      : DEFAULT_MC_AGENT_CLI_STATE.ignoreRobots;
+  const rawCwv = pickOwnField(record, "cwv");
+  const cwv = mode === "rendered" && typeof rawCwv === "boolean" ? rawCwv : false;
   const endpointTarget: CliEndpointTarget =
     subcommand === "poll"
       ? "convex_site"
-      : normalizeCliEndpointTarget(raw.endpointTarget, DEFAULT_MC_AGENT_CLI_STATE.endpointTarget);
+      : normalizeCliEndpointTarget(
+          pickOwnField(record, "endpointTarget"),
+          DEFAULT_MC_AGENT_CLI_STATE.endpointTarget,
+        );
+  const rawExplicitConvexSite = pickOwnField(record, "explicitConvexSite");
   const explicitConvexSite =
     subcommand === "poll"
       ? true
-      : raw.explicitConvexSite !== undefined
-        ? Boolean(raw.explicitConvexSite)
+      : typeof rawExplicitConvexSite === "boolean"
+        ? rawExplicitConvexSite
         : DEFAULT_MC_AGENT_CLI_STATE.explicitConvexSite;
   const credentialMode = normalizeCliCredentialMode(
-    raw.credentialMode,
+    pickOwnField(record, "credentialMode"),
     DEFAULT_MC_AGENT_CLI_STATE.credentialMode,
   );
-  const includeAgencyId = Boolean(raw.includeAgencyId);
+  const rawIncludeAgencyId = pickOwnField(record, "includeAgencyId");
+  const includeAgencyId =
+    typeof rawIncludeAgencyId === "boolean"
+      ? rawIncludeAgencyId
+      : DEFAULT_MC_AGENT_CLI_STATE.includeAgencyId;
 
   return {
     subcommand,
@@ -623,14 +672,25 @@ export function formatScheduleCadenceLabel(intervalHours: number): string {
 }
 
 export function evaluateCrawlSchedule(
-  raw: Partial<CrawlScheduleState>,
+  raw: unknown,
 ): EvaluatedCrawlSchedule {
+  const record = isPlainRecord(raw) ? raw : {};
+  const rawInterval = pickOwnField(record, "intervalHours");
   const intervalHours = clampScheduleIntervalHours(
-    raw.intervalHours !== undefined ? raw.intervalHours : DEFAULT_CRAWL_SCHEDULE_STATE.intervalHours,
+    rawInterval !== undefined ? rawInterval : DEFAULT_CRAWL_SCHEDULE_STATE.intervalHours,
   );
-  const mode = normalizeCliCrawlMode(raw.mode, DEFAULT_CRAWL_SCHEDULE_STATE.mode);
-  const ignoreRobots = Boolean(raw.ignoreRobots);
-  const enabled = raw.enabled !== undefined ? Boolean(raw.enabled) : DEFAULT_CRAWL_SCHEDULE_STATE.enabled;
+  const mode = normalizeCliCrawlMode(
+    pickOwnField(record, "mode"),
+    DEFAULT_CRAWL_SCHEDULE_STATE.mode,
+  );
+  const rawIgnoreRobots = pickOwnField(record, "ignoreRobots");
+  const ignoreRobots =
+    typeof rawIgnoreRobots === "boolean"
+      ? rawIgnoreRobots
+      : DEFAULT_CRAWL_SCHEDULE_STATE.ignoreRobots;
+  const rawEnabled = pickOwnField(record, "enabled");
+  const enabled =
+    typeof rawEnabled === "boolean" ? rawEnabled : DEFAULT_CRAWL_SCHEDULE_STATE.enabled;
   const runsPer30Days = enabled ? Math.floor(720 / intervalHours) : 0;
 
   return {
@@ -648,4 +708,186 @@ export function evaluateCrawlSchedule(
     maxDuePerTick: SCHEDULE_MAX_DUE_PER_TICK,
     offlineDeferHours: SCHEDULE_OFFLINE_DEFER_HOURS,
   };
+}
+
+function sanitizeCliMarkdownText(raw: string): string {
+  return raw
+    .replaceAll("(umask 077 && cat > config.json)", "umask 077 with owner-only chmod 600 config.json")
+    .replaceAll("->", "→")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replaceAll("<", "(")
+    .replaceAll(">", ")")
+    .trim();
+}
+
+const CLI_CREDENTIAL_MODE_EXPORT_LABELS: Record<CliCredentialMode, string> = {
+  config_json: "0600 config.json (recommended — keeps tokens out of CLI argv)",
+  env_vars: "Exported environment variables (no argv secret exposure)",
+  cli_flags: "CLI flags (reference syntax only — avoid in production to prevent ps/history exposure)",
+};
+
+const CLI_RUNNER_EXPORT_LABELS: Record<CliRunner, string> = {
+  binary: "Installed mc-agent binary",
+  cargo: "cargo run from monorepo source (apps/agent/Cargo.toml)",
+};
+
+export type CliBuilderRolloutMarkdownInput = {
+  readonly cliState?: unknown;
+  readonly scheduleState?: unknown;
+  readonly planId?: unknown;
+  readonly customInputOmitted?: unknown;
+};
+
+/**
+ * Pure, deterministic, zero-PII partner- and DevOps-ready Markdown rollout plan export for
+ * `#cli-builder` (`/docs`).
+ *
+ * Strictly re-validates all inputs fail-closed via closed allowlists (`buildMcAgentCommand`,
+ * `evaluateCrawlSchedule`, `resolveCliBuilderPlan`), never interpolates arbitrary free-text
+ * strings, credentials, live deployment hosts, or PII, grounds pricing strictly in `PLANS`,
+ * and strips/escapes control characters and angle brackets for XSS/Markdown safety.
+ */
+export function formatCliBuilderRolloutMarkdown(
+  input: CliBuilderRolloutMarkdownInput = {},
+): string {
+  const rawCliState = pickOwnField(input, "cliState");
+  const rawScheduleState = pickOwnField(input, "scheduleState");
+  const built = buildMcAgentCommand(isPlainRecord(rawCliState) ? rawCliState : {});
+  const effective = built.effectiveState;
+  const subMeta = CLI_SUBCOMMAND_META[effective.subcommand];
+  const matchedPresetId = findMatchingCliPresetId(effective);
+  const matchedPreset = matchedPresetId
+    ? (CLI_BUILDER_PRESETS.find((preset) => preset.id === matchedPresetId) ?? null)
+    : null;
+  const schedule = evaluateCrawlSchedule(isPlainRecord(rawScheduleState) ? rawScheduleState : {});
+  const safePlanId = resolveCliBuilderPlan(pickOwnField(input, "planId"));
+  const selectedPlan = PLANS[safePlanId];
+  const isCustomInputOmitted = pickOwnField(input, "customInputOmitted") === true;
+
+  const lines: string[] = [
+    "## Mission Control OS — Local Rust mc-agent CLI & Recurring-Crawl Rollout Plan",
+    "",
+    "> Generated client-side from verified `mc-agent` CLI and recurring schedule presets using RFC-2606 example origins and redacted placeholder tokens (zero live credentials, zero PII, zero outbound network requests).",
+  ];
+
+  if (isCustomInputOmitted) {
+    lines.push(
+      "> **Custom Input Excluded:** Arbitrary or custom free-text fields are omitted to prevent leaking live domains, tokens, or PII. The rollout plan below reflects strictly allowlisted placeholders only.",
+    );
+  }
+
+  lines.push(
+    "",
+    "### Selected CLI Configuration",
+    `- Scenario preset: ${matchedPreset ? `${sanitizeCliMarkdownText(matchedPreset.label)} (${sanitizeCliMarkdownText(matchedPreset.badge)})` : "Custom allowlisted configuration"}`,
+    `- Subcommand: \`mc-agent ${effective.subcommand}\` (Rust \`Commands::${subMeta.rustVariant}\`)`,
+    `- Runner: ${CLI_RUNNER_EXPORT_LABELS[effective.runner]}`,
+  );
+
+  if (effective.subcommand === "crawl") {
+    const cwvStatus = built.cwvImplied
+      ? "Enabled (implied by --mode cwv)"
+      : built.cwvIgnoredInHttpOnly
+        ? "Disabled (not used in http_only mode)"
+        : effective.cwv
+          ? "Enabled (--cwv Playwright sampling pass)"
+          : "Default (rendered DOM without extra --cwv flag)";
+    lines.push(
+      `- Example target origin (RFC-2606): \`${effective.origin}\``,
+      `- Crawl mode: \`${effective.mode}\``,
+      `- Per-run page cap: \`--max-pages ${effective.maxPages}\` (default ${CLI_MAX_PAGES_DEFAULT}, clamped ${CLI_MAX_PAGES_MIN}–${CLI_MAX_PAGES_MAX})`,
+      `- Core Web Vitals sampling: ${cwvStatus}`,
+      `- Robots policy: ${effective.ignoreRobots ? "Authorized --ignore-robots override (logged warning per run)" : "Respects robots.txt by default"}`,
+    );
+  } else if (subMeta.acceptsCredentials) {
+    const endpointLabel = built.isLocalDevStub
+      ? `Local dev stub (\`--control-plane ${CLI_CONTROL_PLANE_PLACEHOLDER}\` — returns HTTP 501 in production; never polls Convex jobs)`
+      : effective.credentialMode === "env_vars"
+        ? "Convex agent endpoint via exported `MC_CONVEX_SITE` env var"
+        : effective.subcommand === "poll" || effective.explicitConvexSite || effective.credentialMode === "cli_flags"
+          ? `Convex agent endpoint via explicit \`--convex-site ${CLI_CONVEX_SITE_PLACEHOLDER}\``
+          : `Convex agent endpoint read from \`0600 config.json\` \`convex_site\` (replace with your deployment host)`;
+    lines.push(
+      `- Endpoint target: ${endpointLabel}`,
+      `- Credential delivery: ${CLI_CREDENTIAL_MODE_EXPORT_LABELS[effective.credentialMode]}`,
+      `- Optional \`--agency-id\`: ${effective.includeAgencyId ? "Included (must match the agency bound to your per-agency token; mismatches return HTTP 403)" : "Omitted (recommended — per-agency token already binds agency authoritatively)"}`,
+    );
+    if (effective.subcommand === "poll") {
+      lines.push(
+        `- Per-run poll cap: \`--max-pages ${effective.maxPages}\` (streams findings in ${MAX_FINDINGS_BATCH}-item batches)`,
+      );
+    }
+  } else {
+    lines.push("- Credentials & flags: Zero secrets, network calls, or CLI flags required.");
+  }
+
+  lines.push(
+    "",
+    "#### Copy-Ready Command",
+    "```sh",
+    built.command,
+    "```",
+    `- Behavior: ${sanitizeCliMarkdownText(built.behaviorSummary)}`,
+    `- Security & hygiene: ${sanitizeCliMarkdownText(built.securityNote)}`,
+  );
+
+  if (built.envHints.length > 0) {
+    lines.push(
+      `- Exported environment variables read by clap: \`${built.envHints.join("`, `")}\` (supply your Admin-issued per-agency \`mc_agent_*\` token via your shell or service manager; never hardcode secrets in scripts).`,
+    );
+  }
+
+  lines.push(
+    "",
+    "### Local Pairing & Service Rollout Checklist",
+    "1. Run `mc-agent paths` on the host machine to print the OS-native data directory and initialize the local `artifacts` folder.",
+    "2. Issue a revocable 256-bit per-agency `mc_agent_*` token via the Admin-only Convex mutation `agent.issueToken` (stored strictly as a SHA-256 hash in Convex) and write owner-only `0600 config.json` using `umask 077` and `chmod 600 config.json`.",
+    "3. Run `mc-agent heartbeat` to verify token authentication and light up the `/app/audit` online indicator (5-minute UI window; 10-minute scheduler eligibility window).",
+    "4. Install the continuous 30-second foreground daemon via `apps/agent/install/install.sh` (macOS LaunchAgent / Linux `systemd --user`) or `apps/agent/install/windows/install-user-task.ps1` (Windows user task). Note: `daemon` only spawns child `poll --max-pages 25` jobs when `convex_site` is configured (`--control-plane` is a dev stub).",
+    "",
+    "#### Redacted `0600 config.json` Template",
+    "```json",
+    "{",
+    '  "refresh_token": "YOUR_PER_AGENCY_TOKEN",',
+    '  "agency_id": "YOUR_AGENCY_RECORD_ID",',
+    `  "convex_site": "${CLI_CONVEX_SITE_PLACEHOLDER}"`,
+    "}",
+    "```",
+    "",
+    `#### Operational Notes (\`mc-agent ${effective.subcommand}\`)`,
+  );
+
+  for (const note of subMeta.operationalNotes) {
+    lines.push(`- ${sanitizeCliMarkdownText(note)}`);
+  }
+
+  lines.push(
+    "",
+    "### Recurring Crawl Schedule Plan (/app/audit)",
+    `- Schedule status: ${schedule.enabled ? "Enabled (active in /app/audit)" : "Paused (skipped by tickDue until re-enabled)"}`,
+    `- Cadence: ${sanitizeCliMarkdownText(schedule.cadenceLabel)} (\`intervalHours: ${schedule.intervalHours}\`, valid ${SCHEDULE_INTERVAL_MIN_HOURS}–${SCHEDULE_INTERVAL_MAX_HOURS}h)`,
+    `- Scheduled crawl mode: \`${schedule.mode}\``,
+    `- Estimated runs per 30 days: ${schedule.runsPer30Days} runs / 30d at $${schedule.crawlFeeMonthlyUsd} per-page crawl fees`,
+    `- Robots policy: ${schedule.ignoreRobots ? "Authorized ignoreRobots override (logged per run)" : "Respects robots.txt by default"}`,
+    `- Runtime guardrails: \`convex/crons.ts\` checks every ${schedule.tickIntervalMinutes} min (up to ${schedule.maxDuePerTick} due schedules/tick); queues only when paired \`mc-agent daemon\` heartbeated within ${schedule.heartbeatRequirementMinutes} min (otherwise defers ${schedule.offlineDeferHours}h without piling up duplicate runs); daemon spawns child \`poll --max-pages ${schedule.daemonMaxPages}\` with token passed via env (never argv) and streams ${MAX_FINDINGS_BATCH}-finding batches.`,
+    "",
+    "### Flat Agency Plan & Source Links",
+    `- Selected tier: ${selectedPlan.label} — $${selectedPlan.priceMonthly}/mo (up to ${selectedPlan.seats} Clerk-synced staff seats; local Rust mc-agent crawls at $0 per-page fees + unlimited $0 external /portal users)`,
+  );
+
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${plan.label}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizeCliMarkdownText(plan.summary)})`,
+    );
+  }
+
+  lines.push(
+    "- Interactive CLI & schedule builder: https://mc.hustlelaunch.com/docs#cli-builder",
+    "- Open-source agent & installers: https://github.com/Hustle-Launch/mission-control-os",
+    "- Custom 100+ seat inquiries: sales@hustlelaunch.com",
+  );
+
+  return lines.join("\n");
 }
