@@ -421,6 +421,8 @@ function DocsPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="docs_checklist"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="docs"
           secondaryTarget="pricing"
           onPlanChange={setSelectedPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"

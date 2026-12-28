@@ -184,8 +184,10 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
     expect(widgetSrc).toContain("resolveWidgetAttributionSource");
     expect(widgetSrc).toContain("incomingAttributionSource");
     expect(widgetSrc).toContain("prevSelectedPlanRef");
+    expect(widgetSrc).toContain("MarkdownExportPanel");
+    expect(widgetSrc).toContain("formatWorkflowPreviewMarkdown");
     // Root font-size is 21px (`packages/tokens/src/theme.css`), so widget must use explicit px text sizes
-    expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl)\b/);
+    expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
 
     const portalUseCaseRouteSrc = readFileSync(
       new URL("../src/routes/use-cases_.agency-client-portal.tsx", import.meta.url),

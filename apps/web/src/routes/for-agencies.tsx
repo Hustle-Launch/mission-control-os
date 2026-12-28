@@ -17,6 +17,7 @@ import {
 } from "@/components/marketing/public-chrome";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { PlanEstimator } from "@/components/marketing/plan-estimator";
+import { OnboardingTimelineCard } from "@/components/marketing/onboarding-timeline-card";
 import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
 import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
 import { FaqSection } from "@/components/marketing/faq-section";
@@ -511,6 +512,22 @@ function ForAgenciesPage() {
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
 
+        <OnboardingTimelineCard
+          auth={auth}
+          initialPlan={search.plan ?? null}
+          controlledPlan={recommendAgencyPlan(sharedStaffSeats).planId}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="for_agencies_onboarding"
+          onPlanChange={(nextPlan) => {
+            setEstimatorPlan(nextPlan);
+            if (recommendAgencyPlan(sharedStaffSeats).planId !== nextPlan) {
+              setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
+            }
+          }}
+          className="border-t border-black/[0.06] bg-white dark:border-white/10 dark:bg-zinc-900"
+        />
+
         <MigrationReadinessChecklist
           auth={auth}
           initialPlan={search.plan ?? null}
@@ -525,7 +542,7 @@ function ForAgenciesPage() {
               setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
             }
           }}
-          className="border-t border-black/[0.06] bg-white dark:border-white/10 dark:bg-zinc-900"
+          className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
 
         <FaqSection

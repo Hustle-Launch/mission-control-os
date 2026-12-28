@@ -11,8 +11,10 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
+import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import { formatWorkflowPreviewMarkdown } from "@/lib/workflow-preview-export";
 import {
   buildAuditReportsCsv,
   CRM_INBOX_CHANNELS,
@@ -59,6 +61,8 @@ function PreviewPlanCtaBar({
   activePlan,
   hasActiveSubscription,
   attributionSource,
+  workflowBriefMarkdown,
+  textareaAriaLabel,
   onPlanSelect,
 }: {
   auth: MarketingAuthState;
@@ -66,27 +70,52 @@ function PreviewPlanCtaBar({
   activePlan: PlanId | null;
   hasActiveSubscription: boolean;
   attributionSource: PlanAttributionSource;
+  workflowBriefMarkdown: string;
+  textareaAriaLabel: string;
   onPlanSelect: (planId: PlanId) => void;
 }) {
   const selectedPlanSpec = PLANS[chosenPlan];
   const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
-  const isCurrent = auth.isReadySignedIn && activePlan === chosenPlan;
 
-  const primaryCtaLabel = isCurrent
-    ? "Manage in Billing Portal"
-    : auth.needsAgencySetup
-      ? `Finish setup with ${selectedPlanSpec.label}`
-      : auth.isReadySignedIn && hasActiveSubscription
-        ? `Switch to ${selectedPlanSpec.label} in Billing`
-        : auth.isReadySignedIn
-          ? `Activate ${selectedPlanSpec.label} in Billing`
-          : `Start with ${selectedPlanSpec.label} — $${selectedPlanSpec.priceMonthly}/mo`;
+  function resolveCtaLabel(planId: PlanId): string {
+    const plan = PLANS[planId];
+    const isPlanCurrent = auth.isReadySignedIn && activePlan === planId;
+    if (isPlanCurrent) return "Manage in Billing Portal";
+    if (auth.needsAgencySetup) return `Finish setup with ${plan.label}`;
+    if (auth.isReadySignedIn && hasActiveSubscription) {
+      return `Switch to ${plan.label} in Billing`;
+    }
+    if (auth.isReadySignedIn) return `Activate ${plan.label} in Billing`;
+    return `Start with ${plan.label} — $${plan.priceMonthly}/mo`;
+  }
 
   const primaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:gap-[8px] sm:px-[20px] sm:text-[14px] md:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const secondaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:gap-[8px] sm:px-[20px] sm:text-[14px] md:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  const primaryCtaContent = (
+    <>
+      <span className="grid grid-cols-1 place-items-center">
+        {WORKFLOW_PREVIEW_PLAN_OPTIONS.map((plan) => {
+          const isSelected = chosenPlan === plan.id;
+          return (
+            <span
+              key={plan.id}
+              aria-hidden={!isSelected ? "true" : undefined}
+              className={`col-start-1 row-start-1 ${
+                isSelected ? "visible" : "invisible pointer-events-none select-none"
+              }`}
+            >
+              {resolveCtaLabel(plan.id)}
+            </span>
+          );
+        })}
+      </span>
+      <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+    </>
+  );
 
   return (
     <div className="mt-[16px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[12px] sm:p-[16px] dark:border-white/10 dark:bg-zinc-950/70">
@@ -95,10 +124,22 @@ function PreviewPlanCtaBar({
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
             Flat agency tiers · every module included ($0 portal users)
           </p>
-          <p className="mt-[4px] min-h-[40px] text-[14px] font-semibold leading-[20px] text-zinc-900 sm:min-h-[20px] dark:text-white">
-            {selectedPlanSpec.label}: ${selectedPlanSpec.priceMonthly}/mo for up to{" "}
-            {selectedPlanSpec.seats} agency staff seats
-          </p>
+          <div className="mt-[4px] grid min-w-0 grid-cols-1">
+            {WORKFLOW_PREVIEW_PLAN_OPTIONS.map((plan) => {
+              const isSelected = chosenPlan === plan.id;
+              return (
+                <p
+                  key={plan.id}
+                  aria-hidden={!isSelected ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[14px] font-semibold leading-[20px] text-zinc-900 dark:text-white ${
+                    isSelected ? "visible" : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  {plan.label}: ${plan.priceMonthly}/mo for up to {plan.seats} agency staff seats
+                </p>
+              );
+            })}
+          </div>
         </div>
 
         <div
@@ -131,15 +172,15 @@ function PreviewPlanCtaBar({
         <div className="flex w-full flex-col gap-[10px] md:flex-row md:flex-wrap md:items-center">
           {auth.needsAgencySetup ? (
             <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
-              {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+              {primaryCtaContent}
             </Link>
           ) : auth.isReadySignedIn ? (
             <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
-              {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+              {primaryCtaContent}
             </Link>
           ) : (
             <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
-              {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+              {primaryCtaContent}
             </Link>
           )}
 
@@ -165,6 +206,17 @@ function PreviewPlanCtaBar({
             No credit card required to explore your agency workspace and Self Client setup.
           </p>
         </div>
+
+        <MarkdownExportPanel
+          markdown={workflowBriefMarkdown}
+          copyButtonLabel="Copy workflow brief"
+          copiedButtonLabel="Copied brief"
+          copyAriaLabel="Copy workflow brief — Markdown"
+          copiedAriaLabel="Copied brief — Markdown"
+          textareaAriaLabel={textareaAriaLabel}
+          copiedAnnouncement="Copied partner-ready Markdown workflow brief to clipboard."
+          manualAnnouncement="Clipboard unavailable. Partner-ready Markdown workflow brief preview opened below for manual copy."
+        />
       </div>
     </div>
   );
@@ -196,8 +248,16 @@ export function DualCrmPreviewWidget({
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
     resolveWorkflowPreviewPlan(selectedPlan),
   );
+  const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    if (selectedPlan !== prevSelectedPlanRef.current) {
+      prevSelectedPlanRef.current = selectedPlan;
+      setChosenPlan(resolveWorkflowPreviewPlan(selectedPlan));
+    }
+  }, [selectedPlan]);
 
   const agencyDeals = useMemo(() => resolveAgencyDeals(wonConverted), [wonConverted]);
   const stageCounts = useMemo(() => getAgencyPipelineStageCounts(wonConverted), [wonConverted]);
@@ -205,6 +265,18 @@ export function DualCrmPreviewWidget({
   const matchingTaskCount = useMemo(
     () => clientTasks.filter((t) => doesTaskMatchLens(t, taskLens)).length,
     [clientTasks, taskLens],
+  );
+  const workflowBriefMarkdown = useMemo(
+    () =>
+      formatWorkflowPreviewMarkdown({
+        kind: "crm-preview",
+        activeTab,
+        wonConverted,
+        taskLens,
+        taskPromoted,
+        planId: chosenPlan,
+      }),
+    [activeTab, wonConverted, taskLens, taskPromoted, chosenPlan],
   );
 
   function focusTabAt(nextIndex: number) {
@@ -696,6 +768,8 @@ export function DualCrmPreviewWidget({
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
             attributionSource={attributionSource}
+            workflowBriefMarkdown={workflowBriefMarkdown}
+            textareaAriaLabel="Partner-ready Dual Agency and Client CRM workflow Markdown brief"
             onPlanSelect={handlePlanSelect}
           />
         </div>
@@ -734,11 +808,19 @@ export function SocialReportingPreviewWidget({
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
     resolveWorkflowPreviewPlan(selectedPlan),
   );
+  const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
   const [copiedCsv, setCopiedCsv] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    if (selectedPlan !== prevSelectedPlanRef.current) {
+      prevSelectedPlanRef.current = selectedPlan;
+      setChosenPlan(resolveWorkflowPreviewPlan(selectedPlan));
+    }
+  }, [selectedPlan]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -760,6 +842,18 @@ export function SocialReportingPreviewWidget({
     [posts, horizonWeeks],
   );
   const csvText = useMemo(() => buildAuditReportsCsv(), []);
+  const workflowBriefMarkdown = useMemo(
+    () =>
+      formatWorkflowPreviewMarkdown({
+        kind: "social-preview",
+        activeTab,
+        horizonWeeks,
+        disapprovedToggle,
+        recycledToggle,
+        planId: chosenPlan,
+      }),
+    [activeTab, horizonWeeks, disapprovedToggle, recycledToggle, chosenPlan],
+  );
 
   function focusTabAt(nextIndex: number) {
     const safeIndex = (nextIndex + SOCIAL_PREVIEW_TABS.length) % SOCIAL_PREVIEW_TABS.length;
@@ -1235,6 +1329,8 @@ export function SocialReportingPreviewWidget({
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
             attributionSource={attributionSource}
+            workflowBriefMarkdown={workflowBriefMarkdown}
+            textareaAriaLabel="Partner-ready Social Approvals and Audit Reporting workflow Markdown brief"
             onPlanSelect={handlePlanSelect}
           />
         </div>

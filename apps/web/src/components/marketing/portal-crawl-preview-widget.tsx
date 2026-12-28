@@ -1,12 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Calculator, Check, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
+import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
+import { formatWorkflowPreviewMarkdown } from "@/lib/workflow-preview-export";
 import {
   buildPortalSharedFindingsCsv,
   doesFindingMatchFilter,
@@ -133,6 +135,16 @@ export function PortalCrawlPreviewWidget({
       PREVIEW_SHARED_FINDINGS.filter((row) => doesFindingMatchFilter(row, severityFilter)).length,
     [severityFilter],
   );
+  const workflowBriefMarkdown = useMemo(
+    () =>
+      formatWorkflowPreviewMarkdown({
+        kind: sectionId,
+        activeTab,
+        severityFilter,
+        planId: chosenPlan,
+      }),
+    [sectionId, activeTab, severityFilter, chosenPlan],
+  );
 
   const selectedPlanSpec = PLANS[chosenPlan];
   const effectiveAttributionSource = resolveWidgetAttributionSource(
@@ -141,17 +153,18 @@ export function PortalCrawlPreviewWidget({
     genericHubSource,
   );
   const ctaSearch = buildMarketingSearch(chosenPlan, effectiveAttributionSource);
-  const isCurrent = auth.isReadySignedIn && activePlan === chosenPlan;
 
-  const primaryCtaLabel = isCurrent
-    ? "Manage in Billing Portal"
-    : auth.needsAgencySetup
-      ? `Finish setup with ${selectedPlanSpec.label}`
-      : auth.isReadySignedIn && hasActiveSubscription
-        ? `Switch to ${selectedPlanSpec.label} in Billing`
-        : auth.isReadySignedIn
-          ? `Activate ${selectedPlanSpec.label} in Billing`
-          : `Start with ${selectedPlanSpec.label} — $${selectedPlanSpec.priceMonthly}/mo`;
+  function resolveCtaLabel(planId: PlanId): string {
+    const plan = PLANS[planId];
+    const isPlanCurrent = auth.isReadySignedIn && activePlan === planId;
+    if (isPlanCurrent) return "Manage in Billing Portal";
+    if (auth.needsAgencySetup) return `Finish setup with ${plan.label}`;
+    if (auth.isReadySignedIn && hasActiveSubscription) {
+      return `Switch to ${plan.label} in Billing`;
+    }
+    if (auth.isReadySignedIn) return `Activate ${plan.label} in Billing`;
+    return `Start with ${plan.label} — $${plan.priceMonthly}/mo`;
+  }
 
   function focusTabAt(nextIndex: number) {
     const safeIndex = (nextIndex + PORTAL_PREVIEW_TABS.length) % PORTAL_PREVIEW_TABS.length;
@@ -232,6 +245,28 @@ export function PortalCrawlPreviewWidget({
 
   const secondaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-5 py-2.5 text-center text-[14px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  const primaryCtaContent = (
+    <>
+      <span className="grid grid-cols-1 place-items-center">
+        {PREVIEW_PLAN_OPTIONS.map((plan) => {
+          const isSelected = chosenPlan === plan.id;
+          return (
+            <span
+              key={plan.id}
+              aria-hidden={!isSelected ? "true" : undefined}
+              className={`col-start-1 row-start-1 ${
+                isSelected ? "visible" : "invisible pointer-events-none select-none"
+              }`}
+            >
+              {resolveCtaLabel(plan.id)}
+            </span>
+          );
+        })}
+      </span>
+      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+    </>
+  );
 
   return (
     <section
@@ -611,10 +646,23 @@ export function PortalCrawlPreviewWidget({
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
                   Flat agency tiers · unlimited /portal users included ($0)
                 </p>
-                <p className="mt-1 text-[14px] font-semibold text-zinc-900 dark:text-white">
-                  {selectedPlanSpec.label}: ${selectedPlanSpec.priceMonthly}/mo for up to{" "}
-                  {selectedPlanSpec.seats} agency staff seats
-                </p>
+                <div className="mt-1 grid min-w-0 grid-cols-1">
+                  {PREVIEW_PLAN_OPTIONS.map((plan) => {
+                    const isSelected = chosenPlan === plan.id;
+                    return (
+                      <p
+                        key={plan.id}
+                        aria-hidden={!isSelected ? "true" : undefined}
+                        className={`col-start-1 row-start-1 text-[14px] font-semibold leading-[20px] text-zinc-900 dark:text-white ${
+                          isSelected ? "visible" : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        {plan.label}: ${plan.priceMonthly}/mo for up to {plan.seats} agency staff
+                        seats
+                      </p>
+                    );
+                  })}
+                </div>
               </div>
 
               <div
@@ -647,15 +695,15 @@ export function PortalCrawlPreviewWidget({
               <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
                 {auth.needsAgencySetup ? (
                   <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
-                    {primaryCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 ) : auth.isReadySignedIn ? (
                   <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
-                    {primaryCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 ) : (
                   <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
-                    {primaryCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 )}
 
@@ -681,6 +729,21 @@ export function PortalCrawlPreviewWidget({
                   No credit card required to explore your workspace &amp; sample audit demo.
                 </p>
               </div>
+
+              <MarkdownExportPanel
+                markdown={workflowBriefMarkdown}
+                copyButtonLabel="Copy workflow brief"
+                copiedButtonLabel="Copied brief"
+                copyAriaLabel="Copy workflow brief — Markdown"
+                copiedAriaLabel="Copied brief — Markdown"
+                textareaAriaLabel={
+                  sectionId === "crawl-preview"
+                    ? "Partner-ready local SEO crawl workflow Markdown brief"
+                    : "Partner-ready agency Client Portal workflow Markdown brief"
+                }
+                copiedAnnouncement="Copied partner-ready Markdown workflow brief to clipboard."
+                manualAnnouncement="Clipboard unavailable. Partner-ready Markdown workflow brief preview opened below for manual copy."
+              />
             </div>
           </div>
         </div>

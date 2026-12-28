@@ -26,6 +26,7 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "for_agencies",
   "for_agencies_estimator",
   "for_agencies_stack",
+  "for_agencies_onboarding",
   "use_cases",
   "use_case_seo_audits",
   "use_case_aeo_audits",
@@ -95,6 +96,13 @@ export const ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES = [
 export type EstimatorAndHomeRoiBridgeSource =
   (typeof ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES)[number];
 
+/**
+ * Closed-allowlist zero-PII attribution token bridging `/for-agencies#onboarding-timeline`
+ * into `/docs#migration-checklist`, `/compare#roi-worksheet`, and `/sign-up`.
+ */
+export const ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE =
+  "for_agencies_onboarding" as const satisfies PlanAttributionSource;
+
 const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
 
 /**
@@ -108,6 +116,7 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   for_agencies: "For Agencies",
   for_agencies_estimator: "Agency Estimator",
   for_agencies_stack: "Agency Stack Builder",
+  for_agencies_onboarding: "Agency Rollout Timeline",
   use_cases: "Use Cases",
   use_case_seo_audits: "Local SEO Audits",
   use_case_aeo_audits: "AEO & AI-Search Audits",

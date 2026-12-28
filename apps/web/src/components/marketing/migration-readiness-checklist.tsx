@@ -2,7 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CheckCircle2, ClipboardCheck, Copy, FileText } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   CHECKLIST_ITEM_IDS,
   evaluateMigrationReadiness,
@@ -54,6 +58,8 @@ export function MigrationReadinessChecklist({
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource,
+  incomingAttributionSource = null,
+  genericHubSource = null,
   secondaryTarget = "pricing",
   onPlanChange,
   className = "",
@@ -64,6 +70,8 @@ export function MigrationReadinessChecklist({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   secondaryTarget?: "pricing" | "docs";
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
@@ -205,7 +213,12 @@ export function MigrationReadinessChecklist({
     }
   }
 
-  const ctaSearch = buildMarketingSearch(summary.planId, attributionSource);
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const ctaSearch = buildMarketingSearch(summary.planId, effectiveAttributionSource);
   const markdownPanelId = `${baseId}-markdown-panel`;
   const isCurrent = auth.isReadySignedIn && activePlan === summary.planId;
 

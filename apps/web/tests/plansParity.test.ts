@@ -75,6 +75,7 @@ import {
   loadPlanIntent,
   normalizeAuthNext,
   normalizePlanAttributionSource,
+  ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
   PLAN_ATTRIBUTION_SOURCES,
   reconcilePlanIntentSession,
   resolveWidgetAttributionSource,
@@ -684,6 +685,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/lib/portal-crawl-preview.ts",
       "../src/lib/workflow-previews.ts",
       "../src/lib/aeo-surfaces-previews.ts",
+      "../src/lib/workflow-preview-export.ts",
+      "../src/lib/onboarding-timeline.ts",
       "../src/lib/migration-checklist.ts",
       "../src/lib/use-case-switcher.ts",
       "../scripts/generate-og-cards.ts",
@@ -706,6 +709,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/components/marketing/portal-crawl-preview-widget.tsx",
       "../src/components/marketing/workflow-preview-widget.tsx",
       "../src/components/marketing/aeo-surfaces-preview-widget.tsx",
+      "../src/components/marketing/markdown-export-panel.tsx",
+      "../src/components/marketing/onboarding-timeline-card.tsx",
       "../src/components/marketing/migration-readiness-checklist.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
@@ -862,12 +867,15 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#plan-estimator`");
     expect(llmsTxt).toContain("`#stack-consolidation`");
     expect(llmsTxt).toContain("`#portal-seat-roi`");
+    expect(llmsTxt).toContain("`#onboarding-timeline`");
     expect(llmsTxt).toContain("partner-ready Markdown proposal summary");
     expect(llmsTxt).toContain("partner-ready Markdown verification summary");
     expect(llmsTxt).toContain("partner-ready Markdown readiness summary");
     expect(llmsTxt).toContain("partner-ready Markdown rollout plan");
     expect(llmsTxt).toContain("partner-ready Markdown seat plan summary");
     expect(llmsTxt).toContain("partner-ready Markdown consolidation summary");
+    expect(llmsTxt).toContain("partner-ready Markdown rollout timeline");
+    expect(llmsTxt).toContain("partner-ready Markdown workflow brief");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
       expect(llmsTxt).toContain(p.label);
@@ -1020,7 +1028,8 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(38);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(39);
+    expect(ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE).toBe("for_agencies_onboarding");
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -1154,6 +1163,24 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
         cliUpstreamSrc,
       );
     }
+    expect(
+      resolveWidgetAttributionSource(
+        ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
+        "docs_checklist",
+        "docs",
+      ),
+    ).toBe("for_agencies_onboarding");
+    expect(
+      resolveWidgetAttributionSource(
+        ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
+        "compare_roi_worksheet",
+        "compare",
+      ),
+    ).toBe("for_agencies_onboarding");
+    expect(resolveWidgetAttributionSource("docs", "docs_checklist", "docs")).toBe("docs_checklist");
+    expect(resolveWidgetAttributionSource("bad@evil.com", "docs_checklist", "docs")).toBe(
+      "docs_checklist",
+    );
     expect(resolveWidgetAttributionSource("docs", "docs_cli_builder", "docs")).toBe(
       "docs_cli_builder",
     );
@@ -1235,7 +1262,19 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     );
     expect(forAgenciesSrc).toContain('attributionSource="for_agencies_stack"');
     expect(forAgenciesSrc).toContain('attributionSource="for_agencies_estimator"');
+    expect(forAgenciesSrc).toContain('attributionSource="for_agencies_onboarding"');
     expect(forAgenciesSrc).toContain("showRoiWorksheetLink");
+
+    const docsRouteSrc = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
+    expect(docsRouteSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(docsRouteSrc).toContain('genericHubSource="docs"');
+
+    const checklistWidgetSrc = readFileSync(
+      new URL("../src/components/marketing/migration-readiness-checklist.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(checklistWidgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(checklistWidgetSrc).toContain("incomingAttributionSource");
 
     // /compare already mounts #roi-worksheet directly below #stack-consolidation, so showRoiWorksheetLink stays omitted
     const compareHubSrc = readFileSync(
@@ -1354,6 +1393,7 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "docs_cli_builder",
       "docs_checklist",
       "for_agencies_checklist",
+      "for_agencies_onboarding",
       "pricing_roi_worksheet",
       "compare_roi_worksheet",
       "security",
