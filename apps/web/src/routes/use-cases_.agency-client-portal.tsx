@@ -41,6 +41,8 @@ function AgencyClientPortalUseCasePage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="use_case_portal_preview"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="use_case_client_portal"
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
       }

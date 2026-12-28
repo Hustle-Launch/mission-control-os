@@ -1,0 +1,461 @@
+import { useId, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  ArrowRight,
+  Calculator,
+  CheckCircle2,
+  Cpu,
+  Eye,
+  ShieldCheck,
+  UsersRound,
+} from "lucide-react";
+import type { MarketingAuthState } from "@/lib/marketing-auth";
+import {
+  buildMarketingSearch,
+  HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
+  normalizePlanAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
+import {
+  DEFAULT_PORTAL_ROI_PRESET_ID,
+  evaluatePortalSeatRoiPreset,
+  PORTAL_ROI_EVALUATIONS,
+  PORTAL_ROI_PRESETS,
+  type PortalRoiPresetId,
+} from "@/lib/portal-seat-roi";
+import type { PlanId } from "../../../convex/lib/plans";
+
+/**
+ * Zero-login pure-client Client Portal Seat-Isolation & ROI Explainer Card (`#portal-seat-roi`)
+ * mounted on `/` between `#flight` and `#pricing`.
+ *
+ * Strictly grounded in `PLANS` (`$99 / $299 / $699`, `3 / 15 / 100` staff seats), uses strictly
+ * closed illustrative agency presets (zero PII, zero invented competitor dollars, zero outbound
+ * network requests), mathematical 0.0px CLS via CSS Grid overlap on non-interactive readouts,
+ * and zero-PII closed-allowlist `?plan=` / `?src=` bridges into `/use-cases/agency-client-portal#portal-preview`,
+ * `/compare#roi-worksheet`, and `/sign-up`.
+ */
+export function PortalSeatRoiCard({
+  auth,
+  activePlan = null,
+  hasActiveSubscription = false,
+  attributionSource = HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
+  className = "",
+}: {
+  auth: MarketingAuthState;
+  activePlan?: PlanId | null;
+  hasActiveSubscription?: boolean;
+  attributionSource?: PlanAttributionSource;
+  className?: string;
+}) {
+  const baseId = useId();
+  const [selectedPresetId, setSelectedPresetId] = useState<PortalRoiPresetId>(
+    DEFAULT_PORTAL_ROI_PRESET_ID,
+  );
+  const [announcement, setAnnouncement] = useState<string>("");
+
+  const evaluation = useMemo(
+    () => evaluatePortalSeatRoiPreset(selectedPresetId),
+    [selectedPresetId],
+  );
+
+  const safeAttributionSource =
+    normalizePlanAttributionSource(attributionSource) ?? HOME_PORTAL_ROI_ATTRIBUTION_SOURCE;
+  const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
+  const isCurrent = auth.isReadySignedIn && activePlan === evaluation.planId;
+
+  function handleSelectPreset(nextId: PortalRoiPresetId) {
+    setSelectedPresetId(nextId);
+    const nextEval = evaluatePortalSeatRoiPreset(nextId);
+    const headroomPhrase =
+      nextEval.headroomSeats > 0
+        ? `${nextEval.headroomSeats} staff seats of headroom`
+        : "at full tier staff seat cap";
+    setAnnouncement(
+      `${nextEval.preset.label} preset selected: ${nextEval.staffSeats} modeled staff seats fit ${nextEval.plan.label} at $${nextEval.monthlyPrice} per month (up to ${nextEval.includedStaffSeats} Clerk staff seats, ${headroomPhrase}), plus ${nextEval.clientStakeholders} external Client Portal stakeholders at $0 extra and $0 per-page local crawls.`,
+    );
+  }
+
+  const primaryCtaLabel = isCurrent
+    ? "Manage in Billing Portal"
+    : auth.needsAgencySetup
+      ? `Finish setup with ${evaluation.plan.label}`
+      : auth.isReadySignedIn && hasActiveSubscription
+        ? `Switch to ${evaluation.plan.label} in Billing`
+        : auth.isReadySignedIn
+          ? `Activate ${evaluation.plan.label} in Billing`
+          : `Start with ${evaluation.plan.label} — $${evaluation.monthlyPrice}/mo`;
+
+  const primaryCtaClass =
+    "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
+
+  const bridgeLinkClass =
+    "inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  return (
+    <section
+      id="portal-seat-roi"
+      aria-labelledby={`${baseId}-heading`}
+      className={`scroll-mt-28 lg:scroll-mt-20 border-y border-black/[0.06] bg-[#f6f6f3] px-[16px] py-[44px] sm:px-[24px] sm:py-[56px] lg:px-[32px] dark:border-white/10 dark:bg-[#121214] ${className}`}
+    >
+      <div className="mx-auto max-w-[960px]">
+        <div className="mx-auto max-w-[700px] text-center">
+          <p className="inline-flex items-center gap-[6px] text-[11px] font-semibold uppercase leading-[16px] tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+            <ShieldCheck className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+            <span>Isolated Client Portal economics</span>
+          </p>
+          <h2
+            id={`${baseId}-heading`}
+            className="mt-[10px] text-[24px] font-semibold leading-[1.15] tracking-[-0.03em] text-zinc-900 sm:text-[32px] dark:text-white"
+          >
+            Scale client accounts without paying per-client seats
+          </h2>
+          <p className="mt-[10px] text-[14px] leading-[22px] text-zinc-600 dark:text-zinc-300">
+            Mission Control OS bills flat agency tiers strictly by internal Clerk staff seats.
+            External stakeholders receive isolated{" "}
+            <code className="rounded bg-black/[0.06] px-[5px] py-[1px] font-mono text-[12px] text-zinc-900 dark:bg-white/10 dark:text-zinc-100">
+              /portal
+            </code>{" "}
+            Convex email grants at{" "}
+            <strong className="text-zinc-900 dark:text-white">$0 extra</strong> — and local Rust{" "}
+            <code className="rounded bg-black/[0.06] px-[5px] py-[1px] font-mono text-[12px] text-zinc-900 dark:bg-white/10 dark:text-zinc-100">
+              mc-agent
+            </code>{" "}
+            crawls run at <strong className="text-zinc-900 dark:text-white">$0 per page</strong>.
+          </p>
+        </div>
+
+        <div className="mt-[24px] rounded-[20px] border border-black/[0.08] bg-white p-[16px] shadow-sm sm:p-[24px] dark:border-white/10 dark:bg-zinc-900">
+          {/* Row 1: Closed allowlist of 3 illustrative agency-size presets */}
+          <div className="flex flex-col gap-[8px]">
+            <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              <p
+                id={`${baseId}-presets-label`}
+                className="text-[13px] font-semibold leading-[18px] text-zinc-900 dark:text-zinc-100"
+              >
+                Select an illustrative agency size
+              </p>
+              <span className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
+                Illustrative sizing · flat tier caps shown below
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-labelledby={`${baseId}-presets-label`}
+              className="grid grid-cols-1 gap-[8px] sm:grid-cols-3"
+            >
+              {PORTAL_ROI_PRESETS.map((preset) => {
+                const isSelected = evaluation.preset.id === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectPreset(preset.id)}
+                    className={`flex min-h-[52px] min-w-0 flex-col items-start justify-center rounded-xl border px-[14px] py-[8px] text-left transition ${
+                      isSelected
+                        ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                        : "border-black/15 bg-[#FCFCF9] text-zinc-900 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    }`}
+                  >
+                    <span className="text-[13px] font-semibold leading-[18px]">
+                      {preset.label}
+                    </span>
+                    <span
+                      className={`mt-[2px] text-[12px] leading-[16px] tabular-nums ${
+                        isSelected
+                          ? "text-zinc-200 dark:text-zinc-900"
+                          : "text-zinc-600 dark:text-zinc-300"
+                      }`}
+                    >
+                      {preset.subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 2: Zero-CLS Stacked Breakdown (Left) + Tier Card & External CTAs (Right) */}
+          <div className="mt-[18px] grid min-w-0 grid-cols-1 gap-[16px] lg:grid-cols-[1.15fr_0.85fr] lg:items-stretch">
+            {/* Left column: CSS Grid overlap over all 3 presets (mathematical 0.0px CLS, non-interactive only) */}
+            <div className="grid min-w-0 grid-cols-1 rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] sm:p-[18px] dark:border-white/10 dark:bg-zinc-950/60">
+              {PORTAL_ROI_EVALUATIONS.map((item) => {
+                const isSelected = item.preset.id === evaluation.preset.id;
+                return (
+                  <div
+                    key={item.preset.id}
+                    aria-hidden={!isSelected ? "true" : undefined}
+                    className={`col-start-1 row-start-1 flex min-w-0 flex-col justify-between gap-[14px] ${
+                      isSelected
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <div className="space-y-[12px]">
+                      <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                        <p className="text-[12px] font-semibold leading-[18px] text-zinc-900 dark:text-white">
+                          {item.preset.agencyProfile}
+                        </p>
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-[10px] py-[2px] text-[11px] font-semibold leading-[16px] tabular-nums text-emerald-800 ring-1 ring-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-700">
+                          {item.totalPeopleCovered} total people covered
+                        </span>
+                      </div>
+
+                      {/* 3 crisp metric readouts (strictly $0 / $99 / $299 / $699) */}
+                      <div className="grid grid-cols-1 gap-[8px] sm:grid-cols-3">
+                        <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                          <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-[0.12em] text-zinc-600 dark:text-zinc-400">
+                            Paid staff seats
+                          </p>
+                          <p className="mt-[4px] text-[20px] font-bold leading-[24px] tabular-nums text-zinc-900 dark:text-white">
+                            {item.staffSeats}{" "}
+                            <span className="text-[13px] font-semibold text-zinc-600 dark:text-zinc-400">
+                              / {item.includedStaffSeats} cap
+                            </span>
+                          </p>
+                          <p className="mt-[4px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                            {item.headroomSeats > 0
+                              ? `${item.headroomSeats} seats of headroom on ${item.plan.label}`
+                              : `Fits ${item.plan.label} (${item.includedStaffSeats}-seat cap)`}
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl border border-emerald-300/80 bg-emerald-50/70 p-[12px] dark:border-emerald-700/70 dark:bg-emerald-950/50">
+                          <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-[0.12em] text-emerald-800 dark:text-emerald-200">
+                            Isolated /portal
+                          </p>
+                          <p className="mt-[4px] text-[20px] font-bold leading-[24px] tabular-nums text-emerald-900 dark:text-emerald-100">
+                            {item.clientStakeholders}{" "}
+                            <span className="text-[13px] font-semibold text-emerald-800 dark:text-emerald-200">
+                              · $0/mo
+                            </span>
+                          </p>
+                          <p className="mt-[4px] text-[11px] leading-[16px] text-emerald-900/90 dark:text-emerald-200/90">
+                            0 staff seats consumed (Convex email grants)
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                          <p className="text-[11px] font-semibold uppercase leading-[15px] tracking-[0.12em] text-zinc-600 dark:text-zinc-400">
+                            Local crawls
+                          </p>
+                          <p className="mt-[4px] text-[20px] font-bold leading-[24px] tabular-nums text-zinc-900 dark:text-white">
+                            $0{" "}
+                            <span className="text-[13px] font-semibold text-zinc-600 dark:text-zinc-400">
+                              / page
+                            </span>
+                          </p>
+                          <p className="mt-[4px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                            Rust mc-agent on your hardware · zero crawl credits
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Visual proportion bar (decorative aria-hidden + accessible numeric legend) */}
+                    <div className="space-y-[8px] rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                      <div className="flex flex-wrap items-center justify-between gap-[6px] text-[12px] leading-[17px]">
+                        <span className="font-semibold text-zinc-900 dark:text-white">
+                          Seat isolation split ({item.totalPeopleCovered} users)
+                        </span>
+                        <span className="font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">
+                          {item.portalSharePercent}% outside paid staff seats
+                        </span>
+                      </div>
+
+                      <div
+                        aria-hidden="true"
+                        className="flex h-[10px] w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+                      >
+                        <div
+                          className="h-full bg-zinc-900 transition-all motion-reduce:transition-none dark:bg-sky-400"
+                          style={{ width: `${item.staffSharePercent}%` }}
+                        />
+                        <div className="h-full w-[2px] shrink-0 bg-white dark:bg-zinc-900" />
+                        <div
+                          className="h-full flex-1 bg-emerald-600 transition-all motion-reduce:transition-none dark:bg-emerald-400"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-[8px] text-[11px] leading-[16px] text-zinc-700 dark:text-zinc-300">
+                        <span className="inline-flex items-center gap-[6px]">
+                          <span
+                            aria-hidden="true"
+                            className="inline-block h-[8px] w-[8px] rounded-full bg-zinc-900 dark:bg-sky-400"
+                          />
+                          <span>
+                            {item.staffSeats} internal Clerk staff seats ({item.staffSharePercent}%)
+                          </span>
+                        </span>
+                        <span className="inline-flex items-center gap-[6px]">
+                          <span
+                            aria-hidden="true"
+                            className="inline-block h-[8px] w-[8px] rounded-full bg-emerald-600 dark:bg-emerald-400"
+                          />
+                          <span>
+                            {item.clientStakeholders} external /portal stakeholders at $0 (
+                            {item.portalSharePercent}%)
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Right column: Recommended flat tier summary (zero-CLS overlap) + Interactive CTAs OUTSIDE overlap */}
+            <div className="flex min-w-0 flex-col justify-between gap-[14px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] sm:p-[18px] dark:border-white/10 dark:bg-zinc-950/60">
+              {/* Non-interactive tier readout overlap */}
+              <div className="grid min-w-0 grid-cols-1">
+                {PORTAL_ROI_EVALUATIONS.map((item) => {
+                  const isSelected = item.preset.id === evaluation.preset.id;
+                  const itemIsCurrent = auth.isReadySignedIn && activePlan === item.planId;
+                  return (
+                    <div
+                      key={item.preset.id}
+                      aria-hidden={!isSelected ? "true" : undefined}
+                      className={`col-start-1 row-start-1 space-y-[10px] ${
+                        isSelected
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                        <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
+                          Matching flat tier
+                        </p>
+                        <span className="inline-flex items-center rounded-full bg-sky-50 px-[10px] py-[2px] text-[11px] font-semibold leading-[16px] text-sky-900 ring-1 ring-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-700">
+                          {itemIsCurrent
+                            ? "Current plan"
+                            : `Up to ${item.includedStaffSeats} staff seats`}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-baseline justify-between gap-[8px]">
+                        <p className="text-[20px] font-bold leading-[26px] tracking-tight text-zinc-900 dark:text-white">
+                          {item.plan.label}
+                        </p>
+                        <p className="text-[30px] font-bold leading-none tracking-tight tabular-nums text-zinc-900 dark:text-white">
+                          ${item.monthlyPrice}
+                          <span className="text-[14px] font-medium text-zinc-600 dark:text-zinc-400">
+                            /mo
+                          </span>
+                        </p>
+                      </div>
+
+                      <p className="text-[12px] leading-[18px] text-zinc-700 dark:text-zinc-300">
+                        <strong className="text-zinc-900 dark:text-white">
+                          {item.staffSeats} modeled staff seats
+                        </strong>{" "}
+                        · fits {item.plan.label}&apos;s{" "}
+                        <strong className="text-zinc-900 dark:text-white">
+                          {item.includedStaffSeats}-seat cap
+                        </strong>
+                        {item.headroomSeats > 0 ? ` (${item.headroomSeats} headroom)` : ""}.
+                      </p>
+
+                      <ul className="space-y-[6px] border-t border-black/[0.06] pt-[10px] text-[12px] leading-[18px] text-zinc-700 dark:border-white/10 dark:text-zinc-300">
+                        <li className="flex items-start gap-[8px]">
+                          <UsersRound
+                            className="mt-[2px] h-[14px] w-[14px] shrink-0 text-emerald-700 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {item.clientStakeholders} external{" "}
+                            <code className="font-mono text-[11px]">/portal</code> stakeholders stay
+                            strictly outside Clerk staff seats at $0 extra.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-[8px]">
+                          <Cpu
+                            className="mt-[2px] h-[14px] w-[14px] shrink-0 text-sky-700 dark:text-sky-400"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Local Rust <code className="font-mono text-[11px]">mc-agent</code>{" "}
+                            crawls &amp; every agency module included ($0 per-page metering).
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-[8px]">
+                          <CheckCircle2
+                            className="mt-[2px] h-[14px] w-[14px] shrink-0 text-emerald-700 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Clients see only shared audit findings, trends &amp; CSV exports — never
+                            internal agency CRM deals.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Single interactive CTA stack strictly OUTSIDE overlap grid (clean Tab order) */}
+              <div className="space-y-[8px]">
+                {auth.needsAgencySetup ? (
+                  <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
+                    <span>{primaryCtaLabel}</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
+                    <span>{primaryCtaLabel}</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
+                    <span>{primaryCtaLabel}</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                )}
+
+                <p className="text-center text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                  Explore free without a card. All three flat tiers shown in full below.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 3: Attributed Zero-PII Bridges into /use-cases/agency-client-portal#portal-preview & /compare#roi-worksheet */}
+          <div className="mt-[16px] flex flex-col items-stretch justify-between gap-[10px] border-t border-black/[0.06] pt-[14px] sm:flex-row sm:flex-wrap sm:items-center dark:border-white/10">
+            <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-300">
+              Want to test the client view or plug in your actual monthly tool invoices?
+            </p>
+            <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">
+              <Link
+                to="/use-cases/agency-client-portal"
+                hash="portal-preview"
+                search={ctaSearch}
+                className={bridgeLinkClass}
+              >
+                <Eye className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Inspect the isolated /portal preview</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/compare"
+                hash="roi-worksheet"
+                search={ctaSearch}
+                className={bridgeLinkClass}
+              >
+                <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Calculate full stack ROI</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Dedicated polite status region — empty on SSR, populated strictly on preset clicks */}
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
+        </p>
+      </div>
+    </section>
+  );
+}

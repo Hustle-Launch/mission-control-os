@@ -1,12 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CheckCircle2, Mail, Minus, Plus, UsersRound } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Mail,
+  Minus,
+  Plus,
+  UsersRound,
+} from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   clampClientPortalUsers,
   clampStaffSeats,
   CLIENT_PORTAL_PRESETS,
   DEFAULT_CLIENT_PORTAL_USERS,
+  ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
+  formatPlanEstimatorMarkdown,
   initialStaffSeatsForPlan,
   MAX_CLIENT_PORTAL_SLIDER,
   MAX_CLIENT_PORTAL_USERS_INPUT,
@@ -19,8 +32,14 @@ import {
   STAFF_SLIDER_MAX,
   staffSeatsToSliderPosition,
 } from "@/lib/plan-estimator";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import type { PlanId } from "../../../convex/lib/plans";
+
+type ExportCopyState = "idle" | "copied" | "manual";
 
 export function PlanEstimator({
   auth,
@@ -31,6 +50,8 @@ export function PlanEstimator({
   hasActiveSubscription = false,
   attributionSource = null,
   showPricingLink = false,
+  showRoiWorksheetLink = false,
+  hasAdjacentRoiWorksheet = false,
   onPlanChange,
   className = "",
 }: {
@@ -42,6 +63,8 @@ export function PlanEstimator({
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource | null;
   showPricingLink?: boolean;
+  showRoiWorksheetLink?: boolean;
+  hasAdjacentRoiWorksheet?: boolean;
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
 }) {
@@ -57,11 +80,39 @@ export function PlanEstimator({
   const [clientUsers, setClientUsers] = useState<number>(DEFAULT_CLIENT_PORTAL_USERS);
   const [clientDraft, setClientDraft] = useState<string>(String(DEFAULT_CLIENT_PORTAL_USERS));
   const [announcement, setAnnouncement] = useState<string>("");
+  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
   const interactedRef = useRef(false);
   const staffPointerDraggingRef = useRef(false);
   const lastAnnouncedPlanRef = useRef<PlanId | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLocalSeatsRef = useRef<number>(staffSeats);
+  const mountedRef = useRef<boolean>(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingManualFocusRef = useRef<boolean>(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals textarea
+  useEffect(() => {
+    if (manualFocusTick > 0 && pendingManualFocusRef.current && previewOpen) {
+      pendingManualFocusRef.current = false;
+      markdownTextareaRef.current?.focus();
+      markdownTextareaRef.current?.select();
+    }
+  }, [manualFocusTick, previewOpen]);
 
   // Sync draft when controlled seat count changes externally without tripping local aria-live announcements
   useEffect(() => {
@@ -76,6 +127,18 @@ export function PlanEstimator({
     () => recommendAgencyPlan(staffSeats, clientUsers),
     [staffSeats, clientUsers],
   );
+
+  const seatPlanMarkdown = useMemo(() => formatPlanEstimatorMarkdown(rec), [rec]);
+
+  // Reset stale copy feedback whenever seats or client portal count changes
+  useEffect(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyState("idle");
+    setExportAnnouncement("");
+  }, [seatPlanMarkdown]);
 
   // Polite announcement only after user interaction: immediately on tier change, or debounced 300ms
   useEffect(() => {
@@ -126,6 +189,48 @@ export function PlanEstimator({
     setClientUsers(next);
     setClientDraft(String(next));
   }
+
+  async function handleCopySeatPlan() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setExportAnnouncement("");
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(seatPlanMarkdown);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setCopyState("copied");
+      setExportAnnouncement("Copied partner-ready Markdown seat plan summary to clipboard.");
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) {
+          setCopyState("idle");
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      pendingManualFocusRef.current = true;
+      setCopyState("manual");
+      setPreviewOpen(true);
+      setManualFocusTick((n) => n + 1);
+      setExportAnnouncement(
+        "Clipboard unavailable. Partner-ready Markdown seat plan summary preview opened below for manual copy.",
+      );
+    }
+  }
+
+  const safeAttributionSource = normalizePlanAttributionSource(attributionSource);
+  const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
+  const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
+  const markdownPanelId = `${baseId}-markdown-panel`;
 
   const staffSliderPos = staffSeatsToSliderPosition(staffSeats);
   const clientSliderVal = Math.min(MAX_CLIENT_PORTAL_SLIDER, clientUsers);
@@ -314,7 +419,7 @@ export function PlanEstimator({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => commitStaffSeats(preset)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition sm:min-h-[36px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition ${
                         isActive
                           ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                           : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -427,7 +532,7 @@ export function PlanEstimator({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => commitClientUsers(preset)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition sm:min-h-[36px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition ${
                         isActive
                           ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                           : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -444,7 +549,7 @@ export function PlanEstimator({
           {/* Live Recommendation Output Column (zero-CLS slot geometry across all states) */}
           <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-5 dark:border-white/10 dark:bg-zinc-950/70">
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
                   Recommended tier
                 </p>
@@ -476,17 +581,33 @@ export function PlanEstimator({
                     /mo{rec.exceedsEnterpriseSeats ? " + custom" : ""}
                   </span>
                 </p>
-                <p className="mt-2 min-h-[20px] text-[13px] font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
-                  {rec.exceedsEnterpriseSeats
-                    ? `Up to ${rec.includedStaffSeats} staff seats included · +${rec.extraSeatsNeeded} extra ${
-                        rec.extraSeatsNeeded === 1 ? "seat" : "seats"
-                      } via sales`
-                    : `Up to ${rec.includedStaffSeats} staff seats included · ${
-                        rec.headroomSeats > 0
-                          ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of headroom`
-                          : "at full tier capacity"
-                      }`}
-                </p>
+                <div className="mt-2 grid min-w-0 grid-cols-1 text-[13px] font-medium leading-[20px] tabular-nums text-zinc-700 dark:text-zinc-300">
+                  <p
+                    aria-hidden={!rec.exceedsEnterpriseSeats ? "true" : undefined}
+                    className={`col-start-1 row-start-1 ${
+                      rec.exceedsEnterpriseSeats
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    Up to {rec.includedStaffSeats} staff seats included · +
+                    {Math.max(1, rec.extraSeatsNeeded)} extra{" "}
+                    {Math.max(1, rec.extraSeatsNeeded) === 1 ? "seat" : "seats"} via sales
+                  </p>
+                  <p
+                    aria-hidden={rec.exceedsEnterpriseSeats ? "true" : undefined}
+                    className={`col-start-1 row-start-1 ${
+                      !rec.exceedsEnterpriseSeats
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    Up to {rec.includedStaffSeats} staff seats included ·{" "}
+                    {rec.headroomSeats > 0
+                      ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of headroom`
+                      : "at full tier capacity"}
+                  </p>
+                </div>
               </div>
 
               <ul className="space-y-2.5 border-y border-black/[0.06] py-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
@@ -520,12 +641,12 @@ export function PlanEstimator({
               </ul>
             </div>
 
-            {/* Action & permanent helper slot: identical height across <=100 and >100 */}
+            {/* Action, ROI bridge, permanent zero-CLS helper slot & pure-client Markdown export */}
             <div className="mt-5 space-y-2.5">
               {rec.exceedsEnterpriseSeats ? (
                 <a
                   href={`mailto:${rec.salesEmail}?subject=${encodeURIComponent(
-                    `Mission Control OS Enterprise (${rec.staffSeats} agency staff seats)`,
+                    ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
                   )}`}
                   className={ctaButtonClass}
                 >
@@ -533,80 +654,243 @@ export function PlanEstimator({
                   <span>Contact {rec.salesEmail}</span>
                 </a>
               ) : auth.needsAgencySetup ? (
-                <Link
-                  to="/select-agency"
-                  search={buildMarketingSearch(rec.planId, attributionSource)}
-                  className={ctaButtonClass}
-                >
+                <Link to="/select-agency" search={ctaSearch} className={ctaButtonClass}>
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               ) : auth.isReadySignedIn ? (
-                <Link
-                  to="/app/settings"
-                  search={buildMarketingSearch(rec.planId, attributionSource)}
-                  className={ctaButtonClass}
-                >
+                <Link to="/app/settings" search={ctaSearch} className={ctaButtonClass}>
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               ) : (
-                <Link
-                  to="/sign-up"
-                  search={buildMarketingSearch(rec.planId, attributionSource)}
-                  className={ctaButtonClass}
-                >
+                <Link to="/sign-up" search={ctaSearch} className={ctaButtonClass}>
                   {standardCtaLabel} <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
               )}
 
-              <p className="min-h-[36px] text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
-                {rec.exceedsEnterpriseSeats ? (
-                  <>
-                    Email{" "}
-                    <span className="font-medium text-zinc-900 dark:text-zinc-200">
-                      {rec.salesEmail}
-                    </span>{" "}
-                    for 100+ seats, or{" "}
-                    <Link
-                      to={
-                        auth.needsAgencySetup
-                          ? "/select-agency"
-                          : auth.isReadySignedIn
-                            ? "/app/settings"
-                            : "/sign-up"
-                      }
-                      search={buildMarketingSearch("enterprise", attributionSource)}
-                      className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+              {showRoiWorksheetLink ? (
+                <div className="flex justify-center">
+                  <Link
+                    to="/compare"
+                    hash="roi-worksheet"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    <span>Model your full stack ROI</span>
+                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
+              ) : null}
+
+              {/* Zero-CLS CSS Grid overlap helper slot (identical height across <=100 and >100 seats) */}
+              <div className="grid min-w-0 grid-cols-1 text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
+                <p
+                  aria-hidden={!rec.exceedsEnterpriseSeats ? "true" : undefined}
+                  className={`col-start-1 row-start-1 ${
+                    rec.exceedsEnterpriseSeats
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Email{" "}
+                  <span className="font-medium text-zinc-900 dark:text-zinc-200">
+                    {rec.salesEmail}
+                  </span>{" "}
+                  for 100+ seats, or{" "}
+                  <Link
+                    to={
+                      auth.needsAgencySetup
+                        ? "/select-agency"
+                        : auth.isReadySignedIn
+                          ? "/app/settings"
+                          : "/sign-up"
+                    }
+                    search={enterpriseSearch}
+                    tabIndex={rec.exceedsEnterpriseSeats ? undefined : -1}
+                    className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    start on Enterprise (100 seats) now
+                  </Link>
+                  .
+                </p>
+                <p
+                  aria-hidden={rec.exceedsEnterpriseSeats ? "true" : undefined}
+                  className={`col-start-1 row-start-1 ${
+                    !rec.exceedsEnterpriseSeats
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  {showPricingLink ? (
+                    <>
+                      Explore free without a card, or{" "}
+                      <Link
+                        to="/pricing"
+                        search={ctaSearch}
+                        tabIndex={rec.exceedsEnterpriseSeats ? -1 : undefined}
+                        className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                      >
+                        compare {rec.plan.label} on Pricing
+                      </Link>
+                      .
+                    </>
+                  ) : hasAdjacentRoiWorksheet ? (
+                    <>
+                      Explore free without a card. Your live seat count also syncs with the ROI
+                      worksheet below, or compare full tool stacks on Compare.
+                    </>
+                  ) : (
+                    <>
+                      Explore free without a card. Switch tiers or cancel renewal anytime in the
+                      Stripe Billing Portal.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              {/* Pure-client Partner-Ready Seat Plan Markdown Export */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                  <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
+                    Share internally with partners
+                  </p>
+                  <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
+                    <span
+                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
+                        copyState === "idle"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
                     >
-                      start on Enterprise (100 seats) now
-                    </Link>
-                    .
-                  </>
-                ) : showPricingLink ? (
-                  <>
-                    Explore free without a card, or{" "}
-                    <Link
-                      to="/pricing"
-                      search={buildMarketingSearch(rec.planId, attributionSource)}
-                      className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                      Markdown for Slack or Notion
+                    </span>
+                    <span
+                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        copyState === "copied"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
                     >
-                      compare {rec.plan.label} on Pricing
-                    </Link>
-                    .
-                  </>
-                ) : (
-                  <>
-                    Explore free without a card. Switch tiers or cancel renewal anytime in the
-                    Stripe Billing Portal.
-                  </>
-                )}
-              </p>
+                      Copied Markdown to clipboard
+                    </span>
+                    <span
+                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        copyState === "manual"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Select &amp; copy below
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-[8px] grid grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                  <button
+                    type="button"
+                    aria-label={
+                      copyState === "copied"
+                        ? "Copied summary — seat plan Markdown"
+                        : "Copy seat plan summary as Markdown"
+                    }
+                    onClick={() => void handleCopySeatPlan()}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={copyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          copyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Copy className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy seat plan summary</span>
+                      </span>
+                      <span
+                        aria-hidden={copyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          copyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied summary</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-expanded={previewOpen}
+                    aria-controls={markdownPanelId}
+                    onClick={() => setPreviewOpen((prev) => !prev)}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Preview Markdown</span>
+                      </span>
+                      <span
+                        aria-hidden={!previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Hide Markdown</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  id={markdownPanelId}
+                  hidden={!previewOpen}
+                  className={previewOpen ? "mt-[10px]" : "hidden"}
+                >
+                  <textarea
+                    ref={markdownTextareaRef}
+                    readOnly
+                    rows={10}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Partner-ready agency seat and plan sizing Markdown summary"
+                    value={seatPlanMarkdown}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                  />
+                  <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Pure-client export grounded in live PLANS tiers — zero network requests, zero
+                    PII.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Dedicated polite status region — announces only on tier change or 300ms debounce */}
+        {/* Dedicated polite status regions — seat sizing & clipboard export never collide */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
+        </p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {exportAnnouncement}
         </p>
       </div>
     </section>

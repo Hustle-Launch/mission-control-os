@@ -135,6 +135,8 @@ function PricingPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="pricing_estimator"
+          showRoiWorksheetLink
+          hasAdjacentRoiWorksheet
           onPlanChange={setEstimatorPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />

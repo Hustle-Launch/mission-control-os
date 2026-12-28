@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { PLANS } from "../convex/lib/plans";
+import { readFileSync } from "node:fs";
+import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import {
   clampClientPortalUsers,
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
   ESTIMATOR_SALES_EMAIL,
+  ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
+  formatPlanEstimatorMarkdown,
   initialStaffSeatsForPlan,
   MAX_CLIENT_PORTAL_USERS_INPUT,
   MAX_STAFF_SEATS_INPUT,
@@ -108,9 +111,21 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
     });
 
     expect(clampClientPortalUsers(-1)).toBe(0);
+    expect(clampClientPortalUsers(-0)).toBe(0);
+    expect(clampClientPortalUsers(0)).toBe(0);
+    expect(clampClientPortalUsers("0")).toBe(0);
     expect(clampClientPortalUsers(Number.NaN)).toBe(1);
     expect(clampClientPortalUsers(Number.POSITIVE_INFINITY)).toBe(1);
     expect(clampClientPortalUsers(5000)).toBe(MAX_CLIENT_PORTAL_USERS_INPUT);
+
+    // Non-throwing handling of Symbols, null-prototype objects, booleans, empty strings, and null/undefined
+    const nullProto = Object.create(null);
+    for (const hostile of [Symbol("x"), nullProto, true, false, "", "   ", null, undefined, {}, []]) {
+      expect(() => clampStaffSeats(hostile)).not.toThrow();
+      expect(clampStaffSeats(hostile)).toBe(1);
+      expect(() => clampClientPortalUsers(hostile)).not.toThrow();
+      expect(clampClientPortalUsers(hostile)).toBe(1);
+    }
   });
 
   test("initialStaffSeatsForPlan is deterministic and SSR-safe", () => {
@@ -149,5 +164,224 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
       recommendAgencyPlan(sliderPositionToStaffSeats(staffSeatsToSliderPosition(101)), 10)
         .exceedsEnterpriseSeats,
     ).toBe(true);
+  });
+
+  test("formatPlanEstimatorMarkdown covers all tiers, 100+ custom volume, determinism, PLANS parity & hostile inputs fail-closed", () => {
+    const allowedDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
+    const controlCharsRe = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r]/;
+    const htmlTagRe = /<[a-z!/]|<\/?[a-z][^>]*>/i;
+    const inlineAngleRe = /<|(?:^|[^^])(?<=.)>/m;
+    const mdLinkRe = /\[[^\]]*\]\([^)]*\)/;
+    const excludedClientsRe =
+      /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
+    const internalMetricsRe = /\b(wrr|mrr|arr)\b/i;
+    const unshippedCertsRe = /\b(soc\s*2|iso\s*27001|hipaa|pci[\s-]*dss|fedramp|hitrust)\b/i;
+    const competitorBrands = [
+      "brightlocal",
+      "whitespark",
+      "semrush",
+      "ahrefs",
+      "screaming frog",
+      "sitebulb",
+      "gohighlevel",
+      "agencyanalytics",
+      "hubspot",
+      "monday.com",
+      "asana",
+      "sprout social",
+      "basecamp",
+      "looker",
+    ];
+
+    function assertSafeSeatMarkdown(md: string) {
+      expect(controlCharsRe.test(md)).toBe(false);
+      expect(htmlTagRe.test(md)).toBe(false);
+      expect(inlineAngleRe.test(md)).toBe(false);
+      expect(mdLinkRe.test(md)).toBe(false);
+      expect(proseDollarRe.test(md)).toBe(false);
+      expect(excludedClientsRe.test(md)).toBe(false);
+      expect(internalMetricsRe.test(md)).toBe(false);
+      expect(unshippedCertsRe.test(md)).toBe(false);
+      expect(/signed https webhooks/i.test(md)).toBe(false);
+      for (const brand of competitorBrands) {
+        expect(md.toLowerCase()).not.toContain(brand);
+      }
+      for (const amt of md.match(dollarRe) ?? []) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      for (const planId of PLAN_ORDER) {
+        const plan = PLANS[planId];
+        expect(md).toContain(`${plan.label}: $${plan.priceMonthly}/mo`);
+        expect(md).toContain(`up to ${plan.seats} agency staff seats`);
+      }
+      expect(md).toContain("/portal");
+      expect(md).toContain("$0/mo extra");
+      expect(md).toContain("$0 per-page crawl fees");
+      expect(md).toContain("https://mc.hustlelaunch.com/pricing");
+      expect(md).toContain("https://mc.hustlelaunch.com/compare#roi-worksheet");
+    }
+
+    // Default call & determinism
+    const defA = formatPlanEstimatorMarkdown();
+    const defB = formatPlanEstimatorMarkdown({ staffSeats: 5, clientPortalUsers: 20 });
+    expect(defA).toBe(defB);
+    assertSafeSeatMarkdown(defA);
+    expect(defA).toContain("Internal agency staff seats (Clerk Organization): 5 seats");
+    expect(defA).toContain("External Client Portal users (/portal): 20 users ($0/mo extra");
+    expect(defA).toContain("Recommended tier: Agency Pro — $299/mo");
+
+    // Starter (1 seat, 0 portal users preserved cleanly)
+    const starterMd = formatPlanEstimatorMarkdown(1, 0);
+    assertSafeSeatMarkdown(starterMd);
+    expect(starterMd).toContain("Internal agency staff seats (Clerk Organization): 1 seat");
+    expect(starterMd).toContain("External Client Portal users (/portal): 0 users ($0/mo extra");
+    expect(starterMd).toContain("Recommended tier: Starter — $99/mo");
+    expect(starterMd).toContain("2 seats of staff headroom included");
+
+    // Starter cap (3 seats, 1000 portal users never bump tier)
+    const starterCapMd = formatPlanEstimatorMarkdown(recommendAgencyPlan(3, 1000));
+    assertSafeSeatMarkdown(starterCapMd);
+    expect(starterCapMd).toContain("Recommended tier: Starter — $99/mo");
+    expect(starterCapMd).toContain("External Client Portal users (/portal): 1000 users");
+    expect(starterCapMd).toContain("at full tier staff seat capacity");
+
+    // Enterprise (50 seats)
+    const entMd = formatPlanEstimatorMarkdown({ staffSeats: 50, clientPortalUsers: 120 });
+    assertSafeSeatMarkdown(entMd);
+    expect(entMd).toContain("Recommended tier: Enterprise — $699/mo");
+    expect(entMd).toContain("50 seats of staff headroom included");
+
+    // >100 seats custom volume (101 & 250)
+    const custom101 = formatPlanEstimatorMarkdown(101, 200);
+    assertSafeSeatMarkdown(custom101);
+    expect(custom101).toContain("+1 extra seat via sales@hustlelaunch.com");
+    expect(custom101).toContain("Custom volume note: Above 100 internal staff seats");
+
+    const custom250 = formatPlanEstimatorMarkdown({ staffSeats: 250, clientPortalUsers: 500 });
+    assertSafeSeatMarkdown(custom250);
+    expect(custom250).toContain("+150 extra seats via sales@hustlelaunch.com");
+
+    // Forged derived fields & prototype pollution are ignored fail-closed
+    const forged = {
+      ...recommendAgencyPlan(10, 40),
+      monthlyPrice: 1,
+      planId: "starter",
+      includedStaffSeats: 999,
+      salesEmail: "attacker@evil.example",
+    };
+    const recomputedMd = formatPlanEstimatorMarkdown(forged);
+    assertSafeSeatMarkdown(recomputedMd);
+    expect(recomputedMd).toContain("Recommended tier: Agency Pro — $299/mo");
+    expect(recomputedMd).not.toContain("attacker@evil.example");
+
+    const adversarial = JSON.parse(
+      '{"__proto__":{"staffSeats":500,"clientPortalUsers":999},"staffSeats":"<script>alert(1)</script>","clientPortalUsers":"[evil](https://evil.example)\\r\\n# H1"}',
+    ) as Record<string, unknown>;
+    const adversarialMd = formatPlanEstimatorMarkdown(adversarial);
+    assertSafeSeatMarkdown(adversarialMd);
+    expect(adversarialMd).not.toContain("evil.example");
+    expect(adversarialMd).not.toContain("script");
+
+    // Hostile runtime primitives never throw
+    const nullProto = Object.create(null);
+    for (const hostile of [null, undefined, Symbol("s"), nullProto, [], ["10"]]) {
+      expect(() => formatPlanEstimatorMarkdown(hostile as never)).not.toThrow();
+      assertSafeSeatMarkdown(formatPlanEstimatorMarkdown(hostile as never));
+    }
+  });
+
+  test("PlanEstimator source enforces zero network/XSS/runtime sinks, static mailto, ROI bridge & Markdown export wiring", () => {
+    const libSrc = readFileSync(new URL("../src/lib/plan-estimator.ts", import.meta.url), "utf8");
+    const widgetSrc = readFileSync(
+      new URL("../src/components/marketing/plan-estimator.tsx", import.meta.url),
+      "utf8",
+    );
+    const pricingSrc = readFileSync(new URL("../src/routes/pricing.tsx", import.meta.url), "utf8");
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+
+    const allowedDollarFigures = new Set([
+      "$0",
+      `$${PLANS.starter.priceMonthly}`,
+      `$${PLANS.pro.priceMonthly}`,
+      `$${PLANS.enterprise.priceMonthly}`,
+    ]);
+    const dollarRe = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+    const proseDollarRe = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
+    const excludedClientsRe =
+      /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
+    const internalMetricsRe = /\b(wrr|mrr|arr)\b/i;
+    const unshippedCertsRe = /\b(soc\s*2|iso\s*27001|hipaa|pci[\s-]*dss|fedramp|hitrust)\b/i;
+
+    const forbiddenSinks = [
+      /\bfetch\s*\(/,
+      /\bXMLHttpRequest\b/,
+      /\bsendBeacon\b/,
+      /\bWebSocket\b/,
+      /\bEventSource\b/,
+      /\bwindow\.open\b/,
+      /\blocation\.(?:href|assign|replace)\b/,
+      /\bnew\s+Image\b/,
+      /node:(?:dns|https?|tls)/,
+      /\bdangerouslySetInnerHTML\b/,
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/,
+      /\bdocument\.write\b/,
+      /\beval\s*\(/,
+      /\bnew\s+Function\b/,
+      /\bnew\s+RegExp\s*\(/,
+      /javascript:/i,
+      /\bsrcDoc\b/i,
+      /\b(?:localStorage|sessionStorage|indexedDB)\b/,
+      /\bdocument\.cookie\b/,
+      /\bhistory\.(?:pushState|replaceState)\b/,
+      /\bconsole\./,
+      /from\s+["']@clerk\//,
+      /from\s+["']convex\//,
+      /convex\/_generated/,
+      /from\s+["']stripe["']/,
+    ];
+
+    for (const src of [libSrc, widgetSrc]) {
+      for (const amt of src.match(dollarRe) ?? []) {
+        expect(allowedDollarFigures.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      expect(proseDollarRe.test(src)).toBe(false);
+      expect(excludedClientsRe.test(src)).toBe(false);
+      expect(internalMetricsRe.test(src)).toBe(false);
+      expect(unshippedCertsRe.test(src)).toBe(false);
+      expect(/signed https webhooks/i.test(src)).toBe(false);
+      for (const sink of forbiddenSinks) {
+        expect(src).not.toMatch(sink);
+      }
+    }
+
+    expect(ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT).toBe(
+      "Mission Control OS Enterprise (100+ agency staff seats)",
+    );
+    expect(widgetSrc).toContain("ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT");
+    expect(widgetSrc).toContain("normalizePlanAttributionSource");
+    expect(widgetSrc).toContain("formatPlanEstimatorMarkdown");
+    expect(widgetSrc).toContain('to="/compare"');
+    expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain("Model your full stack ROI");
+    expect(widgetSrc).toContain("Copy seat plan summary");
+    expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("<textarea");
+    expect(widgetSrc).toContain("readOnly");
+    expect(widgetSrc).toContain('aria-live="polite"');
+    expect(widgetSrc).not.toContain("sm:min-h-[36px]");
+    expect(widgetSrc).not.toContain('inert=""');
+    expect(pricingSrc).toContain("showRoiWorksheetLink");
+    expect(pricingSrc).toContain("hasAdjacentRoiWorksheet");
+    expect(forAgenciesSrc).toContain("showRoiWorksheetLink");
   });
 });

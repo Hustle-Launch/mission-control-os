@@ -1,6 +1,7 @@
 import { createFileRoute, Link, ClientOnly } from "@tanstack/react-router";
 import { STATIONS } from "@/components/landing/stations";
 import { PublicFooter, PublicHeader } from "@/components/marketing/public-chrome";
+import { PortalSeatRoiCard } from "@/components/marketing/portal-seat-roi-card";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
@@ -725,6 +726,13 @@ function Landing() {
             </div>
           </div>
         </section>
+
+        <PortalSeatRoiCard
+          auth={auth}
+          activePlan={activePlan}
+          hasActiveSubscription={hasActiveSubscription}
+          attributionSource="home"
+        />
 
         <section
           id="pricing"

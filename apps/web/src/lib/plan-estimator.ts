@@ -11,6 +11,8 @@ import {
 } from "../../convex/lib/plans";
 
 export const ESTIMATOR_SALES_EMAIL = "sales@hustlelaunch.com";
+export const ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT =
+  "Mission Control OS Enterprise (100+ agency staff seats)";
 
 export const MIN_STAFF_SEATS = 1;
 export const MAX_STAFF_SEATS_INPUT = 500;
@@ -40,11 +42,30 @@ export type AgencyPlanRecommendation = {
 };
 
 /**
+ * Strict, non-throwing finite number parser (accepts finite numbers or trimmed numeric strings only;
+ * rejects booleans, empty strings, symbols, null-prototype objects, NaN, and Infinity; normalizes -0 to 0).
+ */
+function parseSafeEstimatorNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) return null;
+    return Object.is(raw, -0) ? 0 : raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return null;
+    return Object.is(parsed, -0) ? 0 : parsed;
+  }
+  return null;
+}
+
+/**
  * Clamp arbitrary user input to a safe positive integer staff seat count.
  */
 export function clampStaffSeats(raw: unknown): number {
-  const num = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(num)) return MIN_STAFF_SEATS;
+  const num = parseSafeEstimatorNumber(raw);
+  if (num === null) return MIN_STAFF_SEATS;
   const rounded = Math.round(num);
   if (rounded < MIN_STAFF_SEATS) return MIN_STAFF_SEATS;
   if (rounded > MAX_STAFF_SEATS_INPUT) return MAX_STAFF_SEATS_INPUT;
@@ -52,13 +73,13 @@ export function clampStaffSeats(raw: unknown): number {
 }
 
 /**
- * Clamp arbitrary user input to a safe non-negative/positive integer client portal user count.
+ * Clamp arbitrary user input to a safe non-negative integer client portal user count.
  */
 export function clampClientPortalUsers(raw: unknown): number {
-  const num = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(num)) return MIN_CLIENT_PORTAL_USERS;
+  const num = parseSafeEstimatorNumber(raw);
+  if (num === null) return MIN_CLIENT_PORTAL_USERS;
   const rounded = Math.round(num);
-  if (rounded < 0) return 0;
+  if (rounded <= 0) return 0;
   if (rounded > MAX_CLIENT_PORTAL_USERS_INPUT) return MAX_CLIENT_PORTAL_USERS_INPUT;
   return rounded;
 }
@@ -159,4 +180,130 @@ export function staffSeatsToSliderPosition(seats: number): number {
   }
   const capped = Math.min(120, s);
   return 91 + Math.round(((capped - 101) / 19) * 9);
+}
+
+function sanitizePlanEstimatorMarkdownText(raw: string): string {
+  return raw
+    .replaceAll("->", "→")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replaceAll("<", "(")
+    .replaceAll(">", ")")
+    .trim();
+}
+
+export type PlanEstimatorMarkdownInput =
+  | {
+      readonly staffSeats?: unknown;
+      readonly clientPortalUsers?: unknown;
+    }
+  | null
+  | undefined;
+
+/**
+ * Pure, deterministic, zero-PII partner-ready Markdown seat & plan sizing summary for
+ * `#plan-estimator` (`/pricing` and `/for-agencies`).
+ *
+ * Re-validates all inputs fail-closed via `recommendAgencyPlan` (discarding forged derived
+ * fields, arrays, prototype properties, symbols, and non-finite inputs), grounds every tier
+ * price and seat cap strictly in `PLANS` (`$0 / $99 / $299 / $699`), highlights how external
+ * `/portal` client accounts stay outside paid staff seats, and emits zero outbound requests
+ * or invented competitor pricing.
+ */
+export function formatPlanEstimatorMarkdown(
+  inputOrStaffSeats?: PlanEstimatorMarkdownInput | number,
+  rawClientPortalUsers?: unknown,
+): string {
+  let staffInput: unknown = DEFAULT_STAFF_SEATS;
+  let clientInput: unknown = DEFAULT_CLIENT_PORTAL_USERS;
+
+  if (typeof inputOrStaffSeats === "number") {
+    staffInput = inputOrStaffSeats;
+    if (rawClientPortalUsers !== undefined) {
+      clientInput = rawClientPortalUsers;
+    }
+  } else if (
+    inputOrStaffSeats !== null &&
+    typeof inputOrStaffSeats === "object" &&
+    !Array.isArray(inputOrStaffSeats)
+  ) {
+    const recObj = inputOrStaffSeats as Record<string, unknown>;
+    if (
+      Object.prototype.hasOwnProperty.call(recObj, "staffSeats") &&
+      recObj.staffSeats !== undefined
+    ) {
+      staffInput = recObj.staffSeats;
+    }
+    if (rawClientPortalUsers !== undefined) {
+      clientInput = rawClientPortalUsers;
+    } else if (
+      Object.prototype.hasOwnProperty.call(recObj, "clientPortalUsers") &&
+      recObj.clientPortalUsers !== undefined
+    ) {
+      clientInput = recObj.clientPortalUsers;
+    }
+  } else if (inputOrStaffSeats !== undefined && inputOrStaffSeats !== null) {
+    staffInput = inputOrStaffSeats;
+    if (rawClientPortalUsers !== undefined) {
+      clientInput = rawClientPortalUsers;
+    }
+  } else if (rawClientPortalUsers !== undefined) {
+    clientInput = rawClientPortalUsers;
+  }
+
+  const rec = recommendAgencyPlan(staffInput, clientInput);
+  const staffWord = rec.staffSeats === 1 ? "seat" : "seats";
+  const clientWord = rec.clientPortalUsers === 1 ? "user" : "users";
+
+  const lines: string[] = [
+    "## Mission Control OS — Agency Seat & Plan Sizing Summary",
+    "",
+    "> Generated client-side from the Mission Control OS Agency Seat & Plan Estimator (zero PII, zero outbound network requests, grounded strictly in live flat-tier pricing).",
+    "",
+    "### Team & Client Portal Sizing",
+    `- Internal agency staff seats (Clerk Organization): ${rec.staffSeats} ${staffWord}`,
+    `- External Client Portal users (/portal): ${rec.clientPortalUsers} ${clientWord} ($0/mo extra — isolated outside Clerk staff seats)`,
+    `- Total active staff & client people covered: ${rec.totalPeopleCovered}`,
+    "",
+    "### Recommended Mission Control OS Tier",
+  ];
+
+  if (rec.exceedsEnterpriseSeats) {
+    const extraWord = rec.extraSeatsNeeded === 1 ? "seat" : "seats";
+    lines.push(
+      `- Recommended tier: ${sanitizePlanEstimatorMarkdownText(rec.plan.label)} ($${rec.monthlyPrice}/mo base for up to ${rec.includedStaffSeats} Clerk-synced staff seats) + custom seat volume (+${rec.extraSeatsNeeded} extra ${extraWord} via ${rec.salesEmail})`,
+      `- Custom volume note: Above ${rec.includedStaffSeats} internal staff seats, contact ${rec.salesEmail} for custom Enterprise volume pricing instead of extrapolating base-tier math.`,
+    );
+  } else {
+    const headroomPhrase =
+      rec.headroomSeats > 0
+        ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of staff headroom included`
+        : "at full tier staff seat capacity (upgrade anytime in the Stripe Billing Portal)";
+    lines.push(
+      `- Recommended tier: ${sanitizePlanEstimatorMarkdownText(rec.plan.label)} — $${rec.monthlyPrice}/mo (up to ${rec.includedStaffSeats} Clerk-synced staff seats; ${headroomPhrase})`,
+    );
+  }
+
+  lines.push(
+    "- External Client Portal isolation (/portal): Unlimited external client stakeholders at $0/mo extra — Admin-managed Convex email grants keep clients outside your Clerk staff org so client growth never bumps your monthly tier.",
+    "- Local Rust mc-agent technical SEO & AEO crawls: $0 per-page crawl fees (runs on agency hardware with Playwright CWV sampling or fast HTTP fallback).",
+    "- Included modules on every flat tier: Local crawler, Dual Agency & Client CRM, delivery projects & tasks, 1–12 week social approval calendar, saved audit reports with CSV export, automations, and /portal.",
+    "",
+    "### Published Mission Control OS Flat Monthly Plans",
+  );
+
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${sanitizePlanEstimatorMarkdownText(plan.label)}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizePlanEstimatorMarkdownText(plan.summary)})`,
+    );
+  }
+
+  lines.push(
+    "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
+    "- Model your full stack ROI: https://mc.hustlelaunch.com/compare#roi-worksheet",
+    `- Custom 100+ seat inquiries: ${rec.salesEmail}`,
+  );
+
+  return lines.join("\n");
 }

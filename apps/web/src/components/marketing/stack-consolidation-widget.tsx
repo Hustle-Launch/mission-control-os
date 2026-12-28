@@ -1,23 +1,31 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Calculator, Check, Mail, Minus, Plus } from "lucide-react";
+import { ArrowRight, Calculator, Check, Copy, FileText, Mail, Minus, Plus } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   clampStaffSeats,
+  ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
   initialStaffSeatsForPlan,
   MAX_STAFF_SEATS_INPUT,
   MIN_STAFF_SEATS,
   STAFF_SEAT_PRESETS,
 } from "@/lib/plan-estimator";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   ALL_STACK_CATEGORIES,
   DEFAULT_STACK_CATEGORIES,
   evaluateStackConsolidation,
+  formatStackConsolidationMarkdown,
   STACK_CATEGORIES,
   type StackCategoryId,
 } from "@/lib/stack-consolidation";
 import type { PlanId } from "../../../convex/lib/plans";
+
+type ExportCopyState = "idle" | "copied" | "manual";
 
 export function StackConsolidationWidget({
   auth,
@@ -57,8 +65,36 @@ export function StackConsolidationWidget({
     : uncontrolledSeats;
   const [staffDraft, setStaffDraft] = useState<string>(() => String(effectiveSeats));
   const [announcement, setAnnouncement] = useState<string>("");
+  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
   const localInteractedRef = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingManualFocusRef = useRef<boolean>(false);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals textarea
+  useEffect(() => {
+    if (manualFocusTick > 0 && pendingManualFocusRef.current && previewOpen) {
+      pendingManualFocusRef.current = false;
+      markdownTextareaRef.current?.focus();
+      markdownTextareaRef.current?.select();
+    }
+  }, [manualFocusTick, previewOpen]);
 
   // Sync draft when controlled seat count updates from a sibling widget without firing local live announcements
   const lastLocalSeatsRef = useRef<number>(effectiveSeats);
@@ -79,6 +115,20 @@ export function StackConsolidationWidget({
     [evaluation.selectedCategoryIds],
   );
   const rec = evaluation.recommendation;
+  const consolidationMarkdown = useMemo(
+    () => formatStackConsolidationMarkdown(evaluation),
+    [evaluation],
+  );
+
+  // Reset stale copy feedback whenever selected categories or staff seats change
+  useEffect(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopyState("idle");
+    setExportAnnouncement("");
+  }, [consolidationMarkdown]);
 
   // Polite live announcement only after local user interaction (debounced 200ms)
   useEffect(() => {
@@ -136,6 +186,45 @@ export function StackConsolidationWidget({
     setSelectedIds(preset);
   }
 
+  async function handleCopyConsolidation() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setExportAnnouncement("");
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(consolidationMarkdown);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setCopyState("copied");
+      setExportAnnouncement(
+        "Copied partner-ready Markdown stack consolidation summary to clipboard.",
+      );
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) {
+          setCopyState("idle");
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      pendingManualFocusRef.current = true;
+      setCopyState("manual");
+      setPreviewOpen(true);
+      setManualFocusTick((n) => n + 1);
+      setExportAnnouncement(
+        "Clipboard unavailable. Partner-ready Markdown stack consolidation preview opened below for manual copy.",
+      );
+    }
+  }
+
   const isCore4Active =
     evaluation.toolsConsolidatedCount === DEFAULT_STACK_CATEGORIES.length &&
     DEFAULT_STACK_CATEGORIES.every((id) => selectedSet.has(id));
@@ -159,7 +248,10 @@ export function StackConsolidationWidget({
   const stepperClass =
     "inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-black/10 bg-[#FCFCF9] text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-40 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400";
 
-  const ctaSearch = buildMarketingSearch(rec.planId, attributionSource);
+  const safeAttributionSource = normalizePlanAttributionSource(attributionSource);
+  const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
+  const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
+  const markdownPanelId = `${baseId}-markdown-panel`;
 
   return (
     <section
@@ -205,7 +297,7 @@ export function StackConsolidationWidget({
                     type="button"
                     aria-pressed={isCore4Active}
                     onClick={() => applyPreset(DEFAULT_STACK_CATEGORIES)}
-                    className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold transition sm:min-h-[36px] ${
+                    className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold transition ${
                       isCore4Active
                         ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                         : "border-black/10 bg-[#FCFCF9] text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -217,7 +309,7 @@ export function StackConsolidationWidget({
                     type="button"
                     aria-pressed={isAll6Active}
                     onClick={() => applyPreset(ALL_STACK_CATEGORIES)}
-                    className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold transition sm:min-h-[36px] ${
+                    className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold transition ${
                       isAll6Active
                         ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                         : "border-black/10 bg-[#FCFCF9] text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -348,7 +440,7 @@ export function StackConsolidationWidget({
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => commitSeats(preset)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition sm:min-h-[36px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-[12px] font-semibold tabular-nums transition ${
                         isActive
                           ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                           : "border-black/10 bg-white text-zinc-700 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
@@ -410,7 +502,7 @@ export function StackConsolidationWidget({
                   return (
                     <li
                       key={category.id}
-                      className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border px-2.5 py-0 text-[12px] transition sm:py-1.5 ${
+                      className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border px-2.5 py-0 text-[12px] transition ${
                         isSelected
                           ? "border-emerald-300 bg-emerald-50/70 text-zinc-900 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-white"
                           : "border-black/[0.06] bg-white text-zinc-700 dark:border-white/10 dark:bg-zinc-900/70 dark:text-zinc-300"
@@ -427,7 +519,7 @@ export function StackConsolidationWidget({
                         />
                         <Link
                           to={category.useCasePath}
-                          className="inline-flex min-h-[44px] min-w-0 max-w-full items-center font-semibold text-zinc-900 underline-offset-2 hover:underline focus-visible:outline-[#0284c7] sm:min-h-0 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                          className="inline-flex min-h-[44px] min-w-0 max-w-full items-center font-semibold text-zinc-900 underline-offset-2 hover:underline focus-visible:outline-[#0284c7] dark:text-zinc-100 dark:focus-visible:outline-sky-400"
                         >
                           <span className="truncate">{category.moduleName}</span>
                         </Link>
@@ -453,7 +545,7 @@ export function StackConsolidationWidget({
 
               {/* Recommended tier block matching PlanEstimator geometry */}
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
                     Recommended flat tier
                   </p>
@@ -485,26 +577,42 @@ export function StackConsolidationWidget({
                     </span>
                   </p>
                 </div>
-                <p className="mt-1.5 min-h-[20px] text-[12px] font-medium tabular-nums text-zinc-700 dark:text-zinc-300">
-                  {rec.exceedsEnterpriseSeats
-                    ? `Up to ${rec.includedStaffSeats} staff seats included · +${rec.extraSeatsNeeded} extra ${
-                        rec.extraSeatsNeeded === 1 ? "seat" : "seats"
-                      } via sales`
-                    : `Up to ${rec.includedStaffSeats} staff seats included · ${
-                        rec.headroomSeats > 0
-                          ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of headroom`
-                          : "at full tier capacity"
-                      }`}
-                </p>
+                <div className="mt-1.5 grid min-w-0 grid-cols-1 text-[12px] font-medium leading-[18px] tabular-nums text-zinc-700 dark:text-zinc-300">
+                  <p
+                    aria-hidden={!rec.exceedsEnterpriseSeats ? "true" : undefined}
+                    className={`col-start-1 row-start-1 ${
+                      rec.exceedsEnterpriseSeats
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    Up to {rec.includedStaffSeats} staff seats included · +
+                    {Math.max(1, rec.extraSeatsNeeded)} extra{" "}
+                    {Math.max(1, rec.extraSeatsNeeded) === 1 ? "seat" : "seats"} via sales
+                  </p>
+                  <p
+                    aria-hidden={rec.exceedsEnterpriseSeats ? "true" : undefined}
+                    className={`col-start-1 row-start-1 ${
+                      !rec.exceedsEnterpriseSeats
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    Up to {rec.includedStaffSeats} staff seats included ·{" "}
+                    {rec.headroomSeats > 0
+                      ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of headroom`
+                      : "at full tier capacity"}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* CTAs & fixed helper slot */}
+            {/* CTAs, zero-CLS helper slot & pure-client Markdown export */}
             <div className="mt-4 space-y-2">
               {rec.exceedsEnterpriseSeats ? (
                 <a
                   href={`mailto:${rec.salesEmail}?subject=${encodeURIComponent(
-                    `Mission Control OS Enterprise (${rec.staffSeats} agency staff seats)`,
+                    ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
                   )}`}
                   className={primaryCtaClass}
                 >
@@ -545,56 +653,211 @@ export function StackConsolidationWidget({
                 </div>
               ) : null}
 
-              <p className="min-h-[36px] text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
-                {rec.exceedsEnterpriseSeats ? (
-                  <>
-                    Need 100+ seats? Email{" "}
-                    <span className="font-medium text-zinc-900 dark:text-zinc-200">
-                      {rec.salesEmail}
+              {/* Zero-CLS CSS Grid overlap helper slot (identical height across <=100 and >100 seats) */}
+              <div className="grid min-w-0 grid-cols-1 text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
+                <p
+                  aria-hidden={!rec.exceedsEnterpriseSeats ? "true" : undefined}
+                  className={`col-start-1 row-start-1 ${
+                    rec.exceedsEnterpriseSeats
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Need 100+ seats? Email{" "}
+                  <span className="font-medium text-zinc-900 dark:text-zinc-200">
+                    {rec.salesEmail}
+                  </span>
+                  , or{" "}
+                  <Link
+                    to={
+                      auth.needsAgencySetup
+                        ? "/select-agency"
+                        : auth.isReadySignedIn
+                          ? "/app/settings"
+                          : "/sign-up"
+                    }
+                    search={enterpriseSearch}
+                    tabIndex={rec.exceedsEnterpriseSeats ? undefined : -1}
+                    className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                  >
+                    start on Enterprise (100 seats)
+                  </Link>
+                  .
+                </p>
+                <p
+                  aria-hidden={rec.exceedsEnterpriseSeats ? "true" : undefined}
+                  className={`col-start-1 row-start-1 ${
+                    !rec.exceedsEnterpriseSeats
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  {showPortalEstimatorLink ? (
+                    <>
+                      Want to model external Client Portal users too?{" "}
+                      <Link
+                        to="/pricing"
+                        hash="plan-estimator"
+                        search={ctaSearch}
+                        tabIndex={rec.exceedsEnterpriseSeats ? -1 : undefined}
+                        className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                      >
+                        Open the Seat &amp; Portal Estimator
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    <>
+                      Explore free without a card — activate or switch tiers anytime in the Stripe
+                      Billing Portal.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              {/* Pure-client Partner-Ready Stack Consolidation Markdown Export */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                  <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
+                    Share internally with partners
+                  </p>
+                  <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
+                    <span
+                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
+                        copyState === "idle"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Markdown for Slack or Notion
                     </span>
-                    , or{" "}
-                    <Link
-                      to={
-                        auth.needsAgencySetup
-                          ? "/select-agency"
-                          : auth.isReadySignedIn
-                            ? "/app/settings"
-                            : "/sign-up"
-                      }
-                      search={buildMarketingSearch("enterprise", attributionSource)}
-                      className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                    <span
+                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        copyState === "copied"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
                     >
-                      start on Enterprise (100 seats)
-                    </Link>
-                    .
-                  </>
-                ) : showPortalEstimatorLink ? (
-                  <>
-                    Want to model external Client Portal users too?{" "}
-                    <Link
-                      to="/pricing"
-                      hash="plan-estimator"
-                      search={ctaSearch}
-                      className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
+                      Copied Markdown to clipboard
+                    </span>
+                    <span
+                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        copyState === "manual"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
                     >
-                      Open the Seat &amp; Portal Estimator
-                    </Link>
-                    .
-                  </>
-                ) : (
-                  <>
-                    Explore free without a card — activate or switch tiers anytime in the Stripe
-                    Billing Portal.
-                  </>
-                )}
-              </p>
+                      Select &amp; copy below
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-[8px] grid grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                  <button
+                    type="button"
+                    aria-label={
+                      copyState === "copied"
+                        ? "Copied summary — stack consolidation Markdown"
+                        : "Copy consolidation summary as Markdown"
+                    }
+                    onClick={() => void handleCopyConsolidation()}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={copyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          copyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Copy className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy consolidation summary</span>
+                      </span>
+                      <span
+                        aria-hidden={copyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          copyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied summary</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-expanded={previewOpen}
+                    aria-controls={markdownPanelId}
+                    onClick={() => setPreviewOpen((prev) => !prev)}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Preview Markdown</span>
+                      </span>
+                      <span
+                        aria-hidden={!previewOpen ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          previewOpen
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <FileText className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Hide Markdown</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  id={markdownPanelId}
+                  hidden={!previewOpen}
+                  className={previewOpen ? "mt-[10px]" : "hidden"}
+                >
+                  <textarea
+                    ref={markdownTextareaRef}
+                    readOnly
+                    rows={10}
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-label="Partner-ready agency stack consolidation Markdown summary"
+                    value={consolidationMarkdown}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                  />
+                  <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Pure-client export grounded in live PLANS tiers — zero invented competitor
+                    pricing, zero network requests, zero PII.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Dedicated polite status region — announces only after local interaction */}
+        {/* Dedicated polite status regions — consolidation updates & clipboard export never collide */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
+        </p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {exportAnnouncement}
         </p>
       </div>
     </section>

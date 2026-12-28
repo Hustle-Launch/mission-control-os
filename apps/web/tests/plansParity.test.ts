@@ -67,7 +67,9 @@ import {
   buildMarketingSearch,
   buildPathWithPlan,
   clearPlanAttribution,
+  ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES,
   getPlanAttributionLabel,
+  HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
   isPlanAttributionSource,
   loadPlanAttribution,
   loadPlanIntent,
@@ -676,7 +678,9 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     ] as const;
     for (const relSource of [
       "../src/lib/seo.ts",
+      "../src/lib/plan-estimator.ts",
       "../src/lib/stack-consolidation.ts",
+      "../src/lib/portal-seat-roi.ts",
       "../src/lib/portal-crawl-preview.ts",
       "../src/lib/workflow-previews.ts",
       "../src/lib/aeo-surfaces-previews.ts",
@@ -698,6 +702,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/components/marketing/compare-detail-view.tsx",
       "../src/components/marketing/plan-estimator.tsx",
       "../src/components/marketing/stack-consolidation-widget.tsx",
+      "../src/components/marketing/portal-seat-roi-card.tsx",
       "../src/components/marketing/portal-crawl-preview-widget.tsx",
       "../src/components/marketing/workflow-preview-widget.tsx",
       "../src/components/marketing/aeo-surfaces-preview-widget.tsx",
@@ -854,10 +859,15 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#security-inspector`");
     expect(llmsTxt).toContain("`#cli-builder`");
     expect(llmsTxt).toContain("`#migration-checklist`");
+    expect(llmsTxt).toContain("`#plan-estimator`");
+    expect(llmsTxt).toContain("`#stack-consolidation`");
+    expect(llmsTxt).toContain("`#portal-seat-roi`");
     expect(llmsTxt).toContain("partner-ready Markdown proposal summary");
     expect(llmsTxt).toContain("partner-ready Markdown verification summary");
     expect(llmsTxt).toContain("partner-ready Markdown readiness summary");
     expect(llmsTxt).toContain("partner-ready Markdown rollout plan");
+    expect(llmsTxt).toContain("partner-ready Markdown seat plan summary");
+    expect(llmsTxt).toContain("partner-ready Markdown consolidation summary");
     for (const id of PLAN_ORDER) {
       const p = PLANS[id];
       expect(llmsTxt).toContain(p.label);
@@ -1097,6 +1107,48 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       expect(label!.length).toBeLessThanOrEqual(24);
     }
     expect(WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES).toHaveLength(6);
+    expect(HOME_PORTAL_ROI_ATTRIBUTION_SOURCE).toBe("home");
+    expect(ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES).toEqual([
+      "home",
+      "pricing_estimator",
+      "for_agencies_estimator",
+    ]);
+    for (const bridgeSrc of ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES) {
+      expect(resolveWidgetAttributionSource(bridgeSrc, "compare_roi_worksheet", "compare")).toBe(
+        bridgeSrc,
+      );
+      expect(
+        resolveWidgetAttributionSource(
+          ` ${bridgeSrc.toUpperCase()} `,
+          "compare_roi_worksheet",
+          "compare",
+        ),
+      ).toBe(bridgeSrc);
+      expect(
+        validateStrictPlanSearch({ plan: "pro", src: bridgeSrc, evil: "dropped" }),
+      ).toEqual({ plan: "pro", src: bridgeSrc });
+      const label = getPlanAttributionLabel(bridgeSrc);
+      expect(label).not.toBeNull();
+      expect(label!.length).toBeLessThanOrEqual(24);
+    }
+    expect(
+      resolveWidgetAttributionSource("home", "use_case_portal_preview", "use_case_client_portal"),
+    ).toBe("home");
+    expect(
+      resolveWidgetAttributionSource(
+        "use_case_client_portal",
+        "use_case_portal_preview",
+        "use_case_client_portal",
+      ),
+    ).toBe("use_case_portal_preview");
+    expect(
+      resolveWidgetAttributionSource(
+        "injected@pii.example",
+        "use_case_portal_preview",
+        "use_case_client_portal",
+      ),
+    ).toBe("use_case_portal_preview");
+
     for (const cliUpstreamSrc of ["use_case_seo_audits", "use_case_aeo_audits"] as const) {
       expect(resolveWidgetAttributionSource(cliUpstreamSrc, "docs_cli_builder", "docs")).toBe(
         cliUpstreamSrc,
@@ -1146,13 +1198,43 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(stackWidgetSrc).toContain('to="/compare"');
     expect(stackWidgetSrc).toContain('hash="roi-worksheet"');
     expect(stackWidgetSrc).toContain("Build partner-ready ROI summary");
+    expect(stackWidgetSrc).toContain("formatStackConsolidationMarkdown");
     expect(stackWidgetSrc).toContain("search={ctaSearch}");
+
+    const planEstimatorSrc = readFileSync(
+      new URL("../src/components/marketing/plan-estimator.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(planEstimatorSrc).toContain("showRoiWorksheetLink");
+    expect(planEstimatorSrc).toContain('to="/compare"');
+    expect(planEstimatorSrc).toContain('hash="roi-worksheet"');
+    expect(planEstimatorSrc).toContain("Model your full stack ROI");
+    expect(planEstimatorSrc).toContain("formatPlanEstimatorMarkdown");
+    expect(planEstimatorSrc).toContain("search={ctaSearch}");
+
+    const pricingRouteSrc = readFileSync(
+      new URL("../src/routes/pricing.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(pricingRouteSrc).toContain('attributionSource="pricing_estimator"');
+    expect(pricingRouteSrc).toContain("showRoiWorksheetLink");
+
+    const portalCardSrc = readFileSync(
+      new URL("../src/components/marketing/portal-seat-roi-card.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(portalCardSrc).toContain('to="/use-cases/agency-client-portal"');
+    expect(portalCardSrc).toContain('hash="portal-preview"');
+    expect(portalCardSrc).toContain('to="/compare"');
+    expect(portalCardSrc).toContain('hash="roi-worksheet"');
+    expect(portalCardSrc).toContain("search={ctaSearch}");
 
     const forAgenciesSrc = readFileSync(
       new URL("../src/routes/for-agencies.tsx", import.meta.url),
       "utf8",
     );
     expect(forAgenciesSrc).toContain('attributionSource="for_agencies_stack"');
+    expect(forAgenciesSrc).toContain('attributionSource="for_agencies_estimator"');
     expect(forAgenciesSrc).toContain("showRoiWorksheetLink");
 
     // /compare already mounts #roi-worksheet directly below #stack-consolidation, so showRoiWorksheetLink stays omitted

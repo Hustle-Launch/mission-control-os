@@ -78,6 +78,23 @@ export const WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES = [
 export type WorkflowPreviewAttributionSource =
   (typeof WORKFLOW_PREVIEW_ATTRIBUTION_SOURCES)[number];
 
+/**
+ * Closed allowlist of zero-PII attribution tokens bridging `#plan-estimator`
+ * (`/pricing`, `/for-agencies`) and the `/` Client Portal Seat-Isolation & ROI
+ * Explainer Card (`#portal-seat-roi`) into `/compare#roi-worksheet` and
+ * `/use-cases/agency-client-portal#portal-preview` (preserving `PLAN_ATTRIBUTION_SOURCES`).
+ */
+export const HOME_PORTAL_ROI_ATTRIBUTION_SOURCE = "home" as const satisfies PlanAttributionSource;
+
+export const ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES = [
+  HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
+  "pricing_estimator",
+  "for_agencies_estimator",
+] as const satisfies ReadonlyArray<PlanAttributionSource>;
+
+export type EstimatorAndHomeRoiBridgeSource =
+  (typeof ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES)[number];
+
 const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
 
 /**

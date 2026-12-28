@@ -181,7 +181,17 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
     expect(widgetSrc).toContain('to="/compare"');
     expect(widgetSrc).toContain('hash="roi-worksheet"');
     expect(widgetSrc).toContain("Benchmark your stack ROI");
+    expect(widgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(widgetSrc).toContain("incomingAttributionSource");
+    expect(widgetSrc).toContain("prevSelectedPlanRef");
     // Root font-size is 21px (`packages/tokens/src/theme.css`), so widget must use explicit px text sizes
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl)\b/);
+
+    const portalUseCaseRouteSrc = readFileSync(
+      new URL("../src/routes/use-cases_.agency-client-portal.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(portalUseCaseRouteSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(portalUseCaseRouteSrc).toContain('genericHubSource="use_case_client_portal"');
   });
 });

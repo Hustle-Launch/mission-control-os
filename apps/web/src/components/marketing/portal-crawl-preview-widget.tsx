@@ -2,7 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Calculator, Check, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   buildPortalSharedFindingsCsv,
   doesFindingMatchFilter,
@@ -77,6 +81,8 @@ export function PortalCrawlPreviewWidget({
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource,
+  incomingAttributionSource = null,
+  genericHubSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
@@ -86,6 +92,8 @@ export function PortalCrawlPreviewWidget({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
@@ -94,11 +102,19 @@ export function PortalCrawlPreviewWidget({
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
     resolvePreviewInitialPlan(selectedPlan),
   );
+  const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
   const [copiedCsv, setCopiedCsv] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    if (selectedPlan !== prevSelectedPlanRef.current) {
+      prevSelectedPlanRef.current = selectedPlan;
+      setChosenPlan(resolvePreviewInitialPlan(selectedPlan));
+    }
+  }, [selectedPlan]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -119,7 +135,12 @@ export function PortalCrawlPreviewWidget({
   );
 
   const selectedPlanSpec = PLANS[chosenPlan];
-  const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const ctaSearch = buildMarketingSearch(chosenPlan, effectiveAttributionSource);
   const isCurrent = auth.isReadySignedIn && activePlan === chosenPlan;
 
   const primaryCtaLabel = isCurrent

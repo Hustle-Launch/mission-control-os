@@ -5,6 +5,7 @@
  * with zero fabricated competitor dollar figures and strictly prototype-safe category allowlists.
  */
 
+import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
 import {
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
@@ -113,6 +114,14 @@ export const DEFAULT_STACK_CATEGORIES: ReadonlyArray<StackCategoryId> = [
 
 export const ALL_STACK_CATEGORIES: ReadonlyArray<StackCategoryId> = [...STACK_CATEGORY_IDS];
 
+const MAX_STACK_CATEGORY_SCAN = 64;
+
+function isSafeIterable(value: unknown): value is Iterable<unknown> {
+  if (value === null || typeof value !== "object") return false;
+  if (value instanceof String) return false;
+  return typeof (value as { readonly [Symbol.iterator]?: unknown })[Symbol.iterator] === "function";
+}
+
 /** Prototype-safe membership check against the closed stack category allowlist. */
 export function isStackCategoryId(value: unknown): value is StackCategoryId {
   return typeof value === "string" && STACK_CATEGORY_SET.has(value);
@@ -121,14 +130,23 @@ export function isStackCategoryId(value: unknown): value is StackCategoryId {
 /**
  * Filter arbitrary input into deduplicated, canonical-order allowlisted stack category IDs.
  * Silently drops unknown keys, prototype property names (`__proto__`, `constructor`, `toString`),
- * and non-string entries fail-closed.
+ * strings, boxed Strings, non-iterables, throwing iterables, and non-string entries fail-closed.
  */
-export function normalizeStackCategories(raw: Iterable<unknown>): StackCategoryId[] {
+export function normalizeStackCategories(raw: unknown): StackCategoryId[] {
+  if (!isSafeIterable(raw)) return [];
   const seen = new Set<StackCategoryId>();
-  for (const item of raw) {
-    if (isStackCategoryId(item)) {
-      seen.add(item);
+  let steps = 0;
+  try {
+    for (const item of raw) {
+      if (steps >= MAX_STACK_CATEGORY_SCAN) break;
+      steps += 1;
+      if (isStackCategoryId(item)) {
+        seen.add(item);
+        if (seen.size === STACK_CATEGORY_IDS.length) break;
+      }
     }
+  } catch {
+    return [];
   }
   return STACK_CATEGORY_IDS.filter((id) => seen.has(id));
 }
@@ -148,7 +166,7 @@ export type StackConsolidationEvaluation = {
  * matching flat Mission Control OS tier — NEVER fabricates competitor dollar amounts.
  */
 export function evaluateStackConsolidation(
-  rawSelectedIds: Iterable<unknown>,
+  rawSelectedIds: unknown,
   rawStaffSeats: unknown = DEFAULT_STAFF_SEATS,
 ): StackConsolidationEvaluation {
   const selectedCategoryIds = normalizeStackCategories(rawSelectedIds);
@@ -165,4 +183,152 @@ export function evaluateStackConsolidation(
     staffSeats,
     recommendation,
   };
+}
+
+function sanitizeStackMarkdownText(raw: string): string {
+  return raw
+    .replaceAll("->", "→")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replaceAll("<", "(")
+    .replaceAll(">", ")")
+    .trim();
+}
+
+export type StackConsolidationMarkdownInput =
+  | {
+      readonly selectedCategoryIds?: unknown;
+      readonly staffSeats?: unknown;
+    }
+  | Iterable<unknown>
+  | null
+  | undefined;
+
+/**
+ * Pure, deterministic, zero-PII partner-ready Markdown stack consolidation summary for
+ * `#stack-consolidation` (`/for-agencies` and `/compare`).
+ *
+ * Re-validates all inputs fail-closed via `evaluateStackConsolidation` (discarding forged
+ * derived fields, prototype properties, strings, non-iterables, and throwing iterables),
+ * grounds every tier price and seat cap strictly in `PLANS` (`$0 / $99 / $299 / $699`),
+ * and emits zero invented competitor vendor dollar figures or outbound network requests.
+ */
+export function formatStackConsolidationMarkdown(
+  evaluationOrSelectedIds: StackConsolidationMarkdownInput = DEFAULT_STACK_CATEGORIES,
+  rawStaffSeats?: unknown,
+): string {
+  let safeSelectedInput: unknown = DEFAULT_STACK_CATEGORIES;
+  let safeSeatsInput: unknown = rawStaffSeats !== undefined ? rawStaffSeats : DEFAULT_STAFF_SEATS;
+
+  if (isSafeIterable(evaluationOrSelectedIds)) {
+    safeSelectedInput = evaluationOrSelectedIds;
+  } else if (
+    evaluationOrSelectedIds !== null &&
+    typeof evaluationOrSelectedIds === "object"
+  ) {
+    const recObj = evaluationOrSelectedIds as Record<string, unknown>;
+    if (
+      Object.prototype.hasOwnProperty.call(recObj, "selectedCategoryIds") &&
+      recObj.selectedCategoryIds !== undefined
+    ) {
+      safeSelectedInput = recObj.selectedCategoryIds;
+    } else if (Object.prototype.hasOwnProperty.call(recObj, "selectedCategoryIds")) {
+      safeSelectedInput = [];
+    }
+    if (
+      rawStaffSeats === undefined &&
+      Object.prototype.hasOwnProperty.call(recObj, "staffSeats") &&
+      recObj.staffSeats !== undefined
+    ) {
+      safeSeatsInput = recObj.staffSeats;
+    }
+  } else if (evaluationOrSelectedIds !== undefined) {
+    safeSelectedInput = evaluationOrSelectedIds;
+  }
+
+  const evaluation = evaluateStackConsolidation(safeSelectedInput, safeSeatsInput);
+  const selectedSet = new Set<StackCategoryId>(evaluation.selectedCategoryIds);
+  const selectedCategories = STACK_CATEGORIES.filter((cat) => selectedSet.has(cat.id));
+  const remainingCategories = STACK_CATEGORIES.filter((cat) => !selectedSet.has(cat.id));
+  const rec = evaluation.recommendation;
+  const staffWord = evaluation.staffSeats === 1 ? "seat" : "seats";
+
+  const lines: string[] = [
+    "## Mission Control OS — Agency Stack Consolidation Summary",
+    "",
+    "> Generated client-side from the Mission Control OS Stack Consolidation Builder (zero invented competitor pricing, zero PII, zero outbound network requests, grounded strictly in live flat-tier pricing).",
+    "",
+    "### Consolidation Scope",
+    `- Workflow tool categories targeted for consolidation: ${evaluation.toolsConsolidatedCount} of ${evaluation.totalAvailableCategories} consolidated into 1 Mission Control OS workspace`,
+    `- Internal agency staff seats (Clerk Organization): ${evaluation.staffSeats} ${staffWord}`,
+    "- External Client Portal users (/portal): Unlimited external client stakeholders at $0/mo extra (isolated outside Clerk staff seats)",
+    "- Local Rust mc-agent technical SEO & AEO crawls: $0 per-page crawl fees on agency hardware",
+    "",
+    "### Recommended Mission Control OS Tier",
+  ];
+
+  if (rec.exceedsEnterpriseSeats) {
+    const extraWord = rec.extraSeatsNeeded === 1 ? "seat" : "seats";
+    lines.push(
+      `- Recommended tier: ${sanitizeStackMarkdownText(rec.plan.label)} ($${rec.monthlyPrice}/mo base for up to ${rec.includedStaffSeats} Clerk-synced staff seats) + custom seat volume (+${rec.extraSeatsNeeded} extra ${extraWord} via ${rec.salesEmail})`,
+    );
+  } else {
+    const headroomPhrase =
+      rec.headroomSeats > 0
+        ? `${rec.headroomSeats} ${rec.headroomSeats === 1 ? "seat" : "seats"} of headroom`
+        : "at full tier capacity";
+    lines.push(
+      `- Recommended tier: ${sanitizeStackMarkdownText(rec.plan.label)} — $${rec.monthlyPrice}/mo (up to ${rec.includedStaffSeats} Clerk-synced staff seats; ${headroomPhrase})`,
+    );
+  }
+
+  lines.push(
+    `- Included on every flat tier: All ${evaluation.totalAvailableCategories} shipped Mission Control OS modules with zero per-module add-on fees`,
+    "",
+    `### Selected Tool Categories to Replace (${selectedCategories.length} of ${evaluation.totalAvailableCategories})`,
+  );
+
+  if (selectedCategories.length === 0) {
+    lines.push(
+      `- None selected yet — all ${evaluation.totalAvailableCategories} shipped Mission Control OS workflow modules remain included in every flat tier.`,
+    );
+  } else {
+    for (const cat of selectedCategories) {
+      lines.push(
+        `- [x] **${sanitizeStackMarkdownText(cat.title)}** (${sanitizeStackMarkdownText(cat.replacesLabel)}) → ${sanitizeStackMarkdownText(cat.moduleName)} (\`${sanitizeStackMarkdownText(cat.routeHint)}\`)`,
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    `### Additional Shipped Modules Still Included (${remainingCategories.length} of ${evaluation.totalAvailableCategories})`,
+  );
+
+  if (remainingCategories.length === 0) {
+    lines.push(
+      `- All ${evaluation.totalAvailableCategories} workflow categories are selected for consolidation into one multi-tenant workspace.`,
+    );
+  } else {
+    for (const cat of remainingCategories) {
+      lines.push(
+        `- [ ] **${sanitizeStackMarkdownText(cat.title)}** — ${sanitizeStackMarkdownText(cat.moduleName)} (\`${sanitizeStackMarkdownText(cat.routeHint)}\`) included at $0 extra`,
+      );
+    }
+  }
+
+  lines.push("", "### Published Mission Control OS Flat Monthly Plans");
+  for (const planId of PLAN_ORDER) {
+    const plan = PLANS[planId];
+    lines.push(
+      `- ${sanitizeStackMarkdownText(plan.label)}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizeStackMarkdownText(plan.summary)})`,
+    );
+  }
+  lines.push(
+    "- Compare your actual monthly tool invoices: https://mc.hustlelaunch.com/compare#roi-worksheet",
+    "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
+    `- Custom 100+ seat inquiries: ${rec.salesEmail}`,
+  );
+
+  return lines.join("\n");
 }
