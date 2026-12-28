@@ -15,6 +15,7 @@ import {
   buildMarketingSearch,
   normalizePlanAttributionSource,
   ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
+  resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
@@ -45,6 +46,8 @@ export function OnboardingTimelineCard({
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
+  incomingAttributionSource = null,
+  genericHubSource = null,
   onPlanChange,
   className = "",
 }: {
@@ -54,6 +57,8 @@ export function OnboardingTimelineCard({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   onPlanChange?: (plan: PlanId) => void;
   className?: string;
 }) {
@@ -76,8 +81,13 @@ export function OnboardingTimelineCard({
     [evaluation],
   );
 
-  const safeAttributionSource =
+  const defaultWidgetSource =
     normalizePlanAttributionSource(attributionSource) ?? ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE;
+  const safeAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    defaultWidgetSource,
+    genericHubSource,
+  );
   const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
 
   function handleSelectTier(nextTier: PlanId) {

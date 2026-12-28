@@ -7,6 +7,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
+import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
 import { useMarketingAuth } from "@/lib/marketing-auth";
 import {
   USE_CASE_LIST,
@@ -428,6 +429,13 @@ function UseCasesHubPage() {
             </div>
           </div>
         </section>
+
+        <RolloutRoiBridgeStrip
+          auth={auth}
+          selectedPlan={search.plan ?? null}
+          attributionSource="use_cases_rollout_bridge"
+          surface="use_cases"
+        />
 
         <FaqSection
           id="use-cases-faq"

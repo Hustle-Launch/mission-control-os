@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
+import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   buildMarketingSearch,
@@ -17,23 +18,48 @@ import {
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
+  clampPortalClientStakeholders,
   DEFAULT_PORTAL_ROI_PRESET_ID,
   evaluatePortalSeatRoiPreset,
-  PORTAL_ROI_EVALUATIONS,
+  formatPortalSeatRoiMarkdown,
+  MAX_PORTAL_STAKEHOLDERS,
+  MIN_PORTAL_STAKEHOLDERS,
   PORTAL_ROI_PRESETS,
+  PORTAL_STAKEHOLDER_QUICK_COUNTS,
   type PortalRoiPresetId,
 } from "@/lib/portal-seat-roi";
 import type { PlanId } from "../../../convex/lib/plans";
+
+function ReservedNumberSlot({
+  value,
+  ghost,
+}: {
+  value: number | string;
+  ghost: string;
+}) {
+  return (
+    <span className="inline-grid grid-cols-1 text-left tabular-nums">
+      <span
+        aria-hidden="true"
+        className="col-start-1 row-start-1 invisible pointer-events-none select-none"
+      >
+        {ghost}
+      </span>
+      <span className="col-start-1 row-start-1">{value}</span>
+    </span>
+  );
+}
 
 /**
  * Zero-login pure-client Client Portal Seat-Isolation & ROI Explainer Card (`#portal-seat-roi`)
  * mounted on `/` between `#flight` and `#pricing`.
  *
- * Strictly grounded in `PLANS` (`$99 / $299 / $699`, `3 / 15 / 100` staff seats), uses strictly
- * closed illustrative agency presets (zero PII, zero invented competitor dollars, zero outbound
- * network requests), mathematical 0.0px CLS via CSS Grid overlap on non-interactive readouts,
- * and zero-PII closed-allowlist `?plan=` / `?src=` bridges into `/use-cases/agency-client-portal#portal-preview`,
- * `/compare#roi-worksheet`, and `/sign-up`.
+ * Strictly grounded in `PLANS` (`$99 / $299 / $699`, `3 / 15 / 100` staff seats), supports
+ * closed agency-size presets plus interactive external `/portal` stakeholder counts (`1..500`),
+ * exports a zero-PII partner-ready Markdown brief via `MarkdownExportPanel`, guarantees
+ * mathematical 0.0px CLS via CSS Grid overlap + reserved digit slots on non-interactive readouts,
+ * and bridges via fail-closed zero-PII `?plan=` / `?src=` into
+ * `/use-cases/agency-client-portal#portal-preview`, `/compare#roi-worksheet`, and `/sign-up`.
  */
 export function PortalSeatRoiCard({
   auth,
@@ -49,48 +75,171 @@ export function PortalSeatRoiCard({
   className?: string;
 }) {
   const baseId = useId();
+  const sliderId = `${baseId}-stakeholders-slider`;
   const [selectedPresetId, setSelectedPresetId] = useState<PortalRoiPresetId>(
     DEFAULT_PORTAL_ROI_PRESET_ID,
   );
+  const [clientStakeholders, setClientStakeholders] = useState<number>(
+    () => evaluatePortalSeatRoiPreset(DEFAULT_PORTAL_ROI_PRESET_ID).clientStakeholders,
+  );
   const [announcement, setAnnouncement] = useState<string>("");
 
+  const mountedRef = useRef<boolean>(true);
+  const sliderAnnounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (sliderAnnounceTimerRef.current) {
+        clearTimeout(sliderAnnounceTimerRef.current);
+        sliderAnnounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const liveEvaluations = useMemo(
+    () =>
+      PORTAL_ROI_PRESETS.map((preset) =>
+        evaluatePortalSeatRoiPreset(preset.id, clientStakeholders),
+      ),
+    [clientStakeholders],
+  );
+
   const evaluation = useMemo(
-    () => evaluatePortalSeatRoiPreset(selectedPresetId),
-    [selectedPresetId],
+    () => liveEvaluations.find((item) => item.preset.id === selectedPresetId) ?? liveEvaluations[1]!,
+    [liveEvaluations, selectedPresetId],
+  );
+
+  const portalRoiMarkdown = useMemo(
+    () =>
+      formatPortalSeatRoiMarkdown({
+        presetId: evaluation.preset.id,
+        clientStakeholders: evaluation.clientStakeholders,
+      }),
+    [evaluation.preset.id, evaluation.clientStakeholders],
   );
 
   const safeAttributionSource =
     normalizePlanAttributionSource(attributionSource) ?? HOME_PORTAL_ROI_ATTRIBUTION_SOURCE;
   const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
-  const isCurrent = auth.isReadySignedIn && activePlan === evaluation.planId;
 
-  function handleSelectPreset(nextId: PortalRoiPresetId) {
-    setSelectedPresetId(nextId);
-    const nextEval = evaluatePortalSeatRoiPreset(nextId);
+  function buildEvaluationAnnouncement(
+    nextEval: ReturnType<typeof evaluatePortalSeatRoiPreset>,
+    prefix: string,
+  ): string {
     const headroomPhrase =
       nextEval.headroomSeats > 0
         ? `${nextEval.headroomSeats} staff seats of headroom`
         : "at full tier staff seat cap";
+    const stakeholderNoun =
+      nextEval.clientStakeholders === 1
+        ? "external Client Portal stakeholder"
+        : "external Client Portal stakeholders";
+    return `${prefix}: ${nextEval.staffSeats} modeled staff seats fit ${nextEval.plan.label} at $${nextEval.monthlyPrice} per month (up to ${nextEval.includedStaffSeats} Clerk staff seats, ${headroomPhrase}), plus ${nextEval.clientStakeholders} ${stakeholderNoun} at $0 extra (${nextEval.portalSharePercent}% outside paid staff seats) and $0 per-page local crawls.`;
+  }
+
+  function clearPendingSliderAnnouncement() {
+    if (sliderAnnounceTimerRef.current) {
+      clearTimeout(sliderAnnounceTimerRef.current);
+      sliderAnnounceTimerRef.current = null;
+    }
+  }
+
+  function handleSelectPreset(nextId: PortalRoiPresetId) {
+    clearPendingSliderAnnouncement();
+    const defaultEval = evaluatePortalSeatRoiPreset(nextId);
+    setSelectedPresetId(nextId);
+    setClientStakeholders(defaultEval.clientStakeholders);
     setAnnouncement(
-      `${nextEval.preset.label} preset selected: ${nextEval.staffSeats} modeled staff seats fit ${nextEval.plan.label} at $${nextEval.monthlyPrice} per month (up to ${nextEval.includedStaffSeats} Clerk staff seats, ${headroomPhrase}), plus ${nextEval.clientStakeholders} external Client Portal stakeholders at $0 extra and $0 per-page local crawls.`,
+      buildEvaluationAnnouncement(defaultEval, `${defaultEval.preset.label} preset selected`),
     );
   }
 
-  const primaryCtaLabel = isCurrent
-    ? "Manage in Billing Portal"
-    : auth.needsAgencySetup
-      ? `Finish setup with ${evaluation.plan.label}`
-      : auth.isReadySignedIn && hasActiveSubscription
-        ? `Switch to ${evaluation.plan.label} in Billing`
-        : auth.isReadySignedIn
-          ? `Activate ${evaluation.plan.label} in Billing`
-          : `Start with ${evaluation.plan.label} — $${evaluation.monthlyPrice}/mo`;
+  function handleSelectStakeholderChip(nextCount: number) {
+    clearPendingSliderAnnouncement();
+    const clamped = clampPortalClientStakeholders(nextCount, clientStakeholders);
+    setClientStakeholders(clamped);
+    const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped);
+    setAnnouncement(
+      buildEvaluationAnnouncement(
+        nextEval,
+        `${clamped} ${clamped === 1 ? "client stakeholder" : "client stakeholders"} selected`,
+      ),
+    );
+  }
+
+  function handleSliderChange(nextRaw: number | string) {
+    const clamped = clampPortalClientStakeholders(nextRaw, clientStakeholders);
+    setClientStakeholders(clamped);
+    clearPendingSliderAnnouncement();
+    sliderAnnounceTimerRef.current = setTimeout(() => {
+      sliderAnnounceTimerRef.current = null;
+      if (!mountedRef.current) return;
+      const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped);
+      setAnnouncement(
+        buildEvaluationAnnouncement(
+          nextEval,
+          `Client Portal stakeholders updated to ${clamped}`,
+        ),
+      );
+    }, 300);
+  }
+
+  function handleSliderKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "PageUp") {
+      e.preventDefault();
+      handleSliderChange(clientStakeholders + 25);
+    } else if (e.key === "PageDown") {
+      e.preventDefault();
+      handleSliderChange(clientStakeholders - 25);
+    }
+  }
+
+  function resolvePrimaryCtaLabel(planId: PlanId): string {
+    const plan = liveEvaluations.find((item) => item.planId === planId)?.plan ?? evaluation.plan;
+    const itemIsCurrent = auth.isReadySignedIn && activePlan === planId;
+    if (itemIsCurrent) return "Manage in Billing Portal";
+    if (auth.needsAgencySetup) return `Finish setup with ${plan.label}`;
+    if (auth.isReadySignedIn && hasActiveSubscription) {
+      return `Switch to ${plan.label} in Billing`;
+    }
+    if (auth.isReadySignedIn) return `Activate ${plan.label} in Billing`;
+    return `Start with ${plan.label} — $${plan.priceMonthly}/mo`;
+  }
+
+  const primaryCtaContent = (
+    <>
+      <span className="grid grid-cols-1 place-items-center">
+        {liveEvaluations.map((item) => {
+          const isSelected = item.preset.id === evaluation.preset.id;
+          return (
+            <span
+              key={item.preset.id}
+              aria-hidden={!isSelected ? "true" : undefined}
+              className={`col-start-1 row-start-1 ${
+                isSelected ? "visible" : "invisible pointer-events-none select-none"
+              }`}
+            >
+              {resolvePrimaryCtaLabel(item.planId)}
+            </span>
+          );
+        })}
+      </span>
+      <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+    </>
+  );
 
   const primaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const bridgeLinkClass =
     "inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  const sliderValueText =
+    clientStakeholders === 1
+      ? "1 external Client Portal stakeholder at $0 extra"
+      : `${clientStakeholders} external Client Portal stakeholders at $0 extra`;
 
   return (
     <section
@@ -133,7 +282,7 @@ export function PortalSeatRoiCard({
                 id={`${baseId}-presets-label`}
                 className="text-[13px] font-semibold leading-[18px] text-zinc-900 dark:text-zinc-100"
               >
-                Select an illustrative agency size
+                1. Select an illustrative agency size
               </p>
               <span className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
                 Illustrative sizing · flat tier caps shown below
@@ -177,16 +326,88 @@ export function PortalSeatRoiCard({
             </div>
           </div>
 
+          {/* Row 1b: Interactive External Client Portal Stakeholder Count (1..500 at $0 extra) */}
+          <div className="mt-[14px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[12px] sm:p-[14px] dark:border-white/10 dark:bg-zinc-950/60">
+            <div className="flex flex-wrap items-center justify-between gap-[8px]">
+              <label
+                htmlFor={sliderId}
+                className="text-[13px] font-semibold leading-[18px] text-zinc-900 dark:text-zinc-100"
+              >
+                2. Adjust external{" "}
+                <code className="rounded bg-black/[0.06] px-[5px] py-[1px] font-mono text-[12px] text-zinc-900 dark:bg-white/10 dark:text-zinc-100">
+                  /portal
+                </code>{" "}
+                client stakeholders ($0 extra)
+              </label>
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-[10px] py-[2px] text-[12px] font-semibold leading-[18px] tabular-nums text-emerald-800 ring-1 ring-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-700">
+                <ReservedNumberSlot value={clientStakeholders} ghost="500" />
+                <span>&nbsp;· $0/mo extra</span>
+              </span>
+            </div>
+
+            <div className="mt-[10px] flex flex-col gap-[10px] sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <input
+                  id={sliderId}
+                  type="range"
+                  min={MIN_PORTAL_STAKEHOLDERS}
+                  max={MAX_PORTAL_STAKEHOLDERS}
+                  step={1}
+                  value={clientStakeholders}
+                  aria-valuemin={MIN_PORTAL_STAKEHOLDERS}
+                  aria-valuemax={MAX_PORTAL_STAKEHOLDERS}
+                  aria-valuenow={clientStakeholders}
+                  aria-valuetext={sliderValueText}
+                  onChange={(e) => handleSliderChange(e.target.value)}
+                  onKeyDown={handleSliderKeyDown}
+                  className="h-[44px] min-h-[44px] w-full cursor-pointer accent-zinc-900 focus-visible:outline-[#0284c7] dark:accent-sky-400 dark:focus-visible:outline-sky-400"
+                />
+                <div className="flex items-center justify-between text-[11px] leading-[15px] tabular-nums text-zinc-600 dark:text-zinc-400">
+                  <span>{MIN_PORTAL_STAKEHOLDERS} stakeholder</span>
+                  <span>PageUp / PageDown ±25</span>
+                  <span>{MAX_PORTAL_STAKEHOLDERS} stakeholders</span>
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Quick external Client Portal stakeholder counts"
+                className="grid shrink-0 grid-cols-4 gap-[6px]"
+              >
+                {PORTAL_STAKEHOLDER_QUICK_COUNTS.map((count) => {
+                  const isActiveCount = clientStakeholders === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      aria-pressed={isActiveCount}
+                      aria-label={`Set ${count} external Client Portal stakeholders`}
+                      onClick={() => handleSelectStakeholderChip(count)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-[10px] py-[8px] text-[12px] font-semibold leading-[16px] tabular-nums transition ${
+                        isActiveCount
+                          ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                          : "border-black/15 bg-white text-zinc-900 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                      }`}
+                    >
+                      {count}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {/* Row 2: Zero-CLS Stacked Breakdown (Left) + Tier Card & External CTAs (Right) */}
           <div className="mt-[18px] grid min-w-0 grid-cols-1 gap-[16px] lg:grid-cols-[1.15fr_0.85fr] lg:items-stretch">
             {/* Left column: CSS Grid overlap over all 3 presets (mathematical 0.0px CLS, non-interactive only) */}
             <div className="grid min-w-0 grid-cols-1 rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] sm:p-[18px] dark:border-white/10 dark:bg-zinc-950/60">
-              {PORTAL_ROI_EVALUATIONS.map((item) => {
+              {liveEvaluations.map((item) => {
                 const isSelected = item.preset.id === evaluation.preset.id;
                 return (
                   <div
                     key={item.preset.id}
                     aria-hidden={!isSelected ? "true" : undefined}
+                    inert={!isSelected}
                     className={`col-start-1 row-start-1 flex min-w-0 flex-col justify-between gap-[14px] ${
                       isSelected
                         ? "visible"
@@ -199,7 +420,8 @@ export function PortalSeatRoiCard({
                           {item.preset.agencyProfile}
                         </p>
                         <span className="inline-flex items-center rounded-full bg-emerald-50 px-[10px] py-[2px] text-[11px] font-semibold leading-[16px] tabular-nums text-emerald-800 ring-1 ring-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-700">
-                          {item.totalPeopleCovered} total people covered
+                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="530" />
+                          <span>&nbsp;total people covered</span>
                         </span>
                       </div>
 
@@ -227,7 +449,7 @@ export function PortalSeatRoiCard({
                             Isolated /portal
                           </p>
                           <p className="mt-[4px] text-[20px] font-bold leading-[24px] tabular-nums text-emerald-900 dark:text-emerald-100">
-                            {item.clientStakeholders}{" "}
+                            <ReservedNumberSlot value={item.clientStakeholders} ghost="500" />{" "}
                             <span className="text-[13px] font-semibold text-emerald-800 dark:text-emerald-200">
                               · $0/mo
                             </span>
@@ -258,24 +480,22 @@ export function PortalSeatRoiCard({
                     <div className="space-y-[8px] rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
                       <div className="flex flex-wrap items-center justify-between gap-[6px] text-[12px] leading-[17px]">
                         <span className="font-semibold text-zinc-900 dark:text-white">
-                          Seat isolation split ({item.totalPeopleCovered} users)
+                          Seat isolation split (
+                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="530" /> users)
                         </span>
                         <span className="font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">
-                          {item.portalSharePercent}% outside paid staff seats
+                          <ReservedNumberSlot value={item.portalSharePercent} ghost="99" />% outside
+                          paid staff seats
                         </span>
                       </div>
 
                       <div
                         aria-hidden="true"
-                        className="flex h-[10px] w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
+                        className="relative h-[10px] w-full overflow-hidden rounded-full bg-emerald-600 dark:bg-emerald-400"
                       >
                         <div
-                          className="h-full bg-zinc-900 transition-all motion-reduce:transition-none dark:bg-sky-400"
-                          style={{ width: `${item.staffSharePercent}%` }}
-                        />
-                        <div className="h-full w-[2px] shrink-0 bg-white dark:bg-zinc-900" />
-                        <div
-                          className="h-full flex-1 bg-emerald-600 transition-all motion-reduce:transition-none dark:bg-emerald-400"
+                          className="absolute inset-0 origin-left bg-zinc-900 transition-transform motion-reduce:transition-none dark:bg-sky-400"
+                          style={{ transform: `scaleX(${item.staffSharePercent / 100})` }}
                         />
                       </div>
 
@@ -286,7 +506,9 @@ export function PortalSeatRoiCard({
                             className="inline-block h-[8px] w-[8px] rounded-full bg-zinc-900 dark:bg-sky-400"
                           />
                           <span>
-                            {item.staffSeats} internal Clerk staff seats ({item.staffSharePercent}%)
+                            {item.staffSeats} internal Clerk staff seats (
+                            <ReservedNumberSlot value={item.staffSharePercent} ghost="99" />
+                            %)
                           </span>
                         </span>
                         <span className="inline-flex items-center gap-[6px]">
@@ -295,8 +517,10 @@ export function PortalSeatRoiCard({
                             className="inline-block h-[8px] w-[8px] rounded-full bg-emerald-600 dark:bg-emerald-400"
                           />
                           <span>
-                            {item.clientStakeholders} external /portal stakeholders at $0 (
-                            {item.portalSharePercent}%)
+                            <ReservedNumberSlot value={item.clientStakeholders} ghost="500" />{" "}
+                            external /portal stakeholders at $0 (
+                            <ReservedNumberSlot value={item.portalSharePercent} ghost="99" />
+                            %)
                           </span>
                         </span>
                       </div>
@@ -310,13 +534,14 @@ export function PortalSeatRoiCard({
             <div className="flex min-w-0 flex-col justify-between gap-[14px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] sm:p-[18px] dark:border-white/10 dark:bg-zinc-950/60">
               {/* Non-interactive tier readout overlap */}
               <div className="grid min-w-0 grid-cols-1">
-                {PORTAL_ROI_EVALUATIONS.map((item) => {
+                {liveEvaluations.map((item) => {
                   const isSelected = item.preset.id === evaluation.preset.id;
                   const itemIsCurrent = auth.isReadySignedIn && activePlan === item.planId;
                   return (
                     <div
                       key={item.preset.id}
                       aria-hidden={!isSelected ? "true" : undefined}
+                      inert={!isSelected}
                       className={`col-start-1 row-start-1 space-y-[10px] ${
                         isSelected
                           ? "visible"
@@ -364,7 +589,8 @@ export function PortalSeatRoiCard({
                             aria-hidden="true"
                           />
                           <span>
-                            {item.clientStakeholders} external{" "}
+                            <ReservedNumberSlot value={item.clientStakeholders} ghost="500" />{" "}
+                            external{" "}
                             <code className="font-mono text-[11px]">/portal</code> stakeholders stay
                             strictly outside Clerk staff seats at $0 extra.
                           </span>
@@ -399,18 +625,15 @@ export function PortalSeatRoiCard({
               <div className="space-y-[8px]">
                 {auth.needsAgencySetup ? (
                   <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
-                    <span>{primaryCtaLabel}</span>
-                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 ) : auth.isReadySignedIn ? (
                   <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
-                    <span>{primaryCtaLabel}</span>
-                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 ) : (
                   <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
-                    <span>{primaryCtaLabel}</span>
-                    <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    {primaryCtaContent}
                   </Link>
                 )}
 
@@ -421,7 +644,22 @@ export function PortalSeatRoiCard({
             </div>
           </div>
 
-          {/* Row 3: Attributed Zero-PII Bridges into /use-cases/agency-client-portal#portal-preview & /compare#roi-worksheet */}
+          {/* Row 3: Full-width Partner-Ready Markdown Export strictly OUTSIDE overlap stacks */}
+          <div className="mt-[16px] min-w-0">
+            <MarkdownExportPanel
+              markdown={portalRoiMarkdown}
+              copyButtonLabel="Copy seat ROI brief"
+              copiedButtonLabel="Copied brief"
+              copyAriaLabel="Copy seat ROI brief — Markdown"
+              copiedAriaLabel="Copied brief — Markdown"
+              textareaAriaLabel="Partner-ready Client Portal seat-isolation and ROI Markdown summary"
+              copiedAnnouncement="Copied partner-ready Markdown Client Portal seat-isolation summary to clipboard."
+              manualAnnouncement="Clipboard unavailable. Partner-ready Markdown Client Portal seat-isolation preview opened below for manual copy."
+              className="bg-[#FCFCF9] dark:bg-zinc-950/70"
+            />
+          </div>
+
+          {/* Row 4: Attributed Zero-PII Bridges into /use-cases/agency-client-portal#portal-preview & /compare#roi-worksheet */}
           <div className="mt-[16px] flex flex-col items-stretch justify-between gap-[10px] border-t border-black/[0.06] pt-[14px] sm:flex-row sm:flex-wrap sm:items-center dark:border-white/10">
             <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-300">
               Want to test the client view or plug in your actual monthly tool invoices?
@@ -451,7 +689,7 @@ export function PortalSeatRoiCard({
           </div>
         </div>
 
-        {/* Dedicated polite status region — empty on SSR, populated strictly on preset clicks */}
+        {/* Dedicated polite status region — empty on SSR, populated strictly on preset/stakeholder interactions */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {announcement}
         </p>

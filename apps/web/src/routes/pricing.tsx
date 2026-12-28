@@ -9,6 +9,7 @@ import {
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { RoiWorksheetWidget } from "@/components/marketing/roi-worksheet-widget";
+import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -401,6 +402,13 @@ function PricingPage() {
             </div>
           </div>
         </section>
+
+        <RolloutRoiBridgeStrip
+          auth={auth}
+          selectedPlan={effectivePlan}
+          attributionSource="pricing_rollout_bridge"
+          surface="pricing"
+        />
 
         <FaqSection
           id="pricing-faq"

@@ -519,6 +519,8 @@ function ForAgenciesPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_onboarding"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="for_agencies"
           onPlanChange={(nextPlan) => {
             setEstimatorPlan(nextPlan);
             if (recommendAgencyPlan(sharedStaffSeats).planId !== nextPlan) {

@@ -23,11 +23,13 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "pricing",
   "pricing_estimator",
   "pricing_roi_worksheet",
+  "pricing_rollout_bridge",
   "for_agencies",
   "for_agencies_estimator",
   "for_agencies_stack",
   "for_agencies_onboarding",
   "use_cases",
+  "use_cases_rollout_bridge",
   "use_case_seo_audits",
   "use_case_aeo_audits",
   "use_case_client_portal",
@@ -103,6 +105,19 @@ export type EstimatorAndHomeRoiBridgeSource =
 export const ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE =
   "for_agencies_onboarding" as const satisfies PlanAttributionSource;
 
+/**
+ * Closed-allowlist zero-PII attribution tokens bridging the First-Week Agency Rollout & ROI
+ * strips on `/pricing` and `/use-cases` directly into `/for-agencies#onboarding-timeline`,
+ * `/compare#roi-worksheet`, and `/sign-up`.
+ */
+export const ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES = [
+  "pricing_rollout_bridge",
+  "use_cases_rollout_bridge",
+] as const satisfies ReadonlyArray<PlanAttributionSource>;
+
+export type RolloutRoiBridgeAttributionSource =
+  (typeof ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES)[number];
+
 const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
 
 /**
@@ -113,11 +128,13 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   pricing: "Pricing",
   pricing_estimator: "Seat Estimator",
   pricing_roi_worksheet: "Pricing ROI Worksheet",
+  pricing_rollout_bridge: "Pricing Rollout Bridge",
   for_agencies: "For Agencies",
   for_agencies_estimator: "Agency Estimator",
   for_agencies_stack: "Agency Stack Builder",
   for_agencies_onboarding: "Agency Rollout Timeline",
   use_cases: "Use Cases",
+  use_cases_rollout_bridge: "Use-Case Rollout Bridge",
   use_case_seo_audits: "Local SEO Audits",
   use_case_aeo_audits: "AEO & AI-Search Audits",
   use_case_client_portal: "Client Portal",

@@ -1,0 +1,168 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { PLANS } from "../convex/lib/plans";
+
+const DOLLAR_RE = /\$\s*\d[\d,]*(?:\.\d+)?/g;
+const PROSE_DOLLAR_RE = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
+const FABRICATED_ROI_PCT_RE = /\b\d+(?:\.\d+)?\s*%\s*(?:roi|savings?|faster|reduction|boost|lift)\b/i;
+const FREE_TRIAL_RE = /\b7[-\s]*day\s+free\s+trial\b/i;
+const INTERNAL_METRICS_RE = /\b(wrr|mrr|arr)\b/i;
+const EXCLUDED_CLIENTS_RE =
+  /(jennings|mack['’]?s\s*shack|king['’]?s\s*roofing|monarch|appalachian\s+estate\s+sales|wnc\s+history\s+tours|reaferral|\.golf\b)/i;
+const UNSHIPPED_CERTS_RE =
+  /\b(soc\s*(?:2|ii)|iso(?:\/iec)?\s*27001|hipaa|pci(?:\s*-?\s*dss)?|fedramp|hitrust)\b/i;
+const SECRET_LEAK_RE =
+  /(?:pk_live_|pk_test_|sk_live_|sk_test_|rk_live_|rk_test_|whsec_|\b(?:re|org|user|ins|app)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,}\b|\bmc_agent_[0-9a-f]{8,}\b|CLERK_SECRET_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|RESEND_API_KEY|MC_AGENT_SECRET|MC_TRIGGER_SECRET|VERCEL_TOKEN|BEGIN PRIVATE KEY|\.convex\.(?:cloud|site)|hustle-testing|127\.0\.0\.1|localhost|vercel\.app)/i;
+const COMPETITOR_BRANDS = [
+  "brightlocal",
+  "whitespark",
+  "semrush",
+  "ahrefs",
+  "screaming frog",
+  "sitebulb",
+  "gohighlevel",
+  "agencyanalytics",
+  "hubspot",
+  "monday.com",
+  "asana",
+  "sprout social",
+  "basecamp",
+  "looker",
+  "clickup",
+  "buffer",
+] as const;
+
+const ALLOWED_DOLLARS = new Set([
+  "$0",
+  `$${PLANS.starter.priceMonthly}`,
+  `$${PLANS.pro.priceMonthly}`,
+  `$${PLANS.enterprise.priceMonthly}`,
+]);
+
+describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pricing and /use-cases)", () => {
+  test("enforces static hygiene, explicit px typography, zero interactive controls in inert overlaps, and 3-branch auth CTAs", () => {
+    const stripSrc = readFileSync(
+      new URL("../src/components/marketing/rollout-roi-bridge-strip.tsx", import.meta.url),
+      "utf8",
+    );
+    const pricingSrc = readFileSync(new URL("../src/routes/pricing.tsx", import.meta.url), "utf8");
+    const useCasesSrc = readFileSync(
+      new URL("../src/routes/use-cases.tsx", import.meta.url),
+      "utf8",
+    );
+    const timelineCardSrc = readFileSync(
+      new URL("../src/components/marketing/onboarding-timeline-card.tsx", import.meta.url),
+      "utf8",
+    );
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+
+    const forbiddenSinks = [
+      /\bfetch\s*\(/,
+      /\bXMLHttpRequest\b/,
+      /\bsendBeacon\b/,
+      /\bWebSocket\b/,
+      /\bEventSource\b/,
+      /\bwindow\.open\b/,
+      /\blocation\.(?:href|assign|replace)\b/,
+      /\bnew\s+Image\b/,
+      /node:(?:dns|https?|tls)/,
+      /\bdangerouslySetInnerHTML\b/,
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/,
+      /\bdocument\.write\b/,
+      /\beval\s*\(/,
+      /\bnew\s+Function\b/,
+      /\bnew\s+RegExp\s*\(/,
+      /javascript:/i,
+      /\bsrcDoc\b/i,
+      /\b(?:localStorage|sessionStorage|indexedDB)\b/,
+      /\bdocument\.cookie\b/,
+      /\bhistory\.(?:pushState|replaceState)\b/,
+      /\bconsole\./,
+      /from\s+["']@clerk\//,
+      /from\s+["']convex\//,
+      /convex\/_generated/,
+      /from\s+["']stripe["']/,
+    ];
+
+    for (const sink of forbiddenSinks) {
+      expect(stripSrc).not.toMatch(sink);
+    }
+    expect(stripSrc).not.toContain('inert=""');
+    expect(stripSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
+    expect(PROSE_DOLLAR_RE.test(stripSrc)).toBe(false);
+    expect(FABRICATED_ROI_PCT_RE.test(stripSrc)).toBe(false);
+    expect(FREE_TRIAL_RE.test(stripSrc)).toBe(false);
+    expect(INTERNAL_METRICS_RE.test(stripSrc)).toBe(false);
+    expect(EXCLUDED_CLIENTS_RE.test(stripSrc)).toBe(false);
+    expect(UNSHIPPED_CERTS_RE.test(stripSrc)).toBe(false);
+    expect(SECRET_LEAK_RE.test(stripSrc)).toBe(false);
+    expect(/signed https webhooks/i.test(stripSrc)).toBe(false);
+    for (const brand of COMPETITOR_BRANDS) {
+      expect(stripSrc.toLowerCase()).not.toContain(brand);
+    }
+    for (const amt of stripSrc.match(DOLLAR_RE) ?? []) {
+      expect(ALLOWED_DOLLARS.has(amt.replace(/\s+/g, ""))).toBe(true);
+    }
+
+    // Anchor, scroll offset, attributed bridges, and 3-branch auth CTA (including search-free /app)
+    expect(stripSrc).toContain('id="rollout-bridge"');
+    expect(stripSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(stripSrc).toContain('to="/for-agencies"');
+    expect(stripSrc).toContain('hash="onboarding-timeline"');
+    expect(stripSrc).toContain('to="/compare"');
+    expect(stripSrc).toContain('hash="roi-worksheet"');
+    expect(stripSrc).toContain('to="/select-agency"');
+    expect(stripSrc).toContain('to="/app"');
+    expect(stripSrc).not.toMatch(/to="\/app"\s+search=/);
+    expect(stripSrc).toContain('to="/sign-up"');
+    expect(stripSrc).toContain("normalizePlanAttributionSource");
+    expect(stripSrc).toContain("buildMarketingSearch(selectedPlan, safeAttributionSource)");
+
+    // Structural a11y invariant: zero interactive controls inside either inert overlap block
+    const inertBlocks = stripSrc.split("inert={!isSelected}").slice(1);
+    expect(inertBlocks).toHaveLength(2);
+    const badgeBlock = inertBlocks[0]!.split(
+      "/* Non-interactive 4-milestone Day 1 -> Day 7 summary overlap",
+    )[0]!;
+    const milestoneBlock = inertBlocks[1]!.split(
+      "/* Interactive attributed CTAs strictly OUTSIDE the inert overlap stack */",
+    )[0]!;
+    for (const block of [badgeBlock, milestoneBlock]) {
+      expect(block).not.toContain("<Link");
+      expect(block).not.toContain("<a ");
+      expect(block).not.toContain("<button");
+      expect(block).not.toContain("<input");
+    }
+
+    // Mounted on /pricing between #compare and #pricing-faq
+    expect(pricingSrc).toContain("<RolloutRoiBridgeStrip");
+    expect(pricingSrc).toContain('attributionSource="pricing_rollout_bridge"');
+    expect(pricingSrc).toContain("selectedPlan={effectivePlan}");
+    const pricingComparePos = pricingSrc.indexOf('id="compare"');
+    const pricingBridgePos = pricingSrc.indexOf("<RolloutRoiBridgeStrip");
+    const pricingFaqPos = pricingSrc.indexOf('id="pricing-faq"');
+    expect(pricingComparePos).toBeGreaterThan(-1);
+    expect(pricingBridgePos).toBeGreaterThan(pricingComparePos);
+    expect(pricingFaqPos).toBeGreaterThan(pricingBridgePos);
+
+    // Mounted on /use-cases between #workflows and #use-cases-faq
+    expect(useCasesSrc).toContain("<RolloutRoiBridgeStrip");
+    expect(useCasesSrc).toContain('attributionSource="use_cases_rollout_bridge"');
+    expect(useCasesSrc).toContain("selectedPlan={search.plan ?? null}");
+    const workflowsPos = useCasesSrc.indexOf('id="workflows"');
+    const useCasesBridgePos = useCasesSrc.indexOf("<RolloutRoiBridgeStrip");
+    const useCasesFaqPos = useCasesSrc.indexOf('id="use-cases-faq"');
+    expect(workflowsPos).toBeGreaterThan(-1);
+    expect(useCasesBridgePos).toBeGreaterThan(workflowsPos);
+    expect(useCasesFaqPos).toBeGreaterThan(useCasesBridgePos);
+
+    // OnboardingTimelineCard on /for-agencies preserves incoming bridge attribution fail-closed
+    expect(timelineCardSrc).toContain("resolveWidgetAttributionSource");
+    expect(timelineCardSrc).toContain("incomingAttributionSource");
+    expect(forAgenciesSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(forAgenciesSrc).toContain('genericHubSource="for_agencies"');
+  });
+});

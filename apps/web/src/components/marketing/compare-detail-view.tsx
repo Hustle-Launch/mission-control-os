@@ -1,3 +1,4 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Calculator, CheckCircle2, Info } from "lucide-react";
 import {
@@ -5,8 +6,10 @@ import {
   PublicFooter,
   PublicHeader,
 } from "@/components/marketing/public-chrome";
+import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { FaqSection } from "@/components/marketing/faq-section";
+import { formatCompareGuideMarkdown } from "@/lib/compare-guide-export";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   COMPARE_LIST,
@@ -14,7 +17,7 @@ import {
   type CompareSpec,
 } from "@/lib/marketing-content";
 import { buildMarketingSearch } from "@/lib/plan-intent";
-import { PLANS, type PlanId } from "../../../convex/lib/plans";
+import { PLAN_ORDER, PLANS, type PlanId } from "../../../convex/lib/plans";
 
 export function CompareDetailView({
   spec,
@@ -38,6 +41,33 @@ export function CompareDetailView({
       : COMPARE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
   const relatedUseCase = USE_CASE_SPECS[spec.relatedUseCaseSlug];
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
+  const briefBaseId = useId();
+  const [briefPlan, setBriefPlan] = useState<PlanId>(() => selectedPlan ?? "pro");
+  const [briefTierAnnouncement, setBriefTierAnnouncement] = useState<string>("");
+  const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan ?? null);
+
+  useEffect(() => {
+    const nextPlan = selectedPlan ?? null;
+    if (nextPlan !== prevSelectedPlanRef.current) {
+      prevSelectedPlanRef.current = nextPlan;
+      if (nextPlan) {
+        setBriefPlan(nextPlan);
+      }
+    }
+  }, [selectedPlan]);
+
+  const compareMarkdown = useMemo(
+    () => formatCompareGuideMarkdown({ slug: spec.slug, planId: briefPlan }),
+    [spec.slug, briefPlan],
+  );
+
+  function handleSelectBriefPlan(nextTier: PlanId) {
+    setBriefPlan(nextTier);
+    const plan = PLANS[nextTier];
+    setBriefTierAnnouncement(
+      `${plan.label} selected for comparison brief ($${plan.priceMonthly} per month, up to ${plan.seats} Clerk staff seats plus unlimited Client Portal users at $0 extra).`,
+    );
+  }
 
   const primaryLabel = auth.needsAgencySetup
     ? "Finish agency setup"
@@ -311,6 +341,118 @@ export function CompareDetailView({
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            {/* Partner-Ready Comparison Brief Export (zero-CLS tier selector + MarkdownExportPanel) */}
+            <div
+              id="compare-brief"
+              className="scroll-mt-28 lg:scroll-mt-20 mt-[24px] min-w-0 rounded-[20px] border border-black/[0.08] bg-white p-[14px] shadow-sm sm:p-[20px] dark:border-white/10 dark:bg-zinc-900"
+            >
+              <div className="flex min-w-0 flex-col gap-[10px] sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.2em] text-zinc-600 dark:text-zinc-400">
+                    Zero-PII partner brief
+                  </p>
+                  <h3
+                    id={`${briefBaseId}-heading`}
+                    className="mt-[4px] text-[18px] font-semibold leading-[24px] tracking-[-0.02em] text-zinc-900 dark:text-white"
+                  >
+                    Export Mission Control OS vs. {spec.competitorsLabel} comparison brief
+                  </h3>
+                  <p className="mt-[4px] text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                    Choose your agency&apos;s staff tier below and copy a clean Markdown brief
+                    grounded strictly in the {spec.matrixRows.length} architecture rows, honest
+                    fit boundaries, and 3-step migration path above — zero invented competitor
+                    dollar figures.
+                  </p>
+                </div>
+
+                {/* Non-interactive tier summary overlap (mathematical 0.0px CLS) */}
+                <div className="grid shrink-0 grid-cols-1">
+                  {PLAN_ORDER.map((id) => {
+                    const plan = PLANS[id];
+                    const isSelected = briefPlan === id;
+                    return (
+                      <div
+                        key={id}
+                        aria-hidden={!isSelected ? "true" : undefined}
+                        inert={!isSelected}
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-start sm:justify-end ${
+                          isSelected ? "visible" : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <span className="inline-flex items-center rounded-full bg-sky-50 px-[12px] py-[4px] text-[12px] font-semibold leading-[16px] tabular-nums text-sky-900 ring-1 ring-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-700">
+                          {plan.label} · ${plan.priceMonthly}/mo · up to {plan.seats} staff seats
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-[14px] flex min-w-0 flex-col gap-[8px]">
+                <p
+                  id={`${briefBaseId}-tier-label`}
+                  className="text-[12px] font-semibold leading-[16px] text-zinc-800 dark:text-zinc-200"
+                >
+                  Select target flat agency tier for your partner brief
+                </p>
+                <div
+                  role="group"
+                  aria-labelledby={`${briefBaseId}-tier-label`}
+                  className="grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-3"
+                >
+                  {PLAN_ORDER.map((id) => {
+                    const plan = PLANS[id];
+                    const isSelected = briefPlan === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => handleSelectBriefPlan(id)}
+                        className={`flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-xl border px-[12px] py-[8px] text-center transition ${
+                          isSelected
+                            ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                            : "border-black/15 bg-[#FCFCF9] text-zinc-900 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                        }`}
+                      >
+                        <span className="text-[13px] font-semibold leading-[18px] tabular-nums">
+                          {plan.label} · ${plan.priceMonthly}/mo
+                        </span>
+                        <span
+                          className={`mt-[2px] text-[11px] leading-[15px] tabular-nums ${
+                            isSelected
+                              ? "text-zinc-200 dark:text-zinc-900"
+                              : "text-zinc-600 dark:text-zinc-400"
+                          }`}
+                        >
+                          Up to {plan.seats} staff seats · $0 /portal
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-[12px] min-w-0">
+                <MarkdownExportPanel
+                  markdown={compareMarkdown}
+                  copyButtonLabel="Copy comparison brief"
+                  copiedButtonLabel="Copied brief"
+                  copyAriaLabel="Copy comparison brief — Markdown"
+                  copiedAriaLabel="Copied brief — Markdown"
+                  textareaAriaLabel={`Partner-ready Mission Control OS vs. ${spec.competitorsLabel} Markdown comparison brief`}
+                  copiedAnnouncement="Copied partner-ready Markdown comparison brief to clipboard."
+                  manualAnnouncement="Clipboard unavailable. Partner-ready Markdown comparison brief preview opened below for manual copy."
+                  className="bg-[#FCFCF9] dark:bg-zinc-950/70"
+                />
+              </div>
+
+              {/* Isolated polite status region for tier selection — never collides with MarkdownExportPanel */}
+              <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {briefTierAnnouncement}
+              </p>
             </div>
           </div>
         </section>
