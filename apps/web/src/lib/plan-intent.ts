@@ -118,6 +118,26 @@ export const ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES = [
 export type RolloutRoiBridgeAttributionSource =
   (typeof ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES)[number];
 
+/**
+ * Closed-allowlist zero-PII per-guide attribution tokens bridging `/compare/*` `#migration`
+ * rollout & local-agent next steps directly into `/for-agencies#onboarding-timeline`,
+ * `/docs#cli-builder`, and `/docs#migration-checklist` (preserving `PLAN_ATTRIBUTION_SOURCES`
+ * and per-guide conversion granularity across all 8 buyer guides).
+ */
+export const COMPARE_MIGRATION_BRIDGE_SOURCES = [
+  "compare_seo_crawlers",
+  "compare_ahrefs_sitebulb",
+  "compare_brightlocal_whitespark",
+  "compare_agency_crm_portals",
+  "compare_hubspot_monday",
+  "compare_social_delivery",
+  "compare_asana_sprout",
+  "compare_basecamp_looker",
+] as const satisfies ReadonlyArray<PlanAttributionSource>;
+
+export type CompareMigrationBridgeSource =
+  (typeof COMPARE_MIGRATION_BRIDGE_SOURCES)[number];
+
 const PLAN_ATTRIBUTION_SOURCE_SET: ReadonlySet<string> = new Set(PLAN_ATTRIBUTION_SOURCES);
 
 /**

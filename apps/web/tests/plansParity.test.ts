@@ -67,6 +67,7 @@ import {
   buildMarketingSearch,
   buildPathWithPlan,
   clearPlanAttribution,
+  COMPARE_MIGRATION_BRIDGE_SOURCES,
   ESTIMATOR_AND_HOME_ROI_BRIDGE_SOURCES,
   getPlanAttributionLabel,
   HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
@@ -691,6 +692,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/lib/onboarding-timeline.ts",
       "../src/lib/migration-checklist.ts",
       "../src/lib/use-case-switcher.ts",
+      "../src/lib/compare-switcher.ts",
       "../scripts/generate-og-cards.ts",
       "../src/routes/index.tsx",
       "../src/routes/pricing.tsx",
@@ -871,8 +873,14 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#stack-consolidation`");
     expect(llmsTxt).toContain("`#portal-seat-roi`");
     expect(llmsTxt).toContain("`#compare-brief`");
+    expect(llmsTxt).toContain("`#migration`");
     expect(llmsTxt).toContain("`#rollout-bridge`");
     expect(llmsTxt).toContain("`#onboarding-timeline`");
+    expect(llmsTxt).toContain("`All comparisons`");
+    expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
+    expect(llmsTxt).toContain("`Local SEO`");
+    expect(llmsTxt).toContain("`Dual CRM & Portals`");
+    expect(llmsTxt).toContain("`Social & Delivery PM`");
     expect(llmsTxt).toContain("partner-ready Markdown proposal summary");
     expect(llmsTxt).toContain("partner-ready Markdown verification summary");
     expect(llmsTxt).toContain("partner-ready Markdown readiness summary");
@@ -1041,6 +1049,10 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "pricing_rollout_bridge",
       "use_cases_rollout_bridge",
     ]);
+    expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toHaveLength(8);
+    expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toEqual(
+      COMPARE_LIST.map((cmp) => cmp.attributionSource),
+    );
     for (const src of PLAN_ATTRIBUTION_SOURCES) {
       expect(isPlanAttributionSource(src)).toBe(true);
       expect(normalizePlanAttributionSource(` ${src.toUpperCase()} `)).toBe(src);
@@ -1104,6 +1116,24 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
           "compare",
         ),
       ).toBe(cmp.attributionSource);
+      // #migration bridges on all 8 /compare/* guides preserve per-guide attribution fail-closed
+      // across /for-agencies#onboarding-timeline, /docs#cli-builder, and /docs#migration-checklist
+      expect(
+        resolveWidgetAttributionSource(
+          cmp.attributionSource,
+          "for_agencies_onboarding",
+          "for_agencies",
+        ),
+      ).toBe(cmp.attributionSource);
+      expect(
+        resolveWidgetAttributionSource(cmp.attributionSource, "docs_cli_builder", "docs"),
+      ).toBe(cmp.attributionSource);
+      expect(
+        resolveWidgetAttributionSource(cmp.attributionSource, "docs_checklist", "docs"),
+      ).toBe(cmp.attributionSource);
+      expect(
+        validateStrictPlanSearch({ plan: "pro", src: cmp.attributionSource, rogue: "dropped" }),
+      ).toEqual({ plan: "pro", src: cmp.attributionSource });
     }
     for (const extraSrc of [
       "for_agencies",
@@ -1241,7 +1271,8 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       );
     }
 
-    // All 8 /compare/* detail pages share CompareDetailView with attributed /compare#roi-worksheet bridge
+    // All 8 /compare/* detail pages share CompareDetailView with attributed /compare#roi-worksheet
+    // and #migration rollout/CLI/checklist jump bridges
     const compareDetailSrc = readFileSync(
       new URL("../src/components/marketing/compare-detail-view.tsx", import.meta.url),
       "utf8",
@@ -1250,6 +1281,12 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(compareDetailSrc).toContain('hash="roi-worksheet"');
     expect(compareDetailSrc).toContain("Calculate your stack ROI");
     expect(compareDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
+    expect(compareDetailSrc).toContain('to="/for-agencies"');
+    expect(compareDetailSrc).toContain('hash="onboarding-timeline"');
+    expect(compareDetailSrc).toContain('to="/docs"');
+    expect(compareDetailSrc).toContain('hash="cli-builder"');
+    expect(compareDetailSrc).toContain('hash="migration-checklist"');
+    expect(compareDetailSrc).toContain("search={migrationBridgeSearch}");
 
     // /for-agencies (#stack-consolidation) & all 6 /use-cases/* detail pages bridge cleanly to /compare#roi-worksheet
     const stackWidgetSrc = readFileSync(

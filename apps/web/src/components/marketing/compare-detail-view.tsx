@@ -1,6 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Calculator, CheckCircle2, Info } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  CalendarRange,
+  CheckCircle2,
+  ClipboardCheck,
+  Info,
+  Terminal,
+} from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -16,7 +24,10 @@ import {
   USE_CASE_SPECS,
   type CompareSpec,
 } from "@/lib/marketing-content";
-import { buildMarketingSearch } from "@/lib/plan-intent";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+} from "@/lib/plan-intent";
 import { PLAN_ORDER, PLANS, type PlanId } from "../../../convex/lib/plans";
 
 export function CompareDetailView({
@@ -41,6 +52,10 @@ export function CompareDetailView({
       : COMPARE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
   const relatedUseCase = USE_CASE_SPECS[spec.relatedUseCaseSlug];
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
+  const migrationBridgeSearch = buildMarketingSearch(
+    selectedPlan,
+    normalizePlanAttributionSource(spec.attributionSource) ?? "compare",
+  );
   const briefBaseId = useId();
   const [briefPlan, setBriefPlan] = useState<PlanId>(() => selectedPlan ?? "pro");
   const [briefTierAnnouncement, setBriefTierAnnouncement] = useState<string>("");
@@ -534,6 +549,63 @@ export function CompareDetailView({
                 </li>
               ))}
             </ol>
+
+            {/* Rollout & Local-Agent Next Steps Bridge (zero-login, zero-CLS, fail-closed attribution) */}
+            <div className="mt-[24px] min-w-0 rounded-2xl border border-black/[0.08] bg-white p-[16px] shadow-sm sm:p-[24px] dark:border-white/10 dark:bg-zinc-900">
+              <div className="min-w-0 max-w-[740px]">
+                <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.2em] text-zinc-600 dark:text-zinc-400">
+                  Rollout &amp; local-agent next steps
+                </p>
+                <h3 className="mt-[6px] text-[17px] font-semibold leading-[24px] tracking-[-0.02em] text-zinc-900 sm:text-[19px] sm:leading-[26px] dark:text-white">
+                  Plan your Day 1 → Day 7 switch and local Rust crawler setup
+                </h3>
+                <p className="mt-[6px] text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                  Preview the self-paced first-week rollout timeline, generate zero-token local{" "}
+                  <code className="rounded bg-black/[0.06] px-[5px] py-[1px] font-mono text-[12px] text-zinc-800 dark:bg-white/10 dark:text-zinc-200">
+                    mc-agent
+                  </code>{" "}
+                  commands and schedules, or verify launch readiness before activating flat Starter
+                  (${PLANS.starter.priceMonthly}/mo), Agency Pro (${PLANS.pro.priceMonthly}/mo), or
+                  Enterprise (${PLANS.enterprise.priceMonthly}/mo) billing with $0 extra Client
+                  Portal seats.
+                </p>
+              </div>
+
+              <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] sm:grid-cols-3">
+                <Link
+                  to="/for-agencies"
+                  hash="onboarding-timeline"
+                  search={migrationBridgeSearch}
+                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full bg-zinc-900 px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                >
+                  <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Day 1–7 Rollout Timeline</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+
+                <Link
+                  to="/docs"
+                  hash="cli-builder"
+                  search={migrationBridgeSearch}
+                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-black/15 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  <Terminal className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Local mc-agent CLI Builder</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+
+                <Link
+                  to="/docs"
+                  hash="migration-checklist"
+                  search={migrationBridgeSearch}
+                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-black/15 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  <ClipboardCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Launch Readiness Checklist</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+            </div>
           </div>
         </section>
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
@@ -15,6 +15,13 @@ import {
   COMPARE_HUB_META,
   COMPARE_LIST,
 } from "@/lib/marketing-content";
+import {
+  COMPARE_CARD_QUICK_JUMP_HASH,
+  COMPARE_FILTER_GROUPS,
+  getCompareFilterCount,
+  isCompareInFilter,
+  type CompareFilterId,
+} from "@/lib/compare-switcher";
 import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
 import {
   buildMarketingSearch,
@@ -61,6 +68,43 @@ function CompareHubPage() {
   const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "compare", "compare");
   const hubCtaSearch = buildMarketingSearch(search.plan ?? null, topLevelSrc);
   const cardGuideSearch = buildMarketingSearch(search.plan ?? null, "compare");
+  const [activeFilter, setActiveFilter] = useState<CompareFilterId>("all");
+  const [filterAnnouncement, setFilterAnnouncement] = useState<string>("");
+  const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function selectFilter(nextFilter: CompareFilterId, focusIndex?: number) {
+    setActiveFilter(nextFilter);
+    const group =
+      COMPARE_FILTER_GROUPS.find((g) => g.id === nextFilter) ?? COMPARE_FILTER_GROUPS[0]!;
+    const count = getCompareFilterCount(nextFilter);
+    setFilterAnnouncement(
+      `Showing ${count} ${count === 1 ? "comparison" : "comparisons"} in ${group.label}.`,
+    );
+    if (typeof focusIndex === "number") {
+      chipRefs.current[focusIndex]?.focus();
+    }
+  }
+
+  function handleChipKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const total = COMPARE_FILTER_GROUPS.length;
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIndex = (index + 1) % total;
+    } else if (e.key === "ArrowLeft") {
+      nextIndex = (index - 1 + total) % total;
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      nextIndex = total - 1;
+    }
+    if (nextIndex !== null) {
+      e.preventDefault();
+      const targetGroup = COMPARE_FILTER_GROUPS[nextIndex];
+      if (targetGroup) {
+        selectFilter(targetGroup.id, nextIndex);
+      }
+    }
+  }
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -205,48 +249,131 @@ function CompareHubPage() {
               </p>
             </div>
 
-            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
-              {COMPARE_LIST.map((item, idx) => (
-                <article
-                  key={item.slug}
-                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-6 dark:border-white/10 dark:bg-zinc-800/60"
-                >
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-                      Comparison {String(idx + 1).padStart(2, "0")} · {item.breadcrumbLabel}
-                    </p>
-                    <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
-                      {item.navLabel}
-                    </h3>
-                    <p className="mt-2.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
-                      {item.hubSummary}
-                    </p>
-
-                    <ul className="mt-4 space-y-2 border-t border-black/[0.06] pt-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
-                      {item.highlights.slice(0, 3).map((hl) => (
-                        <li key={hl.title} className="flex items-start gap-2">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                            aria-hidden="true"
-                          />
-                          <span>{hl.title}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="mt-6">
-                    <Link
-                      to={item.path}
-                      search={cardGuideSearch}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+            {/* Zero-CLS accessible replaced-tool category filter toolbar (all 8 cards visible in initial SSR HTML) */}
+            <div className="mt-[24px] flex flex-col items-center gap-[12px]">
+              <div
+                role="toolbar"
+                aria-label="Filter agency stack comparisons by replaced tool category"
+                className="flex flex-wrap items-center justify-center gap-[8px]"
+              >
+                {COMPARE_FILTER_GROUPS.map((group, idx) => {
+                  const isActive = activeFilter === group.id;
+                  const count = getCompareFilterCount(group.id);
+                  return (
+                    <button
+                      key={group.id}
+                      ref={(el) => {
+                        chipRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      tabIndex={isActive ? 0 : -1}
+                      aria-pressed={isActive}
+                      onClick={() => selectFilter(group.id)}
+                      onKeyDown={(e) => handleChipKeyDown(e, idx)}
+                      className={`inline-flex min-h-[44px] max-w-full items-center justify-center gap-[8px] rounded-full border px-[16px] py-[8px] text-[13px] font-semibold leading-[18px] transition focus-visible:outline-[#0284c7] ${
+                        isActive
+                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
+                          : "border-black/15 bg-[#FCFCF9] text-zinc-800 hover:bg-zinc-100 dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                      }`}
                     >
-                      Read {item.breadcrumbLabel} guide{" "}
-                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    </Link>
-                  </div>
-                </article>
-              ))}
+                      <span>{group.label}</span>
+                      <span
+                        className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-[6px] py-[2px] text-[11px] font-bold tabular-nums leading-[14px] ${
+                          isActive
+                            ? "bg-white/20 text-white dark:bg-zinc-950/20 dark:text-zinc-950"
+                            : "bg-black/[0.06] text-zinc-700 dark:bg-white/10 dark:text-zinc-300"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Stacked single-cell summary bar guarantees 0.0px vertical jitter on filter changes */}
+              <div className="grid w-full max-w-[680px] grid-cols-1 text-center">
+                {COMPARE_FILTER_GROUPS.map((group) => {
+                  const isActive = activeFilter === group.id;
+                  return (
+                    <p
+                      key={group.id}
+                      aria-hidden={!isActive ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300 ${
+                        isActive ? "visible" : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      {group.summary}
+                    </p>
+                  );
+                })}
+              </div>
+
+              <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {filterAnnouncement}
+              </p>
+            </div>
+
+            <div className="mt-[24px] grid grid-cols-1 gap-5 md:grid-cols-2">
+              {COMPARE_LIST.map((item, idx) => {
+                const isVisible = isCompareInFilter(item.slug, activeFilter);
+                return (
+                  <article
+                    key={item.slug}
+                    hidden={!isVisible}
+                    className={`${
+                      isVisible ? "flex" : "hidden"
+                    } min-w-0 flex-col justify-between rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-6 dark:border-white/10 dark:bg-zinc-800/60`}
+                  >
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        Comparison {String(idx + 1).padStart(2, "0")} · {item.breadcrumbLabel}
+                      </p>
+                      <h3 className="mt-2 text-[19px] font-semibold leading-snug text-zinc-900 dark:text-white">
+                        {item.navLabel}
+                      </h3>
+                      <p className="mt-2.5 text-[14px] leading-6 text-zinc-600 dark:text-zinc-300">
+                        {item.hubSummary}
+                      </p>
+
+                      <ul className="mt-4 space-y-2 border-t border-black/[0.06] pt-4 text-[13px] leading-5 text-zinc-700 dark:border-white/10 dark:text-zinc-300">
+                        {item.highlights.slice(0, 3).map((hl) => (
+                          <li key={hl.title} className="flex items-start gap-2">
+                            <CheckCircle2
+                              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                              aria-hidden="true"
+                            />
+                            <span>{hl.title}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="mt-6 flex flex-col gap-[8px]">
+                      <Link
+                        to={item.path}
+                        search={cardGuideSearch}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-center text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                      >
+                        Read {item.breadcrumbLabel} guide{" "}
+                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </Link>
+                      <Link
+                        to={item.path}
+                        hash={COMPARE_CARD_QUICK_JUMP_HASH}
+                        search={cardGuideSearch}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[8px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                      >
+                        <span>
+                          3-step migration &amp; rollout
+                          <span className="sr-only"> for {item.competitorsLabel}</span>
+                        </span>
+                        <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
