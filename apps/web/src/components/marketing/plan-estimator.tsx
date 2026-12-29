@@ -7,13 +7,16 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  Link2,
   Mail,
   Minus,
   Plus,
   UsersRound,
+  X,
 } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
+  buildPlanEstimatorShareUrl,
   clampClientPortalUsers,
   clampStaffSeats,
   CLIENT_PORTAL_PRESETS,
@@ -41,10 +44,24 @@ import {
 import type { PlanId } from "../../../convex/lib/plans";
 
 type ExportCopyState = "idle" | "copied" | "manual";
+type ExportStatusHeader =
+  | "idle"
+  | "copied_link"
+  | "copied_markdown"
+  | "manual_link"
+  | "manual_markdown";
+
+function resolveInitialClientPortalUsers(raw?: number | null): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return DEFAULT_CLIENT_PORTAL_USERS;
+  }
+  return Math.max(MIN_CLIENT_PORTAL_USERS, clampClientPortalUsers(raw));
+}
 
 export function PlanEstimator({
   auth,
   initialPlan = null,
+  initialClientPortalUsers = null,
   staffSeats: controlledStaffSeats,
   onStaffSeatsChange,
   activePlan = null,
@@ -60,6 +77,7 @@ export function PlanEstimator({
 }: {
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
+  initialClientPortalUsers?: number | null;
   staffSeats?: number;
   onStaffSeatsChange?: (seats: number) => void;
   activePlan?: PlanId | null;
@@ -82,31 +100,75 @@ export function PlanEstimator({
     ? clampStaffSeats(controlledStaffSeats)
     : uncontrolledStaffSeats;
   const [staffDraft, setStaffDraft] = useState<string>(() => String(staffSeats));
-  const [clientUsers, setClientUsers] = useState<number>(DEFAULT_CLIENT_PORTAL_USERS);
-  const [clientDraft, setClientDraft] = useState<string>(String(DEFAULT_CLIENT_PORTAL_USERS));
+  const [clientUsers, setClientUsers] = useState<number>(() =>
+    resolveInitialClientPortalUsers(initialClientPortalUsers),
+  );
+  const [clientDraft, setClientDraft] = useState<string>(() =>
+    String(resolveInitialClientPortalUsers(initialClientPortalUsers)),
+  );
   const [announcement, setAnnouncement] = useState<string>("");
-  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [markdownCopyState, setMarkdownCopyState] = useState<ExportCopyState>("idle");
+  const [linkCopyState, setLinkCopyState] = useState<ExportCopyState>("idle");
+  const [statusHeader, setStatusHeader] = useState<ExportStatusHeader>("idle");
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [linkFallbackOpen, setLinkFallbackOpen] = useState<boolean>(false);
   const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [linkManualFocusTick, setLinkManualFocusTick] = useState<number>(0);
   const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
   const interactedRef = useRef(false);
   const staffPointerDraggingRef = useRef(false);
   const lastAnnouncedPlanRef = useRef<PlanId | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLocalSeatsRef = useRef<number>(staffSeats);
+  const prevInitialClientsRef = useRef<number | null>(initialClientPortalUsers ?? null);
   const mountedRef = useRef<boolean>(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markdownCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const linkCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const pendingManualFocusRef = useRef<boolean>(false);
+  const linkPendingFocusRef = useRef<boolean>(false);
   const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const linkFallbackContainerRef = useRef<HTMLDivElement | null>(null);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const copyLinkButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  function cancelPendingRaf() {
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }
+
+  function schedulePoliteAnnouncement(message: string) {
+    cancelPendingRaf();
+    setExportAnnouncement("");
+    if (typeof requestAnimationFrame === "function") {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (mountedRef.current) {
+          setExportAnnouncement(message);
+        }
+      });
+    } else if (mountedRef.current) {
+      setExportAnnouncement(message);
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
       }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
     };
   }, []);
 
@@ -119,6 +181,15 @@ export function PlanEstimator({
     }
   }, [manualFocusTick, previewOpen]);
 
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals share URL input
+  useEffect(() => {
+    if (linkManualFocusTick > 0 && linkPendingFocusRef.current && linkFallbackOpen) {
+      linkPendingFocusRef.current = false;
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select();
+    }
+  }, [linkManualFocusTick, linkFallbackOpen]);
+
   // Sync draft when controlled seat count changes externally without tripping local aria-live announcements
   useEffect(() => {
     if (isControlledSeats && staffSeats !== lastLocalSeatsRef.current) {
@@ -128,22 +199,61 @@ export function PlanEstimator({
     }
   }, [isControlledSeats, staffSeats]);
 
+  // Sync client portal user count when URL query prop updates via SPA/Back-Forward navigation
+  useEffect(() => {
+    const nextProp = initialClientPortalUsers ?? null;
+    if (nextProp !== prevInitialClientsRef.current) {
+      prevInitialClientsRef.current = nextProp;
+      interactedRef.current = false;
+      const nextClients = resolveInitialClientPortalUsers(nextProp);
+      setClientUsers(nextClients);
+      setClientDraft(String(nextClients));
+    }
+  }, [initialClientPortalUsers]);
+
   const rec = useMemo(
     () => recommendAgencyPlan(staffSeats, clientUsers),
     [staffSeats, clientUsers],
   );
 
+  const defaultWidgetSource = normalizePlanAttributionSource(attributionSource);
+  const safeAttributionSource = defaultWidgetSource
+    ? resolveWidgetAttributionSource(
+        incomingAttributionSource,
+        defaultWidgetSource,
+        genericHubSource,
+      )
+    : normalizePlanAttributionSource(incomingAttributionSource);
+
+  const shareUrl = useMemo(
+    () =>
+      buildPlanEstimatorShareUrl({
+        seats: rec.staffSeats,
+        clients: rec.clientPortalUsers,
+        src: safeAttributionSource,
+      }),
+    [rec.staffSeats, rec.clientPortalUsers, safeAttributionSource],
+  );
+
   const seatPlanMarkdown = useMemo(() => formatPlanEstimatorMarkdown(rec), [rec]);
 
-  // Reset stale copy feedback whenever seats or client portal count changes
+  // Reset stale copy feedback & close manual link fallback whenever seats, clients, or share URL changes
   useEffect(() => {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
     }
-    setCopyState("idle");
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    setMarkdownCopyState("idle");
+    setLinkCopyState("idle");
+    setLinkFallbackOpen(false);
+    setStatusHeader("idle");
     setExportAnnouncement("");
-  }, [seatPlanMarkdown]);
+  }, [seatPlanMarkdown, shareUrl]);
 
   // Polite announcement only after user interaction: immediately on tier change, or debounced 300ms
   useEffect(() => {
@@ -195,12 +305,62 @@ export function PlanEstimator({
     setClientDraft(String(next));
   }
 
-  async function handleCopySeatPlan() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+  function dismissLinkFallback(restoreFocus: boolean) {
+    setLinkFallbackOpen(false);
+    setLinkCopyState("idle");
+    setStatusHeader((curr) => (curr === "manual_link" ? "idle" : curr));
+    if (restoreFocus) {
+      copyLinkButtonRef.current?.focus();
     }
-    setExportAnnouncement("");
+  }
+
+  async function handleCopyScenarioLink() {
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setLinkCopyState("copied");
+      setLinkFallbackOpen(false);
+      setStatusHeader("copied_link");
+      schedulePoliteAnnouncement("Copied shareable scenario link to clipboard.");
+      linkCopyTimerRef.current = setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        if (mountedRef.current) {
+          setLinkCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_link" ? "idle" : curr));
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      linkPendingFocusRef.current = true;
+      setLinkCopyState("manual");
+      setLinkFallbackOpen(true);
+      setStatusHeader("manual_link");
+      setLinkManualFocusTick((n) => n + 1);
+      schedulePoliteAnnouncement(
+        "Clipboard unavailable. Shareable scenario URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+      );
+    }
+  }
+
+  async function handleCopySeatPlan() {
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
     let ok = false;
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -212,36 +372,32 @@ export function PlanEstimator({
     }
     if (!mountedRef.current) return;
     if (ok) {
-      setCopyState("copied");
-      setExportAnnouncement("Copied partner-ready Markdown seat plan summary to clipboard.");
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
+      setMarkdownCopyState("copied");
+      setStatusHeader("copied_markdown");
+      schedulePoliteAnnouncement("Copied partner-ready Markdown seat plan summary to clipboard.");
+      markdownCopyTimerRef.current = setTimeout(() => {
+        markdownCopyTimerRef.current = null;
         if (mountedRef.current) {
-          setCopyState("idle");
+          setMarkdownCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_markdown" ? "idle" : curr));
           setExportAnnouncement("");
         }
       }, 2200);
     } else {
       pendingManualFocusRef.current = true;
-      setCopyState("manual");
+      setMarkdownCopyState("manual");
       setPreviewOpen(true);
+      setStatusHeader("manual_markdown");
       setManualFocusTick((n) => n + 1);
-      setExportAnnouncement(
+      schedulePoliteAnnouncement(
         "Clipboard unavailable. Partner-ready Markdown seat plan summary preview opened below for manual copy.",
       );
     }
   }
 
-  const defaultWidgetSource = normalizePlanAttributionSource(attributionSource);
-  const safeAttributionSource = defaultWidgetSource
-    ? resolveWidgetAttributionSource(
-        incomingAttributionSource,
-        defaultWidgetSource,
-        genericHubSource,
-      )
-    : normalizePlanAttributionSource(incomingAttributionSource);
   const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
   const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
+  const shareLinkPanelId = `${baseId}-share-link-panel`;
   const markdownPanelId = `${baseId}-markdown-panel`;
 
   const staffSliderPos = staffSeatsToSliderPosition(staffSeats);
@@ -760,37 +916,57 @@ export function PlanEstimator({
                 </p>
               </div>
 
-              {/* Pure-client Partner-Ready Seat Plan Markdown Export */}
-              <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
-                <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              {/* Pure-client Shareable Scenario Link & Partner-Ready Seat Plan Markdown Export */}
+              <div className="min-w-0 rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-[6px]">
                   <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
                     Share internally with partners
                   </p>
                   <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
                     <span
-                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "idle" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
-                        copyState === "idle"
+                        statusHeader === "idle"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Markdown for Slack or Notion
+                      Link or Markdown for Slack
                     </span>
                     <span
-                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
-                        copyState === "copied"
+                        statusHeader === "copied_link"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Copied Markdown to clipboard
+                      Copied scenario link
                     </span>
                     <span
-                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        statusHeader === "copied_markdown"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Copied Markdown summary
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
-                        copyState === "manual"
+                        statusHeader === "manual_link"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Select &amp; copy link below
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        statusHeader === "manual_markdown"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
@@ -800,22 +976,61 @@ export function PlanEstimator({
                   </div>
                 </div>
 
-                <div className="mt-[8px] grid grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                <div className="mt-[8px] grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                  <button
+                    ref={copyLinkButtonRef}
+                    type="button"
+                    aria-expanded={linkFallbackOpen}
+                    aria-controls={shareLinkPanelId}
+                    aria-label={
+                      linkCopyState === "copied"
+                        ? "Copied scenario link to clipboard"
+                        : "Copy shareable scenario link"
+                    }
+                    onClick={() => void handleCopyScenarioLink()}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:col-span-2 lg:col-span-1 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={linkCopyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          linkCopyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Link2 className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy scenario link</span>
+                      </span>
+                      <span
+                        aria-hidden={linkCopyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          linkCopyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied scenario link</span>
+                      </span>
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     aria-label={
-                      copyState === "copied"
+                      markdownCopyState === "copied"
                         ? "Copied summary — seat plan Markdown"
                         : "Copy seat plan summary as Markdown"
                     }
                     onClick={() => void handleCopySeatPlan()}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
-                        aria-hidden={copyState === "copied" ? "true" : undefined}
+                        aria-hidden={markdownCopyState === "copied" ? "true" : undefined}
                         className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
-                          copyState === "copied"
+                          markdownCopyState === "copied"
                             ? "invisible pointer-events-none select-none"
                             : "visible"
                         }`}
@@ -824,9 +1039,9 @@ export function PlanEstimator({
                         <span>Copy seat plan summary</span>
                       </span>
                       <span
-                        aria-hidden={copyState !== "copied" ? "true" : undefined}
+                        aria-hidden={markdownCopyState !== "copied" ? "true" : undefined}
                         className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
-                          copyState === "copied"
+                          markdownCopyState === "copied"
                             ? "visible"
                             : "invisible pointer-events-none select-none"
                         }`}
@@ -842,7 +1057,7 @@ export function PlanEstimator({
                     aria-expanded={previewOpen}
                     aria-controls={markdownPanelId}
                     onClick={() => setPreviewOpen((prev) => !prev)}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
@@ -869,6 +1084,56 @@ export function PlanEstimator({
                       </span>
                     </span>
                   </button>
+                </div>
+
+                {/* Tier-3 clipboard-denied canonical share-URL fallback (rendered below entire button grid) */}
+                <div
+                  id={shareLinkPanelId}
+                  ref={linkFallbackContainerRef}
+                  hidden={!linkFallbackOpen}
+                  onBlur={(e) => {
+                    if (
+                      !e.relatedTarget ||
+                      linkFallbackContainerRef.current?.contains(e.relatedTarget as Node)
+                    ) {
+                      return;
+                    }
+                    dismissLinkFallback(false);
+                  }}
+                  className={linkFallbackOpen ? "mt-[10px] min-w-0 space-y-[6px]" : "hidden"}
+                >
+                  <div className="flex min-w-0 flex-col gap-[6px] sm:flex-row sm:items-center">
+                    <input
+                      ref={linkInputRef}
+                      type="text"
+                      readOnly
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label="Shareable scenario URL — press Command+C or Control+C to copy, Escape to hide"
+                      value={shareUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onClick={(e) => e.currentTarget.select()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          dismissLinkFallback(true);
+                        }
+                      }}
+                      className="block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-[#FCFCF9] px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => dismissLinkFallback(true)}
+                      className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    >
+                      <X className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                      <span>Hide link</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical scenario URL,
+                    or press Esc to hide.
+                  </p>
                 </div>
 
                 <div

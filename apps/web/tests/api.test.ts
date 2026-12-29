@@ -189,6 +189,8 @@ describe("security-headers middleware helpers", () => {
     for (const path of [
       "/pricing",
       "/pricing?plan=pro",
+      "/pricing?seats=12&clients=40",
+      "/pricing?seats=12&clients=40&plan=pro&src=pricing_estimator",
       "/for-agencies",
       "/use-cases",
       "/use-cases?goal=seo_aeo",
@@ -335,6 +337,35 @@ describe("security-headers middleware helpers", () => {
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing?plan=pro&utm_source=blog")),
     ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/pricing?seats=12&clients=40"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/pricing?seats=12&clients=40&plan=pro&src=pricing_estimator",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/pricing?seats=12&clients=40&__clerk_ticket=tok_123"),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/pricing?seats=12&clients=40", { method: "POST" }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/pricing?seats=12&clients=40", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing", { method: "HEAD" })),
     ).toBe(true);
@@ -574,6 +605,26 @@ describe("security-headers middleware helpers", () => {
     expect(pricingSlash!.status).toBe(301);
     expect(pricingSlash!.headers.get("Location")).toBe("/pricing?plan=pro");
     expect(pricingSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const pricingScenarioSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/pricing/?seats=12&clients=40"),
+    );
+    expect(pricingScenarioSlash).not.toBeNull();
+    expect(pricingScenarioSlash!.status).toBe(301);
+    expect(pricingScenarioSlash!.headers.get("Location")).toBe("/pricing?seats=12&clients=40");
+    expect(pricingScenarioSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/pricing/?seats=12&clients=40&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/pricing/?seats=12&clients=40"),
+      ),
+    ).toBeNull();
 
     const compareCategorySlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/compare/?category=seo_crawlers"),

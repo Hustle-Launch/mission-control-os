@@ -9,10 +9,17 @@ import {
   type PlanCatalogEntry,
   type PlanId,
 } from "../../convex/lib/plans";
+import {
+  buildMarketingSearch,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
 
 export const ESTIMATOR_SALES_EMAIL = "sales@hustlelaunch.com";
 export const ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT =
   "Mission Control OS Enterprise (100+ agency staff seats)";
+export const PLAN_ESTIMATOR_SHARE_BASE_URL = "https://mc.hustlelaunch.com/pricing";
+export const PLAN_ESTIMATOR_HASH = "plan-estimator" as const;
 
 export const MIN_STAFF_SEATS = 1;
 export const MAX_STAFF_SEATS_INPUT = 500;
@@ -25,6 +32,150 @@ export const DEFAULT_CLIENT_PORTAL_USERS = 20;
 
 export const STAFF_SEAT_PRESETS = [3, 10, 25, 50, 101] as const;
 export const CLIENT_PORTAL_PRESETS = [10, 25, 75, 200] as const;
+
+export type PricingSearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  seats?: number;
+  clients?: number;
+};
+
+const CANONICAL_NON_NEGATIVE_INT_RE = /^(?:0|[1-9]\d{0,9})$/;
+
+/**
+ * Strictly validate an integer query parameter within `[min, max]` fail-closed.
+ * Accepts safe finite integers or canonical non-negative integer strings (no leading zeros,
+ * no signs, no decimals, no scientific notation, no whitespace); discards everything else.
+ */
+function parseStrictBoundedInt(raw: unknown, min: number, max: number): number | null {
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max) {
+    return null;
+  }
+  if (typeof raw === "number") {
+    if (!Number.isSafeInteger(raw) || Object.is(raw, -0)) return null;
+    return raw >= min && raw <= max ? raw : null;
+  }
+  if (typeof raw === "string") {
+    if (!CANONICAL_NON_NEGATIVE_INT_RE.test(raw)) return null;
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed) || String(parsed) !== raw) return null;
+    return parsed >= min && parsed <= max ? parsed : null;
+  }
+  return null;
+}
+
+/** Strictly validate a `/pricing?seats=` query value inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]`. */
+export function normalizePricingSeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+/** Strictly validate a `/pricing?clients=` query value inside `[MIN_CLIENT_PORTAL_USERS, MAX_CLIENT_PORTAL_USERS_INPUT]`. */
+export function normalizePricingClientsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_CLIENT_PORTAL_USERS, MAX_CLIENT_PORTAL_USERS_INPUT);
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/pricing`.
+ * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`) plus bounded integer
+ * `seats` (`1..500`) and `clients` (`1..1000`), discarding floats, negatives, leading zeros,
+ * scientific notation strings, out-of-range values, arrays, unknown keys, and prototype payloads.
+ */
+export function validatePricingSearch(search: Record<string, unknown>): PricingSearch {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
+    ? search.seats
+    : undefined;
+  const rawClients = Object.prototype.hasOwnProperty.call(search, "clients")
+    ? search.clients
+    : undefined;
+  const seats = normalizePricingSeatsQuery(rawSeats);
+  const clients = normalizePricingClientsQuery(rawClients);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(clients !== null ? { clients } : {}),
+  };
+}
+
+/**
+ * Prototype-safe builder for `/pricing` TanStack Router search objects containing only
+ * allowlisted `plan`, `src`, and strictly bounded integer `seats`/`clients`.
+ */
+export function buildPricingSearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly seats?: unknown;
+    readonly clients?: unknown;
+  } | null,
+): PricingSearch {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return {};
+  }
+  const record = opts as Record<string, unknown>;
+  const rawPlan = Object.prototype.hasOwnProperty.call(record, "plan") ? record.plan : undefined;
+  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
+  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+    ? record.seats
+    : undefined;
+  const rawClients = Object.prototype.hasOwnProperty.call(record, "clients")
+    ? record.clients
+    : undefined;
+  const base = buildMarketingSearch(
+    rawPlan as PlanId | null | undefined,
+    rawSrc as PlanAttributionSource | null | undefined,
+  );
+  const seats = normalizePricingSeatsQuery(rawSeats);
+  const clients = normalizePricingClientsQuery(rawClients);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(clients !== null ? { clients } : {}),
+  };
+}
+
+/**
+ * Pure canonical share-URL builder for `/pricing#plan-estimator`.
+ * Always anchors to `https://mc.hustlelaunch.com/pricing` (never dynamic host reflection),
+ * emits only strictly validated integer `seats`/`clients` and optional allowlisted `src`,
+ * and omits invalid or out-of-range parameters fail-closed with no dangling `?`.
+ */
+export function buildPlanEstimatorShareUrl(
+  opts?: {
+    readonly seats?: unknown;
+    readonly clients?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${PLAN_ESTIMATOR_SHARE_BASE_URL}#${PLAN_ESTIMATOR_HASH}`;
+  }
+  const record = opts as Record<string, unknown>;
+  const validated = buildPricingSearch({
+    seats: Object.prototype.hasOwnProperty.call(record, "seats") ? record.seats : undefined,
+    clients: Object.prototype.hasOwnProperty.call(record, "clients") ? record.clients : undefined,
+    src: Object.prototype.hasOwnProperty.call(record, "src")
+      ? (record.src as PlanAttributionSource | null | undefined)
+      : undefined,
+  });
+  const params = new URLSearchParams();
+  if (validated.seats !== undefined) {
+    params.set("seats", String(validated.seats));
+  }
+  if (validated.clients !== undefined) {
+    params.set("clients", String(validated.clients));
+  }
+  if (validated.src !== undefined) {
+    params.set("src", validated.src);
+  }
+  const qs = params.toString();
+  return qs
+    ? `${PLAN_ESTIMATOR_SHARE_BASE_URL}?${qs}#${PLAN_ESTIMATOR_HASH}`
+    : `${PLAN_ESTIMATOR_SHARE_BASE_URL}#${PLAN_ESTIMATOR_HASH}`;
+}
 
 export type AgencyPlanRecommendation = {
   readonly staffSeats: number;
@@ -299,7 +450,13 @@ export function formatPlanEstimatorMarkdown(
     );
   }
 
+  const shareUrl = buildPlanEstimatorShareUrl({
+    seats: rec.staffSeats,
+    clients: rec.clientPortalUsers,
+  });
+
   lines.push(
+    `- Reopen this exact scenario: ${shareUrl}`,
     "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
     "- Model your full stack ROI: https://mc.hustlelaunch.com/compare#roi-worksheet",
     `- Custom 100+ seat inquiries: ${rec.salesEmail}`,

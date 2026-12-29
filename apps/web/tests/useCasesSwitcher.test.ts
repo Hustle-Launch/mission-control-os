@@ -5,6 +5,7 @@ import { USE_CASE_LIST, type UseCaseSlug } from "../src/lib/marketing-content";
 import {
   buildUseCasesHubSearch,
   filterUseCases,
+  getNextUseCaseRollout,
   getUseCaseFilterCount,
   isUseCaseFilterId,
   isUseCaseGoalQueryId,
@@ -16,6 +17,7 @@ import {
   USE_CASE_GOAL_QUERY_GROUPS,
   USE_CASE_GOAL_QUERY_IDS,
   USE_CASE_HUB_GRID_HASH,
+  USE_CASE_NEXT_WORKFLOW_LIST,
   USE_CASE_PREVIEW_LINKS,
   validateUseCasesHubSearch,
 } from "../src/lib/use-case-switcher";
@@ -225,13 +227,83 @@ describe("/use-cases interactive workflow switcher, ?goal= deep-linking & previe
     expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
   });
 
-  test("preserves SSR default 'all', URL-synced ?goal= toolbar, quick links on / & /for-agencies, #roi-worksheet bridge, and strict hygiene invariants", () => {
+  test("USE_CASE_NEXT_WORKFLOW_LIST & getNextUseCaseRollout form a 6/6 prototype-safe rollout bijection across USE_CASE_LIST", () => {
+    const canonicalSlugs = USE_CASE_LIST.map((uc) => uc.slug);
+    expect(USE_CASE_NEXT_WORKFLOW_LIST).toHaveLength(6);
+
+    const fromSlugs = USE_CASE_NEXT_WORKFLOW_LIST.map((item) => item.fromSlug);
+    const nextSlugs = USE_CASE_NEXT_WORKFLOW_LIST.map((item) => item.nextSlug);
+    expect(new Set(fromSlugs)).toEqual(new Set(canonicalSlugs));
+    expect(new Set(nextSlugs)).toEqual(new Set(canonicalSlugs));
+    expect(USE_CASE_NEXT_WORKFLOW_LIST.map((item) => item.stepNumber)).toEqual([1, 2, 3, 4, 5, 6]);
+
+    // Walk the single 6-cycle starting from local-seo-audits
+    const visited: UseCaseSlug[] = [];
+    let cursor: UseCaseSlug = "local-seo-audits";
+    for (let i = 0; i < 6; i++) {
+      const resolved = getNextUseCaseRollout(cursor);
+      expect(resolved).not.toBeNull();
+      expect(resolved!.fromSlug).toBe(cursor);
+      expect(resolved!.nextSlug).not.toBe(cursor);
+      expect(resolved!.nextSpec.slug).toBe(resolved!.nextSlug);
+      expect(USE_CASE_GOAL_QUERY_IDS).toContain(resolved!.goalId);
+      expect(USE_CASE_FILTER_IDS).toContain(resolved!.goalId);
+      expect(isUseCaseInFilter(cursor, resolved!.goalId)).toBe(true);
+      expect(resolved!.goalGroup.id).toBe(resolved!.goalId);
+      expect(resolved!.totalSteps).toBe(6);
+      expect(resolved!.handoffReason.length).toBeGreaterThan(40);
+      expect(PROSE_DOLLAR_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(FABRICATED_ROI_PCT_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(INTERNAL_METRICS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(EXCLUDED_CLIENTS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(UNSHIPPED_CERTS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(SECRET_LEAK_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(/signed https webhooks/i.test(resolved!.handoffReason)).toBe(false);
+      for (const amt of resolved!.handoffReason.match(DOLLAR_RE) ?? []) {
+        expect(ALLOWED_DOLLARS.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      visited.push(cursor);
+      cursor = resolved!.nextSlug;
+    }
+    expect(new Set(visited)).toEqual(new Set(canonicalSlugs));
+    expect(cursor).toBe("local-seo-audits");
+
+    // Prototype-safe fail-closed rejection on hostile/unknown/non-string slugs
+    for (const bad of [
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "hasOwnProperty",
+      "unknown-workflow",
+      " local-seo-audits ",
+      "LOCAL-SEO-AUDITS",
+      "",
+      null,
+      undefined,
+      123,
+      true,
+      {},
+      [],
+      Object.create(null),
+      Symbol("slug"),
+    ]) {
+      expect(getNextUseCaseRollout(bad)).toBeNull();
+    }
+  });
+
+  test("preserves SSR default 'all', URL-synced ?goal= toolbar, quick links on / & /for-agencies, #next-workflow detail bridge, #roi-worksheet bridge, and strict hygiene invariants", () => {
     const switcherLibSrc = readFileSync(
       new URL("../src/lib/use-case-switcher.ts", import.meta.url),
       "utf8",
     );
     const useCasesRouteSrc = readFileSync(
       new URL("../src/routes/use-cases.tsx", import.meta.url),
+      "utf8",
+    );
+    const useCaseDetailSrc = readFileSync(
+      new URL("../src/components/marketing/use-case-detail-view.tsx", import.meta.url),
       "utf8",
     );
     const quickLinksSrc = readFileSync(
@@ -252,6 +324,8 @@ describe("/use-cases interactive workflow switcher, ?goal= deep-linking & previe
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
       /\bdangerouslySetInnerHTML\b/,
@@ -275,10 +349,11 @@ describe("/use-cases interactive workflow switcher, ?goal= deep-linking & previe
     for (const sink of forbiddenSinks) {
       expect(switcherLibSrc).not.toMatch(sink);
       expect(useCasesRouteSrc).not.toMatch(sink);
+      expect(useCaseDetailSrc).not.toMatch(sink);
       expect(quickLinksSrc).not.toMatch(sink);
     }
 
-    for (const src of [switcherLibSrc, useCasesRouteSrc, quickLinksSrc]) {
+    for (const src of [switcherLibSrc, useCasesRouteSrc, useCaseDetailSrc, quickLinksSrc]) {
       expect(PROSE_DOLLAR_RE.test(src)).toBe(false);
       expect(FABRICATED_ROI_PCT_RE.test(src)).toBe(false);
       expect(INTERNAL_METRICS_RE.test(src)).toBe(false);
@@ -290,6 +365,19 @@ describe("/use-cases interactive workflow switcher, ?goal= deep-linking & previe
         expect(ALLOWED_DOLLARS.has(amt.replace(/\s+/g, ""))).toBe(true);
       }
     }
+
+    // UseCaseDetailView #next-workflow rollout bridge wiring
+    expect(useCaseDetailSrc).toContain('id="next-workflow"');
+    expect(useCaseDetailSrc).toContain("Next workflow in your rollout");
+    expect(useCaseDetailSrc).toContain("getNextUseCaseRollout(spec.slug)");
+    expect(useCaseDetailSrc).toContain("excludedSiblingSlugs");
+    expect(useCaseDetailSrc).toContain("buildUseCasesHubSearch");
+    expect(useCaseDetailSrc).toContain("hash={USE_CASE_HUB_GRID_HASH}");
+    expect(useCaseDetailSrc).toContain('hash="onboarding-timeline"');
+    expect(useCaseDetailSrc).toContain('hash="plan-estimator"');
+    expect(useCaseDetailSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(useCaseDetailSrc).toContain("border-zinc-500");
+    expect(useCaseDetailSrc).toContain("dark:border-zinc-400");
 
     // Pure module must not import React or path aliases
     expect(switcherLibSrc).not.toMatch(/from\s+["']react/);

@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Calculator, CheckCircle2, Terminal } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  CalendarRange,
+  CheckCircle2,
+  Layers,
+  Terminal,
+  UsersRound,
+} from "lucide-react";
 import {
   MarketingBreadcrumb,
   PublicFooter,
@@ -10,6 +18,11 @@ import { FaqSection } from "@/components/marketing/faq-section";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import { COMPARE_SPECS, USE_CASE_LIST, type UseCaseSpec } from "@/lib/marketing-content";
 import { buildMarketingSearch } from "@/lib/plan-intent";
+import {
+  buildUseCasesHubSearch,
+  getNextUseCaseRollout,
+  USE_CASE_HUB_GRID_HASH,
+} from "@/lib/use-case-switcher";
 import { PLANS, type PlanId } from "../../../convex/lib/plans";
 
 export function UseCaseDetailView({
@@ -25,18 +38,27 @@ export function UseCaseDetailView({
   showCliBuilderLink?: boolean;
   previewSlot?: ReactNode;
 }) {
+  const nextRollout = getNextUseCaseRollout(spec.slug);
   const currentIndex = USE_CASE_LIST.findIndex((item) => item.slug === spec.slug);
+  const excludedSiblingSlugs = new Set<string>([
+    spec.slug,
+    ...(nextRollout ? [nextRollout.nextSlug] : []),
+  ]);
   const siblingCases =
     currentIndex >= 0
-      ? [1, 2, 3].map(
-          (offset) => USE_CASE_LIST[(currentIndex + offset) % USE_CASE_LIST.length]!,
-        )
-      : USE_CASE_LIST.filter((item) => item.slug !== spec.slug).slice(0, 3);
+      ? [1, 2, 3, 4, 5]
+          .map((offset) => USE_CASE_LIST[(currentIndex + offset) % USE_CASE_LIST.length]!)
+          .filter((item) => !excludedSiblingSlugs.has(item.slug))
+          .slice(0, 3)
+      : USE_CASE_LIST.filter((item) => !excludedSiblingSlugs.has(item.slug)).slice(0, 3);
   const relatedCompare = COMPARE_SPECS[spec.relatedCompareSlug];
   const secondaryCompare = spec.secondaryCompareSlug
     ? COMPARE_SPECS[spec.secondaryCompareSlug]
     : null;
   const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
+  const goalHubSearch = nextRollout
+    ? buildUseCasesHubSearch(selectedPlan, spec.attributionSource, nextRollout.goalId)
+    : ctaSearch;
 
   const primaryLabel = auth.needsAgencySetup
     ? "Finish agency setup"
@@ -275,6 +297,87 @@ export function UseCaseDetailView({
           items={spec.faqs}
           className="border-y border-black/[0.06] bg-white dark:border-white/10 dark:bg-zinc-900"
         />
+
+        {/* Deterministic cross-workflow "Next workflow in your rollout" bridge */}
+        {nextRollout ? (
+          <section
+            id="next-workflow"
+            aria-labelledby="next-workflow-heading"
+            className="scroll-mt-28 lg:scroll-mt-20 border-b border-black/[0.06] bg-[#f6f6f3] px-[16px] py-[40px] sm:px-[24px] sm:py-[48px] lg:px-[32px] dark:border-white/10 dark:bg-[#121214]"
+          >
+            <div className="mx-auto max-w-[1040px]">
+              <div className="min-w-0 rounded-[20px] border border-black/[0.08] bg-white p-[16px] shadow-sm sm:p-[24px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex min-w-0 flex-col gap-[16px] lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 max-w-[680px]">
+                    <div className="flex flex-wrap items-center gap-[8px]">
+                      <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
+                        Next workflow in your rollout
+                      </p>
+                      <span className="inline-flex items-center rounded-full bg-sky-50 px-[10px] py-[2px] text-[11px] font-semibold leading-[16px] tabular-nums text-sky-900 ring-1 ring-sky-300 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-700">
+                        Rollout step {nextRollout.stepNumber} of {nextRollout.totalSteps}
+                      </span>
+                    </div>
+                    <h2
+                      id="next-workflow-heading"
+                      className="mt-[8px] text-[22px] font-semibold leading-[1.18] tracking-[-0.03em] text-zinc-900 sm:text-[26px] dark:text-white"
+                    >
+                      {nextRollout.nextSpec.navLabel}
+                    </h2>
+                    <p className="mt-[8px] text-[13px] leading-[20px] text-zinc-600 sm:text-[14px] sm:leading-[22px] dark:text-zinc-300">
+                      {nextRollout.handoffReason}
+                    </p>
+                  </div>
+
+                  <div className="flex w-full shrink-0 flex-col sm:w-auto">
+                    <Link
+                      to={nextRollout.nextSpec.path}
+                      search={ctaSearch}
+                      className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                    >
+                      <span>Continue to {nextRollout.nextSpec.breadcrumbLabel}</span>
+                      <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] border-t border-black/[0.06] pt-[16px] sm:grid-cols-3 dark:border-white/10">
+                  <Link
+                    to="/use-cases"
+                    hash={USE_CASE_HUB_GRID_HASH}
+                    search={goalHubSearch}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <Layers className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>Browse {nextRollout.goalGroup.label}</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
+
+                  <Link
+                    to="/for-agencies"
+                    hash="onboarding-timeline"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>Day 1–7 Rollout Timeline</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
+
+                  <Link
+                    to="/pricing"
+                    hash="plan-estimator"
+                    search={ctaSearch}
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>Estimate Seats &amp; Pricing</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         {/* Sibling use-cases & cross-links */}
         <section

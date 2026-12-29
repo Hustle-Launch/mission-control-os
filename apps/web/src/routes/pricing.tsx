@@ -20,15 +20,19 @@ import {
   PRICING_FAQS,
   PRICING_PAGE_META,
 } from "@/lib/marketing-content";
-import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
-import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import {
+  initialStaffSeatsForPlan,
+  recommendAgencyPlan,
+  validatePricingSearch,
+} from "@/lib/plan-estimator";
+import { buildMarketingSearch } from "@/lib/plan-intent";
 import { buildPricingJsonLd, publicPageHead } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
 
 const PRICING_JSON_LD = buildPricingJsonLd();
 
 export const Route = createFileRoute("/pricing")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validatePricingSearch,
   head: () =>
     publicPageHead({
       title: PRICING_PAGE_META.title,
@@ -42,24 +46,34 @@ export const Route = createFileRoute("/pricing")({
 });
 
 function PricingPage() {
-  const search = Route.useSearch();
+  // Re-validate through validatePricingSearch so rejected query keys from __root's parentSearch
+  // merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validatePricingSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
-    initialStaffSeatsForPlan(search.plan ?? null),
+    search.seats !== undefined ? search.seats : initialStaffSeatsForPlan(search.plan ?? null),
   );
-  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(() =>
+    search.seats !== undefined ? recommendAgencyPlan(search.seats).planId : null,
+  );
   const prevUrlPlanRef = useRef(search.plan ?? null);
+  const prevUrlSeatsRef = useRef(search.seats ?? null);
   useEffect(() => {
     const nextPlan = search.plan ?? null;
-    if (nextPlan !== prevUrlPlanRef.current) {
+    const nextSeats = search.seats ?? null;
+    if (nextSeats !== prevUrlSeatsRef.current || nextPlan !== prevUrlPlanRef.current) {
+      prevUrlSeatsRef.current = nextSeats;
       prevUrlPlanRef.current = nextPlan;
-      setEstimatorPlan(null);
-      if (nextPlan) {
+      if (nextSeats !== null) {
+        setSharedStaffSeats(nextSeats);
+        setEstimatorPlan(recommendAgencyPlan(nextSeats).planId);
+      } else {
+        setEstimatorPlan(null);
         setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
       }
     }
-  }, [search.plan]);
+  }, [search.plan, search.seats]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
@@ -132,6 +146,7 @@ function PricingPage() {
         <PlanEstimator
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialClientPortalUsers={search.clients ?? null}
           staffSeats={sharedStaffSeats}
           onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}

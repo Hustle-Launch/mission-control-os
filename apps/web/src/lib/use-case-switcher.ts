@@ -229,3 +229,108 @@ export function getUseCaseFilterCount(filterId: unknown): number {
   const safeFilter = normalizeUseCaseFilterId(filterId);
   return (FILTER_SLUG_MAP.get(safeFilter) ?? ALL_USE_CASE_SLUGS).size;
 }
+
+export type UseCaseNextRolloutSpec = {
+  readonly fromSlug: UseCaseSlug;
+  readonly nextSlug: UseCaseSlug;
+  readonly goalId: UseCaseGoalQueryId;
+  readonly stepNumber: number;
+  readonly totalSteps: number;
+  readonly handoffReason: string;
+};
+
+export type ResolvedUseCaseNextRollout = UseCaseNextRolloutSpec & {
+  readonly nextSpec: UseCaseSpec;
+  readonly goalGroup: UseCaseGoalQueryGroup;
+};
+
+/**
+ * Deterministic 6-step agency rollout progression across all 6 shipped `/use-cases/*`
+ * workflows (strict 6/6 bijection, zero self-links, grounded strictly in `marketing-content.ts`).
+ */
+export const USE_CASE_NEXT_WORKFLOW_LIST: ReadonlyArray<UseCaseNextRolloutSpec> = [
+  {
+    fromSlug: "local-seo-audits",
+    nextSlug: "aeo-and-ai-search-audits",
+    goalId: "seo_aeo",
+    stepNumber: 1,
+    totalSteps: 6,
+    handoffReason:
+      "Once your local Rust mc-agent technical SEO crawls are running, layer in AEO checks for JSON-LD structured data, heading hierarchy, thin content, and raw HTTP vs. Playwright extractability on the same hardware.",
+  },
+  {
+    fromSlug: "aeo-and-ai-search-audits",
+    nextSlug: "agency-client-portal",
+    goalId: "seo_aeo",
+    stepNumber: 2,
+    totalSteps: 6,
+    handoffReason:
+      "After triaging technical SEO and AEO findings in /app/audit, grant external stakeholders $0 isolated /portal access to review explicitly shared findings, health trends, and CSV exports.",
+  },
+  {
+    fromSlug: "agency-client-portal",
+    nextSlug: "social-approvals-and-reporting",
+    goalId: "portal_reporting",
+    stepNumber: 3,
+    totalSteps: 6,
+    handoffReason:
+      "With client stakeholders reviewing shared audit findings in /portal, connect your 1–12 week look-ahead social approval calendar, delivery tasks, saved /app/reports snapshots, and durable automations.",
+  },
+  {
+    fromSlug: "social-approvals-and-reporting",
+    nextSlug: "dual-agency-and-client-crm",
+    goalId: "portal_reporting",
+    stepNumber: 4,
+    totalSteps: 6,
+    handoffReason:
+      "Once recurring client delivery, social approvals, and saved reports run smoothly, centralize new agency prospects in your partitioned Dual CRM so won deals create delivery Client workspaces in one step.",
+  },
+  {
+    fromSlug: "dual-agency-and-client-crm",
+    nextSlug: "multi-surface-agency-operations",
+    goalId: "crm_ops",
+    stepNumber: 5,
+    totalSteps: 6,
+    handoffReason:
+      "With Agency CRM pipelines feeding isolated Client workspaces, unify daily operations across the 15-module cockpit, ⌘K live search, local Rust mc-agent background service, and Clerk Org RBAC.",
+  },
+  {
+    fromSlug: "multi-surface-agency-operations",
+    nextSlug: "local-seo-audits",
+    goalId: "crm_ops",
+    stepNumber: 6,
+    totalSteps: 6,
+    handoffReason:
+      "With your team navigating the cockpit via ⌘K and running the local mc-agent service, close the loop by scheduling recurring zero-metering local technical SEO crawls across every onboarded client origin.",
+  },
+] as const;
+
+const NEXT_WORKFLOW_MAP: ReadonlyMap<string, UseCaseNextRolloutSpec> = new Map(
+  USE_CASE_NEXT_WORKFLOW_LIST.map((entry) => [entry.fromSlug, entry]),
+);
+
+const USE_CASE_SPEC_MAP: ReadonlyMap<string, UseCaseSpec> = new Map(
+  USE_CASE_LIST.map((spec) => [spec.slug, spec]),
+);
+
+const GOAL_GROUP_MAP: ReadonlyMap<string, UseCaseGoalQueryGroup> = new Map(
+  USE_CASE_GOAL_QUERY_GROUPS.map((group) => [group.id, group]),
+);
+
+/**
+ * Prototype-safe lookup returning the deterministic next workflow in the 6-step agency rollout
+ * sequence (or `null` fail-closed for unknown, non-string, or prototype-key inputs).
+ */
+export function getNextUseCaseRollout(slug: unknown): ResolvedUseCaseNextRollout | null {
+  if (typeof slug !== "string") return null;
+  const entry = NEXT_WORKFLOW_MAP.get(slug);
+  if (!entry) return null;
+  const nextSpec = USE_CASE_SPEC_MAP.get(entry.nextSlug);
+  const goalGroup = GOAL_GROUP_MAP.get(entry.goalId);
+  if (!nextSpec || !goalGroup) return null;
+  return {
+    ...entry,
+    nextSpec,
+    goalGroup,
+  };
+}
