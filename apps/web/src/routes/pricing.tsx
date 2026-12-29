@@ -10,6 +10,7 @@ import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { RoiWorksheetWidget } from "@/components/marketing/roi-worksheet-widget";
 import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
+import { CompareCategoryQuickLinks } from "@/components/marketing/compare-category-quick-links";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -310,6 +311,12 @@ function PricingPage() {
                   </Link>
                 </div>
               </div>
+
+              <CompareCategoryQuickLinks
+                selectedPlan={effectivePlan}
+                attributionSource="pricing"
+                className="border-t border-black/[0.06] pt-[14px] dark:border-white/10"
+              />
 
               <div className="border-t border-black/[0.06] pt-[14px] dark:border-white/10">
                 <p className="text-[12px] font-semibold uppercase leading-[16px] tracking-[0.16em] text-zinc-600 dark:text-zinc-400">

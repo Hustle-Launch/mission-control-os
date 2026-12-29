@@ -199,6 +199,8 @@ describe("security-headers middleware helpers", () => {
       "/use-cases/multi-surface-agency-operations",
       "/compare",
       "/compare?plan=pro&src=compare",
+      "/compare?category=seo_crawlers",
+      "/compare?category=seo_crawlers&plan=pro&src=pricing",
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
       "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
@@ -376,6 +378,11 @@ describe("security-headers middleware helpers", () => {
     ).toBe(true);
     expect(
       shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?category=seo_crawlers"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
         new Request(
           "https://mc.hustlelaunch.com/compare/mission-control-os-vs-screaming-frog-and-semrush",
         ),
@@ -538,6 +545,14 @@ describe("security-headers middleware helpers", () => {
     expect(pricingSlash!.status).toBe(301);
     expect(pricingSlash!.headers.get("Location")).toBe("/pricing?plan=pro");
     expect(pricingSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const compareCategorySlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/?category=seo_crawlers"),
+    );
+    expect(compareCategorySlash).not.toBeNull();
+    expect(compareCategorySlash!.status).toBe(301);
+    expect(compareCategorySlash!.headers.get("Location")).toBe("/compare?category=seo_crawlers");
+    expect(compareCategorySlash!.headers.get("Cache-Control")).toBe("private, no-store");
 
     const agenciesSlashHead = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/for-agencies/", { method: "HEAD" }),

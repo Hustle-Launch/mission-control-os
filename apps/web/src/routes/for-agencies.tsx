@@ -20,6 +20,7 @@ import { PlanEstimator } from "@/components/marketing/plan-estimator";
 import { OnboardingTimelineCard } from "@/components/marketing/onboarding-timeline-card";
 import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
 import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
+import { CompareCategoryQuickLinks } from "@/components/marketing/compare-category-quick-links";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -218,19 +219,29 @@ function ForAgenciesPage() {
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
               </div>
-              <div className="grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
-                {COMPARE_LIST.map((cmp) => (
-                  <Link
-                    key={cmp.slug}
-                    to={cmp.path}
-                    search={buildMarketingSearch(effectivePlan, "for_agencies")}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
-                  >
-                    <span className="truncate">{cmp.breadcrumbLabel}</span>
-                    <span className="sr-only"> comparison guide</span>
-                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                  </Link>
-                ))}
+              <CompareCategoryQuickLinks
+                selectedPlan={effectivePlan}
+                attributionSource="for_agencies"
+                className="border-t border-black/[0.06] pt-[12px] dark:border-white/10"
+              />
+              <div className="border-t border-black/[0.06] pt-[12px] dark:border-white/10">
+                <p className="text-[12px] font-semibold uppercase leading-[16px] tracking-[0.16em] text-zinc-600 dark:text-zinc-400">
+                  Direct stack comparisons ({COMPARE_LIST.length} buyer guides)
+                </p>
+                <div className="mt-[10px] grid w-full grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
+                  {COMPARE_LIST.map((cmp) => (
+                    <Link
+                      key={cmp.slug}
+                      to={cmp.path}
+                      search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    >
+                      <span className="truncate">{cmp.breadcrumbLabel}</span>
+                      <span className="sr-only"> comparison guide</span>
+                      <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

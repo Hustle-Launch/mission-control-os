@@ -8,6 +8,7 @@ import {
 } from "@/components/marketing/public-chrome";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
+import { CompareCategoryQuickLinks } from "@/components/marketing/compare-category-quick-links";
 import { useMarketingAuth } from "@/lib/marketing-auth";
 import {
   USE_CASE_LIST,
@@ -361,6 +362,11 @@ function UseCasesHubPage() {
                   Multi-Surface Preview <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
               </div>
+              <CompareCategoryQuickLinks
+                selectedPlan={search.plan ?? null}
+                attributionSource="use_cases"
+                className="border-t border-black/[0.06] pt-[14px] dark:border-white/10"
+              />
               <div className="flex w-full flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">
                 {auth.needsAgencySetup ? (
                   <Link

@@ -4,7 +4,13 @@
  * Uses relative imports so monorepo root `bun test` resolves cleanly without tsconfig path aliases.
  */
 
+import type { PlanId } from "../../convex/lib/plans";
 import { COMPARE_LIST, type CompareSlug, type CompareSpec } from "./marketing-content";
+import {
+  buildMarketingSearch,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
 
 export const COMPARE_FILTER_IDS = [
   "all",
@@ -16,16 +22,40 @@ export const COMPARE_FILTER_IDS = [
 
 export type CompareFilterId = (typeof COMPARE_FILTER_IDS)[number];
 
+/** Strictly allowlisted non-"all" `?category=` URL-query values for `/compare`. */
+export const COMPARE_CATEGORY_QUERY_IDS = [
+  "seo_crawlers",
+  "local_seo",
+  "crm_portals",
+  "social_delivery",
+] as const satisfies ReadonlyArray<Exclude<CompareFilterId, "all">>;
+
+export type CompareCategoryQueryId = (typeof COMPARE_CATEGORY_QUERY_IDS)[number];
+
 const COMPARE_FILTER_SET: ReadonlySet<string> = new Set(COMPARE_FILTER_IDS);
+const COMPARE_CATEGORY_QUERY_SET: ReadonlySet<string> = new Set(COMPARE_CATEGORY_QUERY_IDS);
 
 /** Verified destination anchor hash on every `/compare/*` guide for per-card migration quick jumps. */
 export const COMPARE_CARD_QUICK_JUMP_HASH = "migration" as const;
+
+/** Verified destination anchor hash on `/compare` for category-filtered deep links. */
+export const COMPARE_HUB_GRID_HASH = "comparisons" as const;
 
 export type CompareFilterGroup = {
   readonly id: CompareFilterId;
   readonly label: string;
   readonly summary: string;
   readonly slugs: ReadonlyArray<CompareSlug>;
+};
+
+export type CompareCategoryQueryGroup = Omit<CompareFilterGroup, "id"> & {
+  readonly id: CompareCategoryQueryId;
+};
+
+export type CompareHubSearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  category?: CompareCategoryQueryId;
 };
 
 export const COMPARE_FILTER_GROUPS: ReadonlyArray<CompareFilterGroup> = [
@@ -96,6 +126,63 @@ const ALL_COMPARE_SLUGS: ReadonlySet<string> = new Set<string>(
 /** Prototype-safe membership check against the closed `/compare` filter allowlist. */
 export function isCompareFilterId(value: unknown): value is CompareFilterId {
   return typeof value === "string" && COMPARE_FILTER_SET.has(value);
+}
+
+/**
+ * Strictly allowlist exact canonical lowercase non-"all" `?category=` query values.
+ * Rejects `"all"`, whitespace-padded or mixed-case strings, arrays, non-strings, and prototype keys.
+ */
+export function isCompareCategoryQueryId(value: unknown): value is CompareCategoryQueryId {
+  return typeof value === "string" && COMPARE_CATEGORY_QUERY_SET.has(value);
+}
+
+/** Normalize a raw `?category=` query value strictly fail-closed to a non-"all" ID or `null`. */
+export function normalizeCompareCategoryQuery(raw: unknown): CompareCategoryQueryId | null {
+  return isCompareCategoryQueryId(raw) ? raw : null;
+}
+
+/** Ordered list of the 4 non-"all" replaced-tool category groups for cross-page quick links. */
+export const COMPARE_CATEGORY_QUERY_GROUPS: ReadonlyArray<CompareCategoryQueryGroup> =
+  COMPARE_FILTER_GROUPS.filter((group): group is CompareCategoryQueryGroup =>
+    isCompareCategoryQueryId(group.id),
+  );
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/compare`.
+ * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`) and strictly allowlisted
+ * non-"all" `category`, discarding `"all"`, whitespace/mixed-case strings, arrays, unknown keys,
+ * and prototype-mutating payloads cleanly without echoing arbitrary input.
+ */
+export function validateCompareHubSearch(search: Record<string, unknown>): CompareHubSearch {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const rawCategory = Object.prototype.hasOwnProperty.call(search, "category")
+    ? search.category
+    : undefined;
+  const category = normalizeCompareCategoryQuery(rawCategory);
+  return {
+    ...base,
+    ...(category ? { category } : {}),
+  };
+}
+
+/**
+ * Build a cleanly typed TanStack Router search object for `/compare` containing only allowlisted
+ * `plan`, `src`, and optional non-"all" `category` (omitting `category` for `"all"` or invalid input).
+ */
+export function buildCompareHubSearch(
+  plan?: PlanId | null,
+  src?: PlanAttributionSource | null,
+  category?: CompareFilterId | null,
+): CompareHubSearch {
+  const base = buildMarketingSearch(plan, src);
+  const validCategory = normalizeCompareCategoryQuery(category);
+  return {
+    ...base,
+    ...(validCategory ? { category: validCategory } : {}),
+  };
 }
 
 /** Normalize any candidate filter value fail-closed to `"all"`. */

@@ -48,6 +48,7 @@ export const PLAN_ATTRIBUTION_SOURCES = [
   "for_agencies_checklist",
   "security",
   "security_inspector",
+  "security_rollout_bridge",
   "compare",
   "compare_estimator",
   "compare_stack",
@@ -107,12 +108,13 @@ export const ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE =
 
 /**
  * Closed-allowlist zero-PII attribution tokens bridging the First-Week Agency Rollout & ROI
- * strips on `/pricing` and `/use-cases` directly into `/for-agencies#onboarding-timeline`,
- * `/compare#roi-worksheet`, and `/sign-up`.
+ * strips on `/pricing`, `/use-cases`, and `/security` directly into `/for-agencies#onboarding-timeline`,
+ * `/docs#cli-builder`, `/docs#migration-checklist`, `/compare#roi-worksheet`, and `/sign-up`.
  */
 export const ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES = [
   "pricing_rollout_bridge",
   "use_cases_rollout_bridge",
+  "security_rollout_bridge",
 ] as const satisfies ReadonlyArray<PlanAttributionSource>;
 
 export type RolloutRoiBridgeAttributionSource =
@@ -173,6 +175,7 @@ export const PLAN_ATTRIBUTION_LABELS: Record<PlanAttributionSource, string> = {
   for_agencies_checklist: "Agency Launch Checklist",
   security: "Security Architecture",
   security_inspector: "Security Inspector",
+  security_rollout_bridge: "Security Rollout Bridge",
   compare: "Stack Comparisons",
   compare_estimator: "Compare Estimator",
   compare_stack: "Compare Stack Builder",

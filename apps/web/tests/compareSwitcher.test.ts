@@ -3,14 +3,21 @@ import { readFileSync } from "node:fs";
 import { PLANS } from "../convex/lib/plans";
 import { COMPARE_LIST, type CompareSlug } from "../src/lib/marketing-content";
 import {
+  buildCompareHubSearch,
   COMPARE_CARD_QUICK_JUMP_HASH,
+  COMPARE_CATEGORY_QUERY_GROUPS,
+  COMPARE_CATEGORY_QUERY_IDS,
   COMPARE_FILTER_GROUPS,
   COMPARE_FILTER_IDS,
+  COMPARE_HUB_GRID_HASH,
   filterCompares,
   getCompareFilterCount,
+  isCompareCategoryQueryId,
   isCompareFilterId,
   isCompareInFilter,
+  normalizeCompareCategoryQuery,
   normalizeCompareFilterId,
+  validateCompareHubSearch,
 } from "../src/lib/compare-switcher";
 
 const DOLLAR_RE = /\$\s*\d[\d,]*(?:\.\d+)?/g;
@@ -128,7 +135,114 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     }
   });
 
-  test("enforces SSR default 'all', accessible toolbar, zero-CLS summary, #migration bridges, and static hygiene", () => {
+  test("strictly allowlists non-'all' ?category= deep-links in validateCompareHubSearch & buildCompareHubSearch fail-closed", () => {
+    expect(COMPARE_HUB_GRID_HASH).toBe("comparisons");
+    expect(COMPARE_CATEGORY_QUERY_IDS).toEqual([
+      "seo_crawlers",
+      "local_seo",
+      "crm_portals",
+      "social_delivery",
+    ]);
+    expect(COMPARE_CATEGORY_QUERY_GROUPS.map((g) => g.id)).toEqual([...COMPARE_CATEGORY_QUERY_IDS]);
+
+    for (const id of COMPARE_CATEGORY_QUERY_IDS) {
+      expect(isCompareCategoryQueryId(id)).toBe(true);
+      expect(normalizeCompareCategoryQuery(id)).toBe(id);
+      expect(validateCompareHubSearch({ category: id })).toEqual({ category: id });
+      expect(
+        validateCompareHubSearch({ plan: "PRO", src: "pricing", category: id, rogue: "dropped" }),
+      ).toEqual({
+        plan: "pro",
+        src: "pricing",
+        category: id,
+      });
+      expect(
+        validateCompareHubSearch({ plan: "starter", from: "for_agencies", category: id }),
+      ).toEqual({
+        plan: "starter",
+        src: "for_agencies",
+        category: id,
+      });
+      expect(buildCompareHubSearch("pro", "use_cases", id)).toEqual({
+        plan: "pro",
+        src: "use_cases",
+        category: id,
+      });
+    }
+
+    // "all", whitespace, mixed/uppercase, arrays, unknown strings, non-strings, and prototype keys fail closed
+    const rejectedCategories: ReadonlyArray<unknown> = [
+      "all",
+      "ALL",
+      " seo_crawlers ",
+      "seo_crawlers ",
+      " seo_crawlers",
+      "SEO_CRAWLERS",
+      "Seo_Crawlers",
+      "Local_Seo",
+      ["seo_crawlers"],
+      ["seo_crawlers", "local_seo"],
+      "invalid-evil-param",
+      "<script>alert(1)</script>",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "hasOwnProperty",
+      "",
+      "   ",
+      null,
+      undefined,
+      123,
+      true,
+      {},
+      Object.create(null),
+    ];
+
+    for (const bad of rejectedCategories) {
+      expect(isCompareCategoryQueryId(bad)).toBe(false);
+      expect(normalizeCompareCategoryQuery(bad)).toBeNull();
+      const validated = validateCompareHubSearch({ plan: "pro", src: "pricing", category: bad });
+      expect(validated).toEqual({ plan: "pro", src: "pricing" });
+      expect("category" in validated).toBe(false);
+      const built = buildCompareHubSearch("pro", "pricing", bad as never);
+      expect(built).toEqual({ plan: "pro", src: "pricing" });
+      expect("category" in built).toBe(false);
+    }
+
+    // Case-variant keys, non-object/array inputs, null-prototype objects, and __proto__ JSON payloads
+    expect(validateCompareHubSearch({ CATEGORY: "seo_crawlers", plan: "pro" })).toEqual({
+      plan: "pro",
+    });
+    expect(validateCompareHubSearch(null as never)).toEqual({});
+    expect(validateCompareHubSearch(undefined as never)).toEqual({});
+    expect(validateCompareHubSearch(["seo_crawlers"] as never)).toEqual({});
+    expect(validateCompareHubSearch("seo_crawlers" as never)).toEqual({});
+
+    const nullProto = Object.assign(Object.create(null), {
+      plan: "enterprise",
+      src: "for_agencies",
+      category: "crm_portals",
+    }) as Record<string, unknown>;
+    const validatedNullProto = validateCompareHubSearch(nullProto);
+    expect(validatedNullProto).toEqual({
+      plan: "enterprise",
+      src: "for_agencies",
+      category: "crm_portals",
+    });
+    expect(Object.getPrototypeOf(validatedNullProto)).toBe(Object.prototype);
+
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"category":"seo_crawlers","plan":"pro","src":"pricing","polluted":true}}',
+    ) as Record<string, unknown>;
+    const sanitized = validateCompareHubSearch(protoPayload);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+  });
+
+  test("enforces SSR default 'all', URL-synced ?category= toolbar, quick links, #migration bridges, and static hygiene", () => {
     const switcherLibSrc = readFileSync(
       new URL("../src/lib/compare-switcher.ts", import.meta.url),
       "utf8",
@@ -139,6 +253,19 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     );
     const compareDetailSrc = readFileSync(
       new URL("../src/components/marketing/compare-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    const quickLinksSrc = readFileSync(
+      new URL("../src/components/marketing/compare-category-quick-links.tsx", import.meta.url),
+      "utf8",
+    );
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+    const pricingSrc = readFileSync(new URL("../src/routes/pricing.tsx", import.meta.url), "utf8");
+    const useCasesSrc = readFileSync(
+      new URL("../src/routes/use-cases.tsx", import.meta.url),
       "utf8",
     );
 
@@ -173,9 +300,10 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     for (const sink of forbiddenSinks) {
       expect(switcherLibSrc).not.toMatch(sink);
       expect(compareRouteSrc).not.toMatch(sink);
+      expect(quickLinksSrc).not.toMatch(sink);
     }
 
-    for (const src of [switcherLibSrc, compareRouteSrc, compareDetailSrc]) {
+    for (const src of [switcherLibSrc, compareRouteSrc, compareDetailSrc, quickLinksSrc]) {
       expect(PROSE_DOLLAR_RE.test(src)).toBe(false);
       expect(FABRICATED_ROI_PCT_RE.test(src)).toBe(false);
       expect(INTERNAL_METRICS_RE.test(src)).toBe(false);
@@ -192,9 +320,20 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(switcherLibSrc).not.toMatch(/from\s+["']react/);
     expect(switcherLibSrc).not.toContain("@/");
     expect(switcherLibSrc).toContain('from "./marketing-content"');
+    expect(switcherLibSrc).toContain('from "./plan-intent"');
 
-    // /compare route SSR-preserves all 8 cards ("all" default), toolbar a11y, keyboard nav, stacked summary & quick jump
-    expect(compareRouteSrc).toContain('useState<CompareFilterId>("all")');
+    // /compare route: fail-closed validateCompareHubSearch, static canonical /compare, URL-driven filter, zero scroll jump
+    expect(compareRouteSrc).toContain("validateSearch: validateCompareHubSearch");
+    expect(compareRouteSrc).toContain('path: "/compare"');
+    expect(compareRouteSrc).toContain('const activeFilter: CompareFilterId = search.category ?? "all";');
+    expect(compareRouteSrc).toContain("const navigate = Route.useNavigate();");
+    expect(compareRouteSrc).toContain("prevFilterRef");
+    expect(compareRouteSrc).toContain("hash: undefined");
+    expect(compareRouteSrc).toContain("hashScrollIntoView: false");
+    expect(compareRouteSrc).toContain("resetScroll: false");
+    expect(compareRouteSrc).toContain("replace: opts?.replace ?? false");
+    expect(compareRouteSrc).toContain("replace: true");
+    expect(compareRouteSrc).toContain('id="comparisons"');
     expect(compareRouteSrc).toContain('useState<string>("")');
     expect(compareRouteSrc).toContain('role="toolbar"');
     expect(compareRouteSrc).toContain("tabIndex={isActive ? 0 : -1}");
@@ -210,6 +349,26 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(compareRouteSrc).toContain("hash={COMPARE_CARD_QUICK_JUMP_HASH}");
     expect(compareRouteSrc).toContain("for {item.competitorsLabel}");
     expect(compareRouteSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
+
+    // CompareCategoryQuickLinks: explicit px typography, >= 44px tap targets, singularized SR text, mounted on 3 hub pages
+    expect(quickLinksSrc).toContain("COMPARE_CATEGORY_QUERY_GROUPS");
+    expect(quickLinksSrc).toContain("hash={COMPARE_HUB_GRID_HASH}");
+    expect(quickLinksSrc).toContain("buildCompareHubSearch(selectedPlan, attributionSource, group.id)");
+    expect(quickLinksSrc).toContain("min-h-[44px]");
+    expect(quickLinksSrc).toContain("whitespace-normal");
+    expect(quickLinksSrc).toContain('count === 1 ? "comparison" : "comparisons"');
+    expect(quickLinksSrc).toContain("focus-visible:outline-[#0284c7]");
+    expect(quickLinksSrc).toContain("dark:focus-visible:outline-sky-400");
+    expect(quickLinksSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
+
+    expect(forAgenciesSrc).toContain("<CompareCategoryQuickLinks");
+    expect(forAgenciesSrc).toContain('attributionSource="for_agencies"');
+    expect(forAgenciesSrc).toContain("COMPARE_LIST.map");
+    expect(pricingSrc).toContain("<CompareCategoryQuickLinks");
+    expect(pricingSrc).toContain('attributionSource="pricing"');
+    expect(pricingSrc).toContain("COMPARE_LIST.map");
+    expect(useCasesSrc).toContain("<CompareCategoryQuickLinks");
+    expect(useCasesSrc).toContain('attributionSource="use_cases"');
 
     // Stacked summary bar has zero interactive elements inside
     const summaryBlock = compareRouteSrc

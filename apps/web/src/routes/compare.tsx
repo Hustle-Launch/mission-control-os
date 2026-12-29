@@ -16,17 +16,18 @@ import {
   COMPARE_LIST,
 } from "@/lib/marketing-content";
 import {
+  buildCompareHubSearch,
   COMPARE_CARD_QUICK_JUMP_HASH,
   COMPARE_FILTER_GROUPS,
   getCompareFilterCount,
   isCompareInFilter,
+  validateCompareHubSearch,
   type CompareFilterId,
 } from "@/lib/compare-switcher";
 import { initialStaffSeatsForPlan } from "@/lib/plan-estimator";
 import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
-  validateStrictPlanSearch,
 } from "@/lib/plan-intent";
 import { buildCompareIndexJsonLd, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
@@ -34,7 +35,7 @@ import { PLANS } from "../../convex/lib/plans";
 const COMPARE_HUB_JSON_LD = buildCompareIndexJsonLd();
 
 export const Route = createFileRoute("/compare")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validateCompareHubSearch,
   head: () =>
     publicPageHead({
       title: COMPARE_HUB_META.title,
@@ -49,6 +50,7 @@ export const Route = createFileRoute("/compare")({
 
 function CompareHubPage() {
   const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
@@ -68,21 +70,41 @@ function CompareHubPage() {
   const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "compare", "compare");
   const hubCtaSearch = buildMarketingSearch(search.plan ?? null, topLevelSrc);
   const cardGuideSearch = buildMarketingSearch(search.plan ?? null, "compare");
-  const [activeFilter, setActiveFilter] = useState<CompareFilterId>("all");
+  const activeFilter: CompareFilterId = search.category ?? "all";
   const [filterAnnouncement, setFilterAnnouncement] = useState<string>("");
+  const prevFilterRef = useRef<CompareFilterId>(activeFilter);
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  function selectFilter(nextFilter: CompareFilterId, focusIndex?: number) {
-    setActiveFilter(nextFilter);
-    const group =
-      COMPARE_FILTER_GROUPS.find((g) => g.id === nextFilter) ?? COMPARE_FILTER_GROUPS[0]!;
-    const count = getCompareFilterCount(nextFilter);
-    setFilterAnnouncement(
-      `Showing ${count} ${count === 1 ? "comparison" : "comparisons"} in ${group.label}.`,
-    );
-    if (typeof focusIndex === "number") {
-      chipRefs.current[focusIndex]?.focus();
+  useEffect(() => {
+    if (prevFilterRef.current !== activeFilter) {
+      prevFilterRef.current = activeFilter;
+      const group =
+        COMPARE_FILTER_GROUPS.find((g) => g.id === activeFilter) ?? COMPARE_FILTER_GROUPS[0]!;
+      const count = getCompareFilterCount(activeFilter);
+      setFilterAnnouncement(
+        `Showing ${count} ${count === 1 ? "comparison" : "comparisons"} in ${group.label}.`,
+      );
     }
+  }, [activeFilter]);
+
+  function selectFilter(
+    nextFilter: CompareFilterId,
+    opts?: { focusIndex?: number; replace?: boolean },
+  ) {
+    if (typeof opts?.focusIndex === "number") {
+      chipRefs.current[opts.focusIndex]?.focus();
+    }
+    if (nextFilter === activeFilter) {
+      return;
+    }
+    void navigate({
+      to: "/compare",
+      search: (prev) => buildCompareHubSearch(prev.plan ?? null, prev.src ?? null, nextFilter),
+      hash: undefined,
+      hashScrollIntoView: false,
+      replace: opts?.replace ?? false,
+      resetScroll: false,
+    });
   }
 
   function handleChipKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -101,7 +123,7 @@ function CompareHubPage() {
       e.preventDefault();
       const targetGroup = COMPARE_FILTER_GROUPS[nextIndex];
       if (targetGroup) {
-        selectFilter(targetGroup.id, nextIndex);
+        selectFilter(targetGroup.id, { focusIndex: nextIndex, replace: true });
       }
     }
   }

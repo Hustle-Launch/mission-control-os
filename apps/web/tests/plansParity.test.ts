@@ -716,6 +716,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/components/marketing/markdown-export-panel.tsx",
       "../src/components/marketing/onboarding-timeline-card.tsx",
       "../src/components/marketing/rollout-roi-bridge-strip.tsx",
+      "../src/components/marketing/compare-category-quick-links.tsx",
       "../src/components/marketing/migration-readiness-checklist.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
@@ -876,6 +877,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#migration`");
     expect(llmsTxt).toContain("`#rollout-bridge`");
     expect(llmsTxt).toContain("`#onboarding-timeline`");
+    expect(llmsTxt).toContain("`?category=`");
     expect(llmsTxt).toContain("`All comparisons`");
     expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
     expect(llmsTxt).toContain("`Local SEO`");
@@ -913,6 +915,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     }
     for (const cleaned of llmsUrls) {
       expect(cleaned).not.toContain("#");
+      expect(cleaned).not.toContain("?");
       expect(allowedLlmsUrls.has(cleaned)).toBe(true);
     }
     for (const amt of llmsTxt.match(dollarAmountRe) ?? []) {
@@ -1043,11 +1046,12 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(41);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(42);
     expect(ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE).toBe("for_agencies_onboarding");
     expect(ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES).toEqual([
       "pricing_rollout_bridge",
       "use_cases_rollout_bridge",
+      "security_rollout_bridge",
     ]);
     expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toHaveLength(8);
     expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toEqual(
@@ -1229,6 +1233,9 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       expect(
         resolveWidgetAttributionSource(rolloutBridgeSrc, "compare_roi_worksheet", "compare"),
       ).toBe(rolloutBridgeSrc);
+      expect(resolveWidgetAttributionSource(rolloutBridgeSrc, "docs_cli_builder", "docs")).toBe(
+        rolloutBridgeSrc,
+      );
       expect(resolveWidgetAttributionSource(rolloutBridgeSrc, "docs_checklist", "docs")).toBe(
         rolloutBridgeSrc,
       );
@@ -1468,6 +1475,7 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "for_agencies_onboarding",
       "pricing_rollout_bridge",
       "use_cases_rollout_bridge",
+      "security_rollout_bridge",
       "pricing_roi_worksheet",
       "compare_roi_worksheet",
       "security",

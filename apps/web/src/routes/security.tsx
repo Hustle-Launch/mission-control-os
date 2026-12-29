@@ -6,6 +6,7 @@ import {
   PublicHeader,
 } from "@/components/marketing/public-chrome";
 import { SecurityInspectorWidget } from "@/components/marketing/security-inspector-widget";
+import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -152,6 +153,12 @@ function SecurityPage() {
                   className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   HTTP Headers
+                </a>
+                <a
+                  href="#rollout-bridge"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Rollout &amp; Migration
                 </a>
                 <a
                   href="#security-faq"
@@ -302,6 +309,14 @@ function SecurityPage() {
             </div>
           </div>
         </section>
+
+        {/* Compact First-Week Agency Rollout & Migration Bridge (#rollout-bridge) */}
+        <RolloutRoiBridgeStrip
+          auth={auth}
+          selectedPlan={search.plan ?? null}
+          attributionSource="security_rollout_bridge"
+          surface="security"
+        />
 
         {/* Visible SSR FAQ matching FAQPage JSON-LD 1:1 */}
         <FaqSection
