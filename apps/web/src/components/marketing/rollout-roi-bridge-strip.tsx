@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Terminal,
+  UsersRound,
 } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
@@ -21,7 +22,7 @@ import {
 } from "@/lib/onboarding-timeline";
 import { PLANS, type PlanId } from "../../../convex/lib/plans";
 
-type RolloutRoiBridgeSurface = "pricing" | "use_cases" | "security";
+type RolloutRoiBridgeSurface = "pricing" | "use_cases" | "security" | "docs";
 
 const ROLLOUT_BRIDGE_SOURCE_SET: ReadonlySet<string> = new Set(
   ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES,
@@ -34,6 +35,7 @@ const SURFACE_FALLBACK_ATTRIBUTION: Record<
   pricing: "pricing_rollout_bridge",
   use_cases: "use_cases_rollout_bridge",
   security: "security_rollout_bridge",
+  docs: "docs_rollout_bridge",
 };
 
 function resolveRolloutBridgeSource(
@@ -49,7 +51,7 @@ function resolveRolloutBridgeSource(
 
 /**
  * Crisp zero-login First-Week Agency Rollout & ROI Bridge section (`#rollout-bridge`)
- * mounted on `/pricing`, `/use-cases`, and `/security`.
+ * mounted on `/pricing`, `/use-cases`, `/security`, and `/docs`.
  *
  * - Reuses verified `PLANS` (`$99 / $299 / $699`, `3 / 15 / 100` staff seats) and
  *   `onboarding-timeline` Day 1 → Day 7 milestones without duplicating `#plan-estimator`
@@ -58,7 +60,7 @@ function resolveRolloutBridgeSource(
  *   all interactive `<Link>` controls remain strictly outside the `inert` overlap stack.
  * - Fail-closed closed-allowlist zero-PII `?plan=` / `?src=` attribution into
  *   `/for-agencies#onboarding-timeline`, `/docs#cli-builder`, `/docs#migration-checklist`,
- *   `/compare#roi-worksheet`, and `/sign-up`.
+ *   `/compare#roi-worksheet`, `/pricing#plan-estimator`, and `/sign-up`.
  * - Explicit pixel typography & spacing throughout (safe under 21px–28px `:root` font scaling),
  *   `>= 44px` tap targets, WCAG AA dark/light contrast, zero outbound network calls, zero PII.
  */
@@ -85,9 +87,16 @@ export function RolloutRoiBridgeStrip({
       ? `See how agencies roll out all core modules in one self-paced week before activating Stripe Checkout — with $0 external /portal users and $0 per-page local crawls on Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo).`
       : surface === "security"
         ? `Pair these enforced multi-tenant boundaries with a self-paced Day 1 → Day 7 agency rollout — run local Rust mc-agent crawls on your own hardware, walk the migration checklist, and compare flat Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo) economics.`
-        : `Ready to sequence these six workflows without halting client delivery? Preview the self-paced Day 1 → Day 7 rollout plan or plug your actual monthly tool invoices into the stack ROI worksheet.`;
+        : surface === "docs"
+          ? `Finished reviewing the local mc-agent CLI and launch readiness steps? Sequence your self-paced Day 1 → Day 7 agency rollout, size internal staff seats with $0 external /portal users, or model flat Starter ($${PLANS.starter.priceMonthly}/mo), Agency Pro ($${PLANS.pro.priceMonthly}/mo), and Enterprise ($${PLANS.enterprise.priceMonthly}/mo) stack ROI.`
+          : `Ready to sequence these six workflows without halting client delivery? Preview the self-paced Day 1 → Day 7 rollout plan or plug your actual monthly tool invoices into the stack ROI worksheet.`;
 
-  const sectionBorderClass = surface === "security" ? "border-t" : "border-b";
+  const sectionBorderClass =
+    surface === "security" || surface === "docs" ? "border-t" : "border-b";
+  const sectionBgClass =
+    surface === "docs"
+      ? "bg-[#FCFCF9] dark:bg-[#09090b]"
+      : "bg-[#f6f6f3] dark:bg-[#121214]";
 
   const primaryBridgeClass =
     "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
@@ -95,11 +104,28 @@ export function RolloutRoiBridgeStrip({
   const secondaryBridgeClass =
     "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
+  const authBridgeCta = auth.needsAgencySetup ? (
+    <Link to="/select-agency" search={ctaSearch} className={secondaryBridgeClass}>
+      <span>Finish agency setup</span>
+      <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+    </Link>
+  ) : auth.isReadySignedIn ? (
+    <Link to="/app" className={secondaryBridgeClass}>
+      <span>Open Cockpit</span>
+      <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+    </Link>
+  ) : (
+    <Link to="/sign-up" search={ctaSearch} className={secondaryBridgeClass}>
+      <span>Create agency — free</span>
+      <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+    </Link>
+  );
+
   return (
     <section
       id="rollout-bridge"
       aria-labelledby={`${baseId}-heading`}
-      className={`scroll-mt-28 lg:scroll-mt-20 ${sectionBorderClass} border-black/[0.06] bg-[#f6f6f3] px-[12px] py-[40px] sm:px-[24px] sm:py-[48px] lg:px-[32px] dark:border-white/10 dark:bg-[#121214] ${className}`}
+      className={`scroll-mt-28 lg:scroll-mt-20 ${sectionBorderClass} border-black/[0.06] ${sectionBgClass} px-[12px] py-[40px] sm:px-[24px] sm:py-[48px] lg:px-[32px] dark:border-white/10 ${className}`}
     >
       <div className="mx-auto max-w-[1040px]">
         <div className="min-w-0 rounded-[20px] border border-black/[0.08] bg-white p-[16px] shadow-sm sm:p-[24px] dark:border-white/10 dark:bg-zinc-900">
@@ -108,7 +134,7 @@ export function RolloutRoiBridgeStrip({
               <p className="inline-flex items-center gap-[6px] text-[11px] font-semibold uppercase leading-[16px] tracking-[0.22em] text-zinc-600 dark:text-zinc-400">
                 <CalendarRange className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 <span>
-                  {surface === "security"
+                  {surface === "security" || surface === "docs"
                     ? "First-week agency rollout & migration"
                     : "First-week rollout & stack ROI bridge"}
                 </span>
@@ -239,6 +265,43 @@ export function RolloutRoiBridgeStrip({
                 <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
               </Link>
             </div>
+          ) : surface === "docs" ? (
+            <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] border-t border-black/[0.06] pt-[16px] sm:grid-cols-2 lg:grid-cols-4 dark:border-white/10">
+              <Link
+                to="/for-agencies"
+                hash="onboarding-timeline"
+                search={ctaSearch}
+                className={primaryBridgeClass}
+              >
+                <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Day 1–7 Rollout Timeline</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+
+              <Link
+                to="/compare"
+                hash="roi-worksheet"
+                search={ctaSearch}
+                className={secondaryBridgeClass}
+              >
+                <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Stack ROI Worksheet</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+
+              <Link
+                to="/pricing"
+                hash="plan-estimator"
+                search={ctaSearch}
+                className={secondaryBridgeClass}
+              >
+                <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Seat &amp; Plan Estimator</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+
+              {authBridgeCta}
+            </div>
           ) : (
             <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] border-t border-black/[0.06] pt-[16px] sm:grid-cols-3 dark:border-white/10">
               <Link
@@ -263,22 +326,7 @@ export function RolloutRoiBridgeStrip({
                 <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
               </Link>
 
-              {auth.needsAgencySetup ? (
-                <Link to="/select-agency" search={ctaSearch} className={secondaryBridgeClass}>
-                  <span>Finish agency setup</span>
-                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                </Link>
-              ) : auth.isReadySignedIn ? (
-                <Link to="/app" className={secondaryBridgeClass}>
-                  <span>Open Cockpit</span>
-                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                </Link>
-              ) : (
-                <Link to="/sign-up" search={ctaSearch} className={secondaryBridgeClass}>
-                  <span>Create agency — free</span>
-                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
-                </Link>
-              )}
+              {authBridgeCta}
             </div>
           )}
         </div>

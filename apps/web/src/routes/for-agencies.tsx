@@ -21,6 +21,7 @@ import { OnboardingTimelineCard } from "@/components/marketing/onboarding-timeli
 import { StackConsolidationWidget } from "@/components/marketing/stack-consolidation-widget";
 import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
 import { CompareCategoryQuickLinks } from "@/components/marketing/compare-category-quick-links";
+import { UseCaseGoalQuickLinks } from "@/components/marketing/use-case-goal-quick-links";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
@@ -29,6 +30,7 @@ import {
   FOR_AGENCIES_FAQS,
   FOR_AGENCIES_PAGE_META,
   STACK_REPLACEMENTS,
+  USE_CASE_LIST,
 } from "@/lib/marketing-content";
 import { initialStaffSeatsForPlan, recommendAgencyPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
@@ -197,6 +199,33 @@ function ForAgenciesPage() {
                   </div>
                 </article>
               ))}
+            </div>
+
+            <div className="mt-[20px] flex flex-col gap-[12px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[16px] sm:p-[20px] dark:border-white/10 dark:bg-zinc-800/60">
+              <div className="flex flex-col items-start justify-between gap-[8px] sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold leading-[22px] text-zinc-900 dark:text-white">
+                    Workflow playbooks by starting agency goal ({USE_CASE_LIST.length} workflows)
+                  </h3>
+                  <p className="mt-[2px] text-[13px] leading-[20px] text-zinc-600 dark:text-zinc-300">
+                    Jump straight into pre-filtered SEO &amp; AEO audits, isolated Client Portal
+                    reporting, or Dual CRM &amp; multi-surface operations.
+                  </p>
+                </div>
+                <Link
+                  to="/use-cases"
+                  search={buildMarketingSearch(effectivePlan, "for_agencies")}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-[6px] text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  All {USE_CASE_LIST.length} workflows{" "}
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
+              <UseCaseGoalQuickLinks
+                selectedPlan={effectivePlan}
+                attributionSource="for_agencies"
+                className="border-t border-black/[0.06] pt-[12px] dark:border-white/10"
+              />
             </div>
 
             <div className="mt-[20px] flex flex-col gap-[12px] rounded-2xl border border-black/[0.08] bg-[#FCFCF9] p-[16px] sm:p-[20px] dark:border-white/10 dark:bg-zinc-800/60">

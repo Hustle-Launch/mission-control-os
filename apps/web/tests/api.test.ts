@@ -191,6 +191,8 @@ describe("security-headers middleware helpers", () => {
       "/pricing?plan=pro",
       "/for-agencies",
       "/use-cases",
+      "/use-cases?goal=seo_aeo",
+      "/use-cases?goal=seo_aeo&plan=pro&src=home",
       "/use-cases/local-seo-audits",
       "/use-cases/aeo-and-ai-search-audits",
       "/use-cases/agency-client-portal",
@@ -338,6 +340,33 @@ describe("security-headers middleware helpers", () => {
     ).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/for-agencies"))).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases"))).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases?goal=seo_aeo"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases?goal=seo_aeo&plan=pro&src=for_agencies"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases?goal=seo_aeo&__clerk_ticket=tok_123"),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases?goal=seo_aeo", { method: "POST" }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases?goal=seo_aeo", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits")),
     ).toBe(true);
@@ -553,6 +582,25 @@ describe("security-headers middleware helpers", () => {
     expect(compareCategorySlash!.status).toBe(301);
     expect(compareCategorySlash!.headers.get("Location")).toBe("/compare?category=seo_crawlers");
     expect(compareCategorySlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const useCasesGoalSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/?goal=seo_aeo"),
+    );
+    expect(useCasesGoalSlash).not.toBeNull();
+    expect(useCasesGoalSlash!.status).toBe(301);
+    expect(useCasesGoalSlash!.headers.get("Location")).toBe("/use-cases?goal=seo_aeo");
+    expect(useCasesGoalSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/use-cases/?goal=seo_aeo&__clerk_ticket=secret_tok"),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/use-cases/?goal=seo_aeo"),
+      ),
+    ).toBeNull();
 
     const agenciesSlashHead = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/for-agencies/", { method: "HEAD" }),

@@ -39,7 +39,7 @@ const ALLOWED_DOLLARS = new Set([
   `$${PLANS.enterprise.priceMonthly}`,
 ]);
 
-describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pricing, /use-cases, and /security)", () => {
+describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pricing, /use-cases, /security, and /docs)", () => {
   test("enforces static hygiene, explicit px typography, zero interactive controls in inert overlaps, and attributed CTAs", () => {
     const stripSrc = readFileSync(
       new URL("../src/components/marketing/rollout-roi-bridge-strip.tsx", import.meta.url),
@@ -51,6 +51,11 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
       "utf8",
     );
     const securitySrc = readFileSync(new URL("../src/routes/security.tsx", import.meta.url), "utf8");
+    const docsSrc = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
+    const planEstimatorSrc = readFileSync(
+      new URL("../src/components/marketing/plan-estimator.tsx", import.meta.url),
+      "utf8",
+    );
     const timelineCardSrc = readFileSync(
       new URL("../src/components/marketing/onboarding-timeline-card.tsx", import.meta.url),
       "utf8",
@@ -108,13 +113,15 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
       expect(ALLOWED_DOLLARS.has(amt.replace(/\s+/g, ""))).toBe(true);
     }
 
-    // Anchor, scroll offset, attributed bridges, security 4-link grid, and 3-branch auth CTA (including search-free /app)
+    // Anchor, scroll offset, attributed bridges, security/docs 4-link grids, alternating docs surface bg, and 3-branch auth CTA (including search-free /app)
     expect(stripSrc).toContain('id="rollout-bridge"');
     expect(stripSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
-    expect(stripSrc).toContain('surface === "security" ? "border-t" : "border-b"');
+    expect(stripSrc).toContain('surface === "security" || surface === "docs" ? "border-t" : "border-b"');
+    expect(stripSrc).toContain('"bg-[#FCFCF9] dark:bg-[#09090b]"');
     expect(stripSrc).toContain("whitespace-normal");
     expect(stripSrc).toContain("ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES");
     expect(stripSrc).toContain('security: "security_rollout_bridge"');
+    expect(stripSrc).toContain('docs: "docs_rollout_bridge"');
     expect(stripSrc).toContain('to="/for-agencies"');
     expect(stripSrc).toContain('hash="onboarding-timeline"');
     expect(stripSrc).toContain('to="/docs"');
@@ -122,6 +129,8 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
     expect(stripSrc).toContain('hash="migration-checklist"');
     expect(stripSrc).toContain('to="/compare"');
     expect(stripSrc).toContain('hash="roi-worksheet"');
+    expect(stripSrc).toContain('to="/pricing"');
+    expect(stripSrc).toContain('hash="plan-estimator"');
     expect(stripSrc).toContain('to="/select-agency"');
     expect(stripSrc).toContain('to="/app"');
     expect(stripSrc).not.toMatch(/to="\/app"\s+search=/);
@@ -185,6 +194,30 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
     expect(navHeadersPos).toBeGreaterThan(-1);
     expect(navBridgePos).toBeGreaterThan(navHeadersPos);
     expect(navFaqPos).toBeGreaterThan(navBridgePos);
+
+    // Mounted on /docs between <MigrationReadinessChecklist and #docs-faq, with matching hero nav document order
+    expect(docsSrc).toContain("<RolloutRoiBridgeStrip");
+    expect(docsSrc).toContain('attributionSource="docs_rollout_bridge"');
+    expect(docsSrc).toContain('surface="docs"');
+    expect(docsSrc).toContain("selectedPlan={effectivePlan}");
+    const docsChecklistPos = docsSrc.indexOf("<MigrationReadinessChecklist");
+    const docsBridgePos = docsSrc.indexOf("<RolloutRoiBridgeStrip");
+    const docsFaqPos = docsSrc.indexOf('id="docs-faq"');
+    expect(docsChecklistPos).toBeGreaterThan(-1);
+    expect(docsBridgePos).toBeGreaterThan(docsChecklistPos);
+    expect(docsFaqPos).toBeGreaterThan(docsBridgePos);
+
+    const docsNavChecklistPos = docsSrc.indexOf('href="#migration-checklist"');
+    const docsNavBridgePos = docsSrc.indexOf('href="#rollout-bridge"');
+    const docsNavFaqPos = docsSrc.indexOf('href="#docs-faq"');
+    expect(docsNavChecklistPos).toBeGreaterThan(-1);
+    expect(docsNavBridgePos).toBeGreaterThan(docsNavChecklistPos);
+    expect(docsNavFaqPos).toBeGreaterThan(docsNavBridgePos);
+
+    // PlanEstimator on /pricing preserves incoming docs_rollout_bridge attribution fail-closed
+    expect(planEstimatorSrc).toContain("resolveWidgetAttributionSource");
+    expect(planEstimatorSrc).toContain("incomingAttributionSource");
+    expect(pricingSrc).toContain('genericHubSource="pricing"');
 
     // OnboardingTimelineCard on /for-agencies preserves incoming bridge attribution fail-closed
     expect(timelineCardSrc).toContain("resolveWidgetAttributionSource");

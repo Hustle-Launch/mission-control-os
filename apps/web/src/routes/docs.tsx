@@ -16,6 +16,7 @@ import {
 import { FaqSection } from "@/components/marketing/faq-section";
 import { McAgentCliBuilder } from "@/components/marketing/mc-agent-cli-builder";
 import { MigrationReadinessChecklist } from "@/components/marketing/migration-readiness-checklist";
+import { RolloutRoiBridgeStrip } from "@/components/marketing/rollout-roi-bridge-strip";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import {
   DOCS_CLI_COMMANDS,
@@ -228,6 +229,12 @@ function DocsPage() {
                   Launch Checklist
                 </a>
                 <a
+                  href="#rollout-bridge"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  Rollout &amp; ROI
+                </a>
+                <a
                   href="#docs-faq"
                   className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-black/10 bg-white px-[14px] text-[12px] font-medium leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
@@ -426,6 +433,14 @@ function DocsPage() {
           secondaryTarget="pricing"
           onPlanChange={setSelectedPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
+        />
+
+        {/* Compact First-Week Agency Rollout & Migration Bridge (#rollout-bridge) */}
+        <RolloutRoiBridgeStrip
+          auth={auth}
+          selectedPlan={effectivePlan}
+          attributionSource="docs_rollout_bridge"
+          surface="docs"
         />
 
         {/* Visible SSR FAQ matching FAQPage JSON-LD 1:1 */}

@@ -35,6 +35,7 @@ import {
 import {
   buildMarketingSearch,
   normalizePlanAttributionSource,
+  resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import type { PlanId } from "../../../convex/lib/plans";
@@ -49,6 +50,8 @@ export function PlanEstimator({
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = null,
+  incomingAttributionSource = null,
+  genericHubSource = null,
   showPricingLink = false,
   showRoiWorksheetLink = false,
   hasAdjacentRoiWorksheet = false,
@@ -62,6 +65,8 @@ export function PlanEstimator({
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource | null;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   showPricingLink?: boolean;
   showRoiWorksheetLink?: boolean;
   hasAdjacentRoiWorksheet?: boolean;
@@ -227,7 +232,14 @@ export function PlanEstimator({
     }
   }
 
-  const safeAttributionSource = normalizePlanAttributionSource(attributionSource);
+  const defaultWidgetSource = normalizePlanAttributionSource(attributionSource);
+  const safeAttributionSource = defaultWidgetSource
+    ? resolveWidgetAttributionSource(
+        incomingAttributionSource,
+        defaultWidgetSource,
+        genericHubSource,
+      )
+    : normalizePlanAttributionSource(incomingAttributionSource);
   const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
   const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
   const markdownPanelId = `${baseId}-markdown-panel`;

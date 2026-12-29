@@ -137,6 +137,8 @@ function PricingPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="pricing_estimator"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="pricing"
           showRoiWorksheetLink
           hasAdjacentRoiWorksheet
           onPlanChange={setEstimatorPlan}

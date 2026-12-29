@@ -717,6 +717,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
       "../src/components/marketing/onboarding-timeline-card.tsx",
       "../src/components/marketing/rollout-roi-bridge-strip.tsx",
       "../src/components/marketing/compare-category-quick-links.tsx",
+      "../src/components/marketing/use-case-goal-quick-links.tsx",
       "../src/components/marketing/migration-readiness-checklist.tsx",
     ]) {
       const src = readFileSync(new URL(relSource, import.meta.url), "utf8");
@@ -878,6 +879,7 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`#rollout-bridge`");
     expect(llmsTxt).toContain("`#onboarding-timeline`");
     expect(llmsTxt).toContain("`?category=`");
+    expect(llmsTxt).toContain("`?goal=`");
     expect(llmsTxt).toContain("`All comparisons`");
     expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
     expect(llmsTxt).toContain("`Local SEO`");
@@ -1046,12 +1048,13 @@ describe("isPlanId, normalizePlanIntent, resolvePlanSeats & computeAuthoritative
 
 describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWithPlan, buildAuthPath & session reconciliation", () => {
   test("closed-allowlist PlanAttributionSource accepts allowlisted IDs only and drops PII/XSS/prototype keys fail-closed", () => {
-    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(42);
+    expect(PLAN_ATTRIBUTION_SOURCES).toHaveLength(43);
     expect(ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE).toBe("for_agencies_onboarding");
     expect(ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES).toEqual([
       "pricing_rollout_bridge",
       "use_cases_rollout_bridge",
       "security_rollout_bridge",
+      "docs_rollout_bridge",
     ]);
     expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toHaveLength(8);
     expect(COMPARE_MIGRATION_BRIDGE_SOURCES).toEqual(
@@ -1239,6 +1242,9 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       expect(resolveWidgetAttributionSource(rolloutBridgeSrc, "docs_checklist", "docs")).toBe(
         rolloutBridgeSrc,
       );
+      expect(
+        resolveWidgetAttributionSource(rolloutBridgeSrc, "pricing_estimator", "pricing"),
+      ).toBe(rolloutBridgeSrc);
       expect(
         validateStrictPlanSearch({ plan: "pro", src: rolloutBridgeSrc, extra: "dropped" }),
       ).toEqual({ plan: "pro", src: rolloutBridgeSrc });
@@ -1476,6 +1482,7 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
       "pricing_rollout_bridge",
       "use_cases_rollout_bridge",
       "security_rollout_bridge",
+      "docs_rollout_bridge",
       "pricing_roi_worksheet",
       "compare_roi_worksheet",
       "security",

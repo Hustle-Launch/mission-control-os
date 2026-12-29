@@ -3,6 +3,7 @@ import { STATIONS } from "@/components/landing/stations";
 import { PublicFooter, PublicHeader } from "@/components/marketing/public-chrome";
 import { PortalSeatRoiCard } from "@/components/marketing/portal-seat-roi-card";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
+import { UseCaseGoalQuickLinks } from "@/components/marketing/use-case-goal-quick-links";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { LANDING_FAQS } from "@/lib/marketing-content";
@@ -818,6 +819,12 @@ function Landing() {
                   </article>
                 ))}
               </div>
+              <UseCaseGoalQuickLinks
+                selectedPlan={null}
+                attributionSource="home"
+                centered
+                className="mt-[20px] border-t border-black/[0.06] pt-[16px] dark:border-white/10"
+              />
               <div className="mt-5 flex flex-wrap items-center justify-center gap-5 text-center">
                 <Link
                   to="/use-cases"
