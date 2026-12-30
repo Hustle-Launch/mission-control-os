@@ -273,7 +273,7 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(normalizeCompareLocationsQuery(MAX_CLIENT_LOCATIONS)).toBe(500);
     expect(normalizeCompareLocationsQuery("500")).toBe(500);
 
-    // Combined plan, src, category, seats, locations, and unknown/PII-key stripping
+    // Combined plan, src, category, seats, locations, tools, and unknown/PII-key stripping
     expect(
       validateCompareHubSearch({
         plan: "PRO",
@@ -281,6 +281,7 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
         category: "local_seo",
         seats: 12,
         locations: "25",
+        tools: "delivery_pm,seo_crawler",
         seo_crawler: 500,
         hourlyRateUsd: 150,
         email: "pii@agency.example",
@@ -291,11 +292,13 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
       category: "local_seo",
       seats: 12,
       locations: 25,
+      tools: "seo_crawler,delivery_pm",
     });
     expect(
       buildCompareHubSearch("pro", "pricing_roi_worksheet", "seo_crawlers", {
         seats: 12,
         locations: "25",
+        tools: ["delivery_pm", "seo_crawler", "delivery_pm"],
       }),
     ).toEqual({
       plan: "pro",
@@ -303,12 +306,37 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
       category: "seo_crawlers",
       seats: 12,
       locations: 25,
+      tools: "seo_crawler,delivery_pm",
     });
     expect(buildCompareHubSearch("pro", "compare", "all", { seats: 20 })).toEqual({
       plan: "pro",
       src: "compare",
       seats: 20,
     });
+
+    // Reject duplicate, unknown, whitespace, oversized, array, control-char & prototype `?tools=` payloads on /compare
+    for (const badTools of [
+      "",
+      "seo_crawler,seo_crawler",
+      "seo_crawler,evil",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      " seo_crawler ",
+      "SEO_CRAWLER",
+      ["seo_crawler"],
+      "a".repeat(200),
+      "seo_crawler\x00",
+    ]) {
+      const validatedTools = validateCompareHubSearch({
+        plan: "pro",
+        seats: 12,
+        tools: badTools,
+      });
+      expect(validatedTools).toEqual({ plan: "pro", seats: 12 });
+      expect("tools" in validatedTools).toBe(false);
+    }
 
     const rejectedInts: ReadonlyArray<unknown> = [
       0,
@@ -547,6 +575,9 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(compareRouteSrc).toContain("validateCompareHubSearch(Route.useSearch()");
     expect(compareRouteSrc).toContain("prevUrlSeatsRef");
     expect(compareRouteSrc).toContain("validateCompareHubSearch(prev");
+    expect(compareRouteSrc).toContain("tools: safePrev.tools");
+    expect(compareRouteSrc).toContain('shareRoute="/compare"');
+    expect(compareRouteSrc).toContain("initialToolIds={initialStackTools}");
     expect(compareRouteSrc).toContain("initialClientLocations={search.locations ?? null}");
     expect(compareRouteSrc).toContain("activeCategory={search.category ?? null}");
     expect(compareRouteSrc).toContain('path: "/compare"');

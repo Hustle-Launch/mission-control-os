@@ -26,6 +26,7 @@ import {
   validatePricingSearch,
 } from "@/lib/plan-estimator";
 import { buildMarketingSearch } from "@/lib/plan-intent";
+import { buildForAgenciesSearch } from "@/lib/stack-consolidation";
 import { buildPricingJsonLd, publicPageHead } from "@/lib/seo";
 import type { PlanId } from "../../convex/lib/plans";
 
@@ -75,6 +76,7 @@ function PricingPage() {
     }
   }, [search.plan, search.seats]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
+  const hasConfiguredSeats = search.seats !== undefined || estimatorPlan !== null;
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -320,7 +322,11 @@ function PricingPage() {
                   <Link
                     to="/for-agencies"
                     hash="stack-consolidation"
-                    search={buildMarketingSearch(effectivePlan, "pricing")}
+                    search={buildForAgenciesSearch({
+                      plan: effectivePlan,
+                      src: "pricing",
+                      ...(hasConfiguredSeats ? { seats: sharedStaffSeats } : {}),
+                    })}
                     className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     Stack Consolidation Builder{" "}

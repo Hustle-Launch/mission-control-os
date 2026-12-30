@@ -192,12 +192,15 @@ describe("security-headers middleware helpers", () => {
       "/pricing?seats=12&clients=40",
       "/pricing?seats=12&clients=40&plan=pro&src=pricing_estimator",
       "/for-agencies",
+      "/for-agencies?seats=12&tools=seo_crawler,dual_crm",
+      "/for-agencies?seats=12&tools=seo_crawler%2Cdual_crm&src=for_agencies_stack",
       "/use-cases",
       "/use-cases?goal=seo_aeo",
       "/use-cases?goal=seo_aeo&plan=pro&src=home",
       "/use-cases/local-seo-audits",
       "/use-cases/aeo-and-ai-search-audits",
       "/use-cases/agency-client-portal",
+      "/use-cases/agency-client-portal?seats=30&plan=enterprise&src=home",
       "/use-cases/dual-agency-and-client-crm",
       "/use-cases/social-approvals-and-reporting",
       "/use-cases/multi-surface-agency-operations",
@@ -207,6 +210,8 @@ describe("security-headers middleware helpers", () => {
       "/compare?category=seo_crawlers&plan=pro&src=pricing",
       "/compare?seats=12&locations=25",
       "/compare?seats=12&locations=25&category=seo_crawlers&src=compare_roi_worksheet",
+      "/compare?seats=12&tools=seo_crawler,dual_crm",
+      "/compare?seats=12&tools=seo_crawler%2Cdual_crm&src=compare_stack",
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
       "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
@@ -410,6 +415,59 @@ describe("security-headers middleware helpers", () => {
       ),
     ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/for-agencies"))).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler,dual_crm"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler%2Cdual_crm&src=for_agencies_stack",
+          { method: "HEAD" },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler,dual_crm&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler,dual_crm", {
+          method: "POST",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler,dual_crm", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?seats=12&tools=seo_crawler%2Cdual_crm"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/agency-client-portal?seats=30&plan=enterprise&src=home",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/agency-client-portal?seats=30&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases"))).toBe(true);
     expect(
       shouldSkipClerkMiddleware(
@@ -734,6 +792,69 @@ describe("security-headers middleware helpers", () => {
     expect(agenciesSlashHead!.status).toBe(301);
     expect(agenciesSlashHead!.headers.get("Location")).toBe("/for-agencies");
     expect(agenciesSlashHead!.headers.get("Cache-Control")).toBe("public, max-age=300");
+
+    const agenciesStackSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler,dual_crm"),
+    );
+    expect(agenciesStackSlash).not.toBeNull();
+    expect(agenciesStackSlash!.status).toBe(301);
+    expect(agenciesStackSlash!.headers.get("Location")).toBe(
+      "/for-agencies?seats=12&tools=seo_crawler,dual_crm",
+    );
+    expect(agenciesStackSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler%2Cdual_crm&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler,dual_crm", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler,dual_crm", {
+          method: "POST",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/for-agencies/?seats=12&tools=seo_crawler"),
+      ),
+    ).toBeNull();
+
+    const compareToolsSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/?seats=12&tools=seo_crawler%2Cdual_crm"),
+    );
+    expect(compareToolsSlash).not.toBeNull();
+    expect(compareToolsSlash!.status).toBe(301);
+    expect(compareToolsSlash!.headers.get("Location")).toBe(
+      "/compare?seats=12&tools=seo_crawler%2Cdual_crm",
+    );
+    expect(compareToolsSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const portalUseCaseSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/use-cases/agency-client-portal/?seats=30"),
+    );
+    expect(portalUseCaseSlash).not.toBeNull();
+    expect(portalUseCaseSlash!.status).toBe(301);
+    expect(portalUseCaseSlash!.headers.get("Location")).toBe(
+      "/use-cases/agency-client-portal?seats=30",
+    );
+    expect(portalUseCaseSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/agency-client-portal/?seats=30&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
 
     const compareCleanSlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/compare/"),

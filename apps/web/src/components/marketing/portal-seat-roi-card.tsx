@@ -10,13 +10,16 @@ import {
   UsersRound,
 } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
+import { buildCompareHubSearch } from "@/lib/compare-switcher";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
+import { buildPricingHubSearch } from "@/lib/plan-estimator";
 import {
   buildMarketingSearch,
   HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
   normalizePlanAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
+import { buildPortalUseCaseSearch } from "@/lib/portal-crawl-preview";
 import {
   clampPortalClientStakeholders,
   DEFAULT_PORTAL_ROI_PRESET_ID,
@@ -123,6 +126,20 @@ export function PortalSeatRoiCard({
   const safeAttributionSource =
     normalizePlanAttributionSource(attributionSource) ?? HOME_PORTAL_ROI_ATTRIBUTION_SOURCE;
   const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
+  // Strictly carry bounded staff seats (3 | 10 | 30) — NEVER client stakeholder counts or PII in URLs
+  const compareRoiSearch = buildCompareHubSearch(evaluation.planId, safeAttributionSource, null, {
+    seats: evaluation.staffSeats,
+  });
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: evaluation.planId,
+    src: safeAttributionSource,
+    seats: evaluation.staffSeats,
+  });
+  const portalPreviewSearch = buildPortalUseCaseSearch({
+    plan: evaluation.planId,
+    src: safeAttributionSource,
+    seats: evaluation.staffSeats,
+  });
 
   function buildEvaluationAnnouncement(
     nextEval: ReturnType<typeof evaluatePortalSeatRoiPreset>,
@@ -234,7 +251,7 @@ export function PortalSeatRoiCard({
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const bridgeLinkClass =
-    "inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "inline-flex min-h-[44px] w-full max-w-full items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
   const sliderValueText =
     clientStakeholders === 1
@@ -659,16 +676,17 @@ export function PortalSeatRoiCard({
             />
           </div>
 
-          {/* Row 4: Attributed Zero-PII Bridges into /use-cases/agency-client-portal#portal-preview & /compare#roi-worksheet */}
-          <div className="mt-[16px] flex flex-col items-stretch justify-between gap-[10px] border-t border-black/[0.06] pt-[14px] sm:flex-row sm:flex-wrap sm:items-center dark:border-white/10">
+          {/* Row 4: Attributed Zero-PII ?seats= Bridges into /use-cases/agency-client-portal#portal-preview, /compare#roi-worksheet & /pricing#plan-estimator */}
+          <div className="mt-[16px] flex flex-col gap-[10px] border-t border-black/[0.06] pt-[14px] dark:border-white/10">
             <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-300">
-              Want to test the client view or plug in your actual monthly tool invoices?
+              Carry your modeled staff seat count straight into the isolated client view, full stack
+              ROI worksheet, or seat estimator:
             </p>
             <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">
               <Link
                 to="/use-cases/agency-client-portal"
                 hash="portal-preview"
-                search={ctaSearch}
+                search={portalPreviewSearch}
                 className={bridgeLinkClass}
               >
                 <Eye className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -678,11 +696,21 @@ export function PortalSeatRoiCard({
               <Link
                 to="/compare"
                 hash="roi-worksheet"
-                search={ctaSearch}
+                search={compareRoiSearch}
                 className={bridgeLinkClass}
               >
                 <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                 <span>Calculate full stack ROI</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/pricing"
+                hash="plan-estimator"
+                search={pricingEstimatorSearch}
+                className={bridgeLinkClass}
+              >
+                <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Estimate seats on Pricing</span>
                 <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
               </Link>
             </div>

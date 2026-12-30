@@ -3,14 +3,15 @@ import { PortalCrawlPreviewWidget } from "@/components/marketing/portal-crawl-pr
 import { UseCaseDetailView } from "@/components/marketing/use-case-detail-view";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { USE_CASE_SPECS } from "@/lib/marketing-content";
-import { validateStrictPlanSearch } from "@/lib/plan-intent";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
+import { validatePortalUseCaseSearch } from "@/lib/portal-crawl-preview";
 import { buildUseCaseDetailJsonLd, publicPageHead } from "@/lib/seo";
 
 const SPEC = USE_CASE_SPECS["agency-client-portal"];
 const JSON_LD = buildUseCaseDetailJsonLd("agency-client-portal");
 
 export const Route = createFileRoute("/use-cases_/agency-client-portal")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validatePortalUseCaseSearch,
   head: () =>
     publicPageHead({
       title: SPEC.metaTitle,
@@ -24,20 +25,25 @@ export const Route = createFileRoute("/use-cases_/agency-client-portal")({
 });
 
 function AgencyClientPortalUseCasePage() {
-  const search = Route.useSearch();
+  // Re-validate through validatePortalUseCaseSearch so rejected query keys from __root's
+  // parentSearch merge can never leak into route state.
+  const search = validatePortalUseCaseSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
+  const effectiveSelectedPlan =
+    search.seats !== undefined ? recommendAgencyPlan(search.seats).planId : (search.plan ?? null);
   return (
     <UseCaseDetailView
       spec={SPEC}
       auth={auth}
-      selectedPlan={search.plan ?? null}
+      selectedPlan={effectiveSelectedPlan}
       previewSlot={
         <PortalCrawlPreviewWidget
           auth={auth}
           sectionId="portal-preview"
           defaultTab="shared_findings"
-          selectedPlan={search.plan ?? null}
+          selectedPlan={effectiveSelectedPlan}
+          initialSeats={search.seats ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="use_case_portal_preview"

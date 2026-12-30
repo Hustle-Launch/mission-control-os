@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { PLANS } from "../convex/lib/plans";
 import {
   buildPortalSharedFindingsCsv,
+  buildPortalUseCaseSearch,
   doesFindingMatchFilter,
   isPortalPreviewTab,
   isPreviewSeverityFilter,
@@ -17,7 +18,9 @@ import {
   PREVIEW_SAMPLE_CLIENT,
   PREVIEW_SEVERITY_FILTERS,
   PREVIEW_SHARED_FINDINGS,
+  resolvePortalPreviewForwardedSeats,
   resolvePreviewInitialPlan,
+  validatePortalUseCaseSearch,
 } from "../src/lib/portal-crawl-preview";
 
 describe("Interactive pure-client Client Portal & Local Crawl Preview logic", () => {
@@ -122,6 +125,74 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
     expect(hardened).toContain("' +https://northridge-dental.example/");
   });
 
+  test("validates bounded ?seats= pass-through for /use-cases/agency-client-portal and reconciles tier switches fail-closed", () => {
+    expect(
+      validatePortalUseCaseSearch({
+        plan: "ENTERPRISE",
+        src: "home",
+        seats: "30",
+        clients: 120,
+        stakeholders: 120,
+        locations: 25,
+        tools: "seo_crawler",
+        email: "owner@agency.example",
+      }),
+    ).toEqual({
+      plan: "enterprise",
+      src: "home",
+      seats: 30,
+    });
+    expect(validatePortalUseCaseSearch({ seats: 1 })).toEqual({ seats: 1 });
+    expect(validatePortalUseCaseSearch({ seats: 500 })).toEqual({ seats: 500 });
+    expect(validatePortalUseCaseSearch(null as never)).toEqual({});
+    expect(validatePortalUseCaseSearch(["30"] as never)).toEqual({});
+
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"seats":30,"plan":"enterprise","src":"home","polluted":true}}',
+    ) as Record<string, unknown>;
+    const sanitized = validatePortalUseCaseSearch(protoPayload);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+
+    for (const bad of [
+      0,
+      -5,
+      "012",
+      "12.5",
+      "1e2",
+      501,
+      " 30 ",
+      [30],
+      "__proto__",
+      "constructor",
+      "toString",
+      null,
+      undefined,
+      true,
+    ]) {
+      expect(validatePortalUseCaseSearch({ plan: "pro", seats: bad })).toEqual({ plan: "pro" });
+      expect(buildPortalUseCaseSearch({ plan: "pro", seats: bad })).toEqual({ plan: "pro" });
+    }
+
+    expect(buildPortalUseCaseSearch({ plan: "enterprise", src: "home", seats: 30 })).toEqual({
+      plan: "enterprise",
+      src: "home",
+      seats: 30,
+    });
+    expect(buildPortalUseCaseSearch(null)).toEqual({});
+    expect(buildPortalUseCaseSearch(protoPayload as never)).toEqual({});
+
+    // Tier-switch reconciliation prevents forwarding stale seats=30 with plan=starter
+    expect(resolvePortalPreviewForwardedSeats(null, "pro")).toBeNull();
+    expect(resolvePortalPreviewForwardedSeats("bad", "enterprise")).toBeNull();
+    expect(resolvePortalPreviewForwardedSeats(30, "enterprise")).toBe(30);
+    expect(resolvePortalPreviewForwardedSeats(30, "starter")).toBe(3);
+    expect(resolvePortalPreviewForwardedSeats(30, "pro")).toBe(5);
+    expect(resolvePortalPreviewForwardedSeats(10, "pro")).toBe(10);
+    expect(resolvePortalPreviewForwardedSeats(10, "enterprise")).toBe(25);
+  });
+
   test("contains zero Convex/Clerk/Stripe runtime imports, zero network calls, zero XSS sinks, and zero leaked prices/WRR/client names", () => {
     const allowedDollarFigures = new Set([
       "$0",
@@ -165,10 +236,15 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
       expect(src).not.toMatch(/convex\/_generated/);
       expect(src).not.toMatch(/from\s+["']stripe["']/);
       expect(src).not.toMatch(/\bfetch\s*\(/);
+      expect(src).not.toMatch(/\b(?:window|globalThis|self|document)\.location\b/);
+      expect(src).not.toMatch(/\bdocument\.execCommand\b/);
       expect(src).not.toContain("dangerouslySetInnerHTML");
       expect(src).not.toContain("innerHTML");
       expect(src).not.toContain('inert=""');
     }
+
+    const libSrc = readFileSync(new URL("../src/lib/portal-crawl-preview.ts", import.meta.url), "utf8");
+    expect(libSrc).not.toContain("@/");
 
     const widgetSrc = readFileSync(
       new URL("../src/components/marketing/portal-crawl-preview-widget.tsx", import.meta.url),
@@ -180,6 +256,12 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
     expect(widgetSrc).toContain("inert={activeTab !==");
     expect(widgetSrc).toContain('to="/compare"');
     expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain('to="/pricing"');
+    expect(widgetSrc).toContain('hash="plan-estimator"');
+    expect(widgetSrc).toContain("buildCompareHubSearch");
+    expect(widgetSrc).toContain("buildPricingHubSearch");
+    expect(widgetSrc).toContain("resolvePortalPreviewForwardedSeats");
+    expect(widgetSrc).toContain("prevInitialSeatsRef");
     expect(widgetSrc).toContain("Benchmark your stack ROI");
     expect(widgetSrc).toContain("resolveWidgetAttributionSource");
     expect(widgetSrc).toContain("incomingAttributionSource");
@@ -193,6 +275,9 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
       new URL("../src/routes/use-cases_.agency-client-portal.tsx", import.meta.url),
       "utf8",
     );
+    expect(portalUseCaseRouteSrc).toContain("validateSearch: validatePortalUseCaseSearch");
+    expect(portalUseCaseRouteSrc).toContain("validatePortalUseCaseSearch(Route.useSearch()");
+    expect(portalUseCaseRouteSrc).toContain("initialSeats={search.seats ?? null}");
     expect(portalUseCaseRouteSrc).toContain("incomingAttributionSource={search.src ?? null}");
     expect(portalUseCaseRouteSrc).toContain('genericHubSource="use_case_client_portal"');
   });

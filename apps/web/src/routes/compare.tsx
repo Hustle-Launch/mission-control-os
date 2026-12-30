@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
@@ -29,6 +29,7 @@ import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
 } from "@/lib/plan-intent";
+import { normalizeStackToolsQuery } from "@/lib/stack-consolidation";
 import { buildCompareIndexJsonLd, publicPageHead } from "@/lib/seo";
 import { PLANS } from "../../convex/lib/plans";
 
@@ -57,6 +58,10 @@ function CompareHubPage() {
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
     search.seats !== undefined ? search.seats : initialStaffSeatsForPlan(search.plan ?? null),
+  );
+  const initialStackTools = useMemo(
+    () => (search.tools ? normalizeStackToolsQuery(search.tools) : null),
+    [search.tools],
   );
   const prevUrlPlanRef = useRef(search.plan ?? null);
   const prevUrlSeatsRef = useRef(search.seats ?? null);
@@ -111,6 +116,7 @@ function CompareHubPage() {
         return buildCompareHubSearch(safePrev.plan ?? null, safePrev.src ?? null, nextFilter, {
           seats: safePrev.seats,
           locations: safePrev.locations,
+          tools: safePrev.tools,
         });
       },
       hash: undefined,
@@ -417,11 +423,15 @@ function CompareHubPage() {
         <StackConsolidationWidget
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialToolIds={initialStackTools}
+          shareRoute="/compare"
           staffSeats={sharedStaffSeats}
           onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="compare_stack"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="compare"
           showPortalEstimatorLink
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />

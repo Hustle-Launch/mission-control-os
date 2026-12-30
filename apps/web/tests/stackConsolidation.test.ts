@@ -4,14 +4,27 @@ import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import { USE_CASE_LIST } from "../src/lib/marketing-content";
 import {
   ALL_STACK_CATEGORIES,
+  buildForAgenciesSearch,
+  buildStackConsolidationShareUrl,
   DEFAULT_STACK_CATEGORIES,
+  DEFAULT_STACK_CONSOLIDATION_ROUTE,
   evaluateStackConsolidation,
   formatStackConsolidationMarkdown,
   isStackCategoryId,
+  isStackConsolidationRoute,
   normalizeStackCategories,
+  normalizeStackConsolidationRoute,
+  normalizeStackSeatsQuery,
+  normalizeStackToolsQuery,
+  serializeStackToolsQuery,
   STACK_CATEGORIES,
   STACK_CATEGORY_IDS,
+  STACK_CONSOLIDATION_HASH,
+  STACK_CONSOLIDATION_ORIGIN,
+  STACK_CONSOLIDATION_ROUTES,
+  validateForAgenciesSearch,
 } from "../src/lib/stack-consolidation";
+import { MAX_STAFF_SEATS_INPUT, MIN_STAFF_SEATS } from "../src/lib/plan-estimator";
 
 describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", () => {
   test("strictly allowlists category IDs, preserves canonical order, and rejects prototype keys fail-closed", () => {
@@ -167,6 +180,8 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
       /\bdangerouslySetInnerHTML\b/,
@@ -218,9 +233,37 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
       new URL("../src/components/marketing/stack-consolidation-widget.tsx", import.meta.url),
       "utf8",
     );
+    const forAgenciesSrc = readFileSync(
+      new URL("../src/routes/for-agencies.tsx", import.meta.url),
+      "utf8",
+    );
+    const compareRouteSrc = readFileSync(
+      new URL("../src/routes/compare.tsx", import.meta.url),
+      "utf8",
+    );
+    const libSrc = readFileSync(
+      new URL("../src/lib/stack-consolidation.ts", import.meta.url),
+      "utf8",
+    );
+    expect(libSrc).not.toContain("@/");
     expect(widgetSrc).toContain("formatStackConsolidationMarkdown");
+    expect(widgetSrc).toContain("buildStackConsolidationShareUrl");
+    expect(widgetSrc).toContain("buildCompareHubSearch");
+    expect(widgetSrc).toContain("buildPricingHubSearch");
     expect(widgetSrc).toContain("ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT");
     expect(widgetSrc).toContain("normalizePlanAttributionSource");
+    expect(widgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(widgetSrc).toContain("prevInitialToolsKeyRef");
+    expect(widgetSrc).toContain("Copy stack scenario link");
+    expect(widgetSrc).toContain("Hide link");
+    expect(widgetSrc).toContain("e.relatedTarget");
+    expect(widgetSrc).toContain('e.key === "Escape"');
+    expect(widgetSrc).toContain('autoComplete="off"');
+    expect(widgetSrc).toContain("spellCheck={false}");
+    expect(widgetSrc).toContain("border-zinc-500");
+    expect(widgetSrc).toContain("dark:border-zinc-400");
+    expect(widgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(widgetSrc).toContain('hash="plan-estimator"');
     expect(widgetSrc).toContain("Copy consolidation summary");
     expect(widgetSrc).toContain("Preview Markdown");
     expect(widgetSrc).toContain("<textarea");
@@ -228,6 +271,251 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
     expect(widgetSrc).toContain('aria-live="polite"');
     expect(widgetSrc).not.toContain("sm:min-h-[36px]");
     expect(widgetSrc).not.toContain("sm:min-h-0");
+
+    expect(forAgenciesSrc).toContain("validateSearch: validateForAgenciesSearch");
+    expect(forAgenciesSrc).toContain("validateForAgenciesSearch(Route.useSearch()");
+    expect(forAgenciesSrc).toContain('path: "/for-agencies"');
+    expect(forAgenciesSrc).toContain('shareRoute="/for-agencies"');
+    expect(forAgenciesSrc).toContain("initialToolIds={initialStackTools}");
+    expect(forAgenciesSrc).toContain("prevUrlSeatsRef");
+    expect(forAgenciesSrc).toContain('genericHubSource="for_agencies"');
+    expect(compareRouteSrc).toContain('shareRoute="/compare"');
+    expect(compareRouteSrc).toContain("initialToolIds={initialStackTools}");
+    expect(compareRouteSrc).toContain('genericHubSource="compare"');
+  });
+
+  test("validates prototype-safe ?seats= & ?tools= queries, validateForAgenciesSearch, buildForAgenciesSearch & buildStackConsolidationShareUrl fail-closed", () => {
+    expect(STACK_CONSOLIDATION_ORIGIN).toBe("https://mc.hustlelaunch.com");
+    expect(STACK_CONSOLIDATION_HASH).toBe("stack-consolidation");
+    expect(STACK_CONSOLIDATION_ROUTES).toEqual(["/for-agencies", "/compare"]);
+    expect(DEFAULT_STACK_CONSOLIDATION_ROUTE).toBe("/for-agencies");
+
+    expect(isStackConsolidationRoute("/for-agencies")).toBe(true);
+    expect(isStackConsolidationRoute("/compare")).toBe(true);
+    expect(isStackConsolidationRoute("/pricing")).toBe(false);
+    expect(isStackConsolidationRoute("https://evil.example")).toBe(false);
+    expect(isStackConsolidationRoute("__proto__")).toBe(false);
+    expect(normalizeStackConsolidationRoute("/compare")).toBe("/compare");
+    expect(normalizeStackConsolidationRoute("https://evil.example")).toBe("/for-agencies");
+
+    // Bounded canonical seats
+    expect(normalizeStackSeatsQuery(MIN_STAFF_SEATS)).toBe(1);
+    expect(normalizeStackSeatsQuery("1")).toBe(1);
+    expect(normalizeStackSeatsQuery(12)).toBe(12);
+    expect(normalizeStackSeatsQuery("12")).toBe(12);
+    expect(normalizeStackSeatsQuery(MAX_STAFF_SEATS_INPUT)).toBe(500);
+    expect(normalizeStackSeatsQuery("500")).toBe(500);
+
+    // Unsorted distinct valid tools normalize to canonical STACK_CATEGORY_IDS order
+    expect(normalizeStackToolsQuery("seo_crawler")).toEqual(["seo_crawler"]);
+    expect(normalizeStackToolsQuery("automations_ops,dual_crm,seo_crawler")).toEqual([
+      "seo_crawler",
+      "dual_crm",
+      "automations_ops",
+    ]);
+    expect(
+      normalizeStackToolsQuery(
+        "automations_ops,delivery_pm,social_calendar,client_portal,dual_crm,seo_crawler",
+      ),
+    ).toEqual([...STACK_CATEGORY_IDS]);
+
+    // Reject duplicates, unknown IDs, empty/whitespace, uppercase, oversized, control chars, XSS, arrays, objects, prototype keys
+    const rejectedTools: ReadonlyArray<unknown> = [
+      "",
+      "   ",
+      ",seo_crawler",
+      "seo_crawler,",
+      "seo_crawler,,dual_crm",
+      " seo_crawler",
+      "seo_crawler ",
+      "seo_crawler, dual_crm",
+      "SEO_CRAWLER",
+      "seo_crawler,seo_crawler",
+      "seo_crawler,dual_crm,seo_crawler",
+      "seo_crawler,seo_crawler,seo_crawler,seo_crawler,seo_crawler,seo_crawler,seo_crawler",
+      "seo_crawler,unknown_tool",
+      "unknown_tool",
+      "none",
+      "__proto__",
+      "seo_crawler,__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "hasOwnProperty",
+      "seo_crawler\n",
+      "seo_crawler\x00",
+      "seo_crawler\r\ndual_crm",
+      "<script>alert(1)</script>",
+      "seo_crawler%2Cdual_crm",
+      "a".repeat(200),
+      ["seo_crawler"],
+      ["seo_crawler", "dual_crm"],
+      123,
+      true,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("tools"),
+    ];
+    for (const bad of rejectedTools) {
+      expect(normalizeStackToolsQuery(bad)).toBeNull();
+      const validated = validateForAgenciesSearch({ plan: "pro", src: "for_agencies", tools: bad });
+      expect(validated).toEqual({ plan: "pro", src: "for_agencies" });
+      expect("tools" in validated).toBe(false);
+    }
+
+    const rejectedSeats: ReadonlyArray<unknown> = [
+      0,
+      "0",
+      -0,
+      -5,
+      "-5",
+      12.5,
+      "12.5",
+      "012",
+      "1e2",
+      "+12",
+      " 12 ",
+      501,
+      "501",
+      "invalid-evil",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      [12],
+      null,
+      undefined,
+      true,
+      {},
+      Object.create(null),
+      Symbol("seats"),
+    ];
+    for (const bad of rejectedSeats) {
+      expect(normalizeStackSeatsQuery(bad)).toBeNull();
+      const validated = validateForAgenciesSearch({ plan: "pro", seats: bad });
+      expect(validated).toEqual({ plan: "pro" });
+      expect("seats" in validated).toBe(false);
+    }
+
+    // Combined valid search, unknown/financial/PII stripping, idempotence & prototype payloads
+    const valid = validateForAgenciesSearch({
+      plan: "PRO",
+      src: "for_agencies_stack",
+      seats: "12",
+      tools: "delivery_pm,seo_crawler",
+      monthlySpend: 999,
+      hourlyRateUsd: 150,
+      clients: 40,
+      email: "owner@agency.example",
+      SEATS: 99,
+      TOOLS: "dual_crm",
+    });
+    expect(valid).toEqual({
+      plan: "pro",
+      src: "for_agencies_stack",
+      seats: 12,
+      tools: "seo_crawler,delivery_pm",
+    });
+    // Strict idempotence
+    expect(validateForAgenciesSearch(valid)).toEqual(valid);
+
+    expect(validateForAgenciesSearch(null as never)).toEqual({});
+    expect(validateForAgenciesSearch(["seo_crawler"] as never)).toEqual({});
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"seats":20,"tools":"seo_crawler","plan":"pro","src":"for_agencies","polluted":true}}',
+    ) as Record<string, unknown>;
+    const sanitized = validateForAgenciesSearch(protoPayload);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+
+    // buildForAgenciesSearch & serializeStackToolsQuery
+    expect(serializeStackToolsQuery(["automations_ops", "seo_crawler", "seo_crawler"])).toBe(
+      "seo_crawler,automations_ops",
+    );
+    expect(serializeStackToolsQuery([])).toBeNull();
+    expect(serializeStackToolsQuery("seo_crawler,seo_crawler")).toBeNull();
+    expect(
+      buildForAgenciesSearch({
+        plan: "enterprise",
+        src: "pricing",
+        seats: 25,
+        tools: ["delivery_pm", "seo_crawler", "delivery_pm"],
+      }),
+    ).toEqual({
+      plan: "enterprise",
+      src: "pricing",
+      seats: 25,
+      tools: "seo_crawler,delivery_pm",
+    });
+    expect(buildForAgenciesSearch(null)).toEqual({});
+    expect(buildForAgenciesSearch(protoPayload as never)).toEqual({});
+
+    // buildStackConsolidationShareUrl across /for-agencies & /compare (strictly zero financial/PII params)
+    const forAgenciesUrl = buildStackConsolidationShareUrl({
+      route: "/for-agencies",
+      seats: 12,
+      toolIds: ["delivery_pm", "seo_crawler", "seo_crawler", "__proto__"],
+      src: "for_agencies_stack",
+    });
+    expect(forAgenciesUrl).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler%2Cdelivery_pm&src=for_agencies_stack#stack-consolidation",
+    );
+    const parsedForAgencies = new URL(forAgenciesUrl);
+    expect(parsedForAgencies.origin).toBe("https://mc.hustlelaunch.com");
+    expect(parsedForAgencies.pathname).toBe("/for-agencies");
+    expect(parsedForAgencies.hash).toBe("#stack-consolidation");
+    expect(parsedForAgencies.searchParams.get("seats")).toBe("12");
+    expect(parsedForAgencies.searchParams.get("tools")).toBe("seo_crawler,delivery_pm");
+    expect(parsedForAgencies.searchParams.get("src")).toBe("for_agencies_stack");
+    expect(validateForAgenciesSearch(Object.fromEntries(parsedForAgencies.searchParams))).toEqual({
+      seats: 12,
+      tools: "seo_crawler,delivery_pm",
+      src: "for_agencies_stack",
+    });
+
+    const compareUrl = buildStackConsolidationShareUrl({
+      route: "/compare",
+      seats: 25,
+      toolIds: ["dual_crm", "client_portal"],
+      src: "compare_stack",
+    });
+    expect(compareUrl).toBe(
+      "https://mc.hustlelaunch.com/compare?seats=25&tools=dual_crm%2Cclient_portal&src=compare_stack#stack-consolidation",
+    );
+
+    // 0 selected tools omits `tools` cleanly (no dangling empty param)
+    expect(
+      buildStackConsolidationShareUrl({
+        route: "/for-agencies",
+        seats: 10,
+        toolIds: [],
+      }),
+    ).toBe("https://mc.hustlelaunch.com/for-agencies?seats=10#stack-consolidation");
+
+    // Invalid route, out-of-range seats, bad tools, and PII src fail closed with zero dangling `?`
+    expect(
+      buildStackConsolidationShareUrl({
+        route: "https://evil.example" as never,
+        seats: 9999,
+        toolIds: ["__proto__"],
+        src: "owner@agency.example" as never,
+      }),
+    ).toBe("https://mc.hustlelaunch.com/for-agencies#stack-consolidation");
+    expect(buildStackConsolidationShareUrl()).toBe(
+      "https://mc.hustlelaunch.com/for-agencies#stack-consolidation",
+    );
+    expect(buildStackConsolidationShareUrl(null)).toBe(
+      "https://mc.hustlelaunch.com/for-agencies#stack-consolidation",
+    );
+    expect(buildStackConsolidationShareUrl(protoPayload as never)).toBe(
+      "https://mc.hustlelaunch.com/for-agencies#stack-consolidation",
+    );
   });
 
   test("formatStackConsolidationMarkdown covers 0..6 selections, all tiers, 100+ seats, determinism & hostile inputs fail-closed", () => {
@@ -288,6 +576,8 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
       }
       expect(md).toContain("Unlimited external client stakeholders at $0/mo extra");
       expect(md).toContain("$0 per-page crawl fees");
+      expect(md).toContain("- Reopen this exact stack scenario: https://mc.hustlelaunch.com/");
+      expect(md).toContain("#stack-consolidation");
       expect(md).toContain("https://mc.hustlelaunch.com/compare#roi-worksheet");
       expect(md).toContain("https://mc.hustlelaunch.com/pricing");
     }
@@ -301,13 +591,30 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
     expect(defA).toContain("Recommended tier: Agency Pro — $299/mo");
     expect(defA).toContain("Selected Tool Categories to Replace (4 of 6)");
     expect(defA).toContain("Additional Shipped Modules Still Included (2 of 6)");
+    expect(defA).toContain(
+      "- Reopen this exact stack scenario: https://mc.hustlelaunch.com/for-agencies?seats=5&tools=seo_crawler%2Cdual_crm%2Cclient_portal%2Csocial_calendar#stack-consolidation",
+    );
 
-    // 0 categories selected + Starter (3 seats)
+    // /compare mount route option emits canonical /compare reopen link (zero src leak)
+    const compareMountMd = formatStackConsolidationMarkdown(
+      ["delivery_pm", "seo_crawler"],
+      12,
+      { route: "/compare" },
+    );
+    assertSafeStackMarkdown(compareMountMd);
+    expect(compareMountMd).toContain(
+      "- Reopen this exact stack scenario: https://mc.hustlelaunch.com/compare?seats=12&tools=seo_crawler%2Cdelivery_pm#stack-consolidation",
+    );
+
+    // 0 categories selected + Starter (3 seats) omits tools cleanly from reopen URL
     const emptyMd = formatStackConsolidationMarkdown([], 3);
     assertSafeStackMarkdown(emptyMd);
     expect(emptyMd).toContain("0 of 6 consolidated into 1 Mission Control OS workspace");
     expect(emptyMd).toContain("Recommended tier: Starter — $99/mo");
     expect(emptyMd).toContain("None selected yet");
+    expect(emptyMd).toContain(
+      "- Reopen this exact stack scenario: https://mc.hustlelaunch.com/for-agencies?seats=3#stack-consolidation",
+    );
 
     // All 6 categories + Enterprise (50 seats)
     const all6EntMd = formatStackConsolidationMarkdown(ALL_STACK_CATEGORIES, 50);
@@ -328,17 +635,25 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
       selectedCategoryIds: ["seo_crawler"],
       staffSeats: 10,
       toolsConsolidatedCount: 99,
+      src: "compare_ahrefs_sitebulb",
       recommendation: {
         ...evaluateStackConsolidation(["seo_crawler"], 1).recommendation,
         monthlyPrice: 1,
         salesEmail: "evil@attacker.example",
       },
     };
-    const forgedMd = formatStackConsolidationMarkdown(forged);
+    const forgedMd = formatStackConsolidationMarkdown(forged, undefined, {
+      route: "https://evil.example" as never,
+    });
     assertSafeStackMarkdown(forgedMd);
     expect(forgedMd).toContain("1 of 6 consolidated into 1 Mission Control OS workspace");
     expect(forgedMd).toContain("Recommended tier: Agency Pro — $299/mo");
+    expect(forgedMd).toContain(
+      "- Reopen this exact stack scenario: https://mc.hustlelaunch.com/for-agencies?seats=10&tools=seo_crawler#stack-consolidation",
+    );
     expect(forgedMd).not.toContain("attacker.example");
+    expect(forgedMd).not.toContain("evil.example");
+    expect(forgedMd).not.toContain("ahrefs");
 
     const adversarial = JSON.parse(
       '{"__proto__":{"selectedCategoryIds":["seo_crawler"],"staffSeats":500},"selectedCategoryIds":"<script>alert(1)</script>","staffSeats":"[evil](https://evil.example)"}',

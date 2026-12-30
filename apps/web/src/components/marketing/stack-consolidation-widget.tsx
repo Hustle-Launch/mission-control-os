@@ -1,8 +1,21 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Calculator, Check, Copy, FileText, Mail, Minus, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  Check,
+  Copy,
+  FileText,
+  Link2,
+  Mail,
+  Minus,
+  Plus,
+  X,
+} from "lucide-react";
+import { buildCompareHubSearch } from "@/lib/compare-switcher";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
+  buildPricingHubSearch,
   clampStaffSeats,
   ESTIMATOR_STATIC_ENTERPRISE_MAILTO_SUBJECT,
   initialStaffSeatsForPlan,
@@ -13,28 +26,51 @@ import {
 import {
   buildMarketingSearch,
   normalizePlanAttributionSource,
+  resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
   ALL_STACK_CATEGORIES,
+  buildStackConsolidationShareUrl,
   DEFAULT_STACK_CATEGORIES,
   evaluateStackConsolidation,
   formatStackConsolidationMarkdown,
+  normalizeStackCategories,
+  normalizeStackConsolidationRoute,
+  serializeStackToolsQuery,
   STACK_CATEGORIES,
   type StackCategoryId,
+  type StackConsolidationRoute,
 } from "@/lib/stack-consolidation";
 import type { PlanId } from "../../../convex/lib/plans";
 
 type ExportCopyState = "idle" | "copied" | "manual";
+type ExportStatusHeader =
+  | "idle"
+  | "copied_link"
+  | "copied_markdown"
+  | "manual_link"
+  | "manual_markdown";
+
+function resolveInitialToolIds(
+  raw?: ReadonlyArray<StackCategoryId> | null,
+): ReadonlyArray<StackCategoryId> {
+  const normalized = raw ? normalizeStackCategories(raw) : [];
+  return normalized.length > 0 ? normalized : DEFAULT_STACK_CATEGORIES;
+}
 
 export function StackConsolidationWidget({
   auth,
   initialPlan = null,
+  initialToolIds = null,
+  shareRoute = "/for-agencies",
   staffSeats: controlledStaffSeats,
   onStaffSeatsChange,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource,
+  incomingAttributionSource = null,
+  genericHubSource = null,
   showPortalEstimatorLink = false,
   showRoiWorksheetLink = false,
   onPlanChange,
@@ -42,11 +78,15 @@ export function StackConsolidationWidget({
 }: {
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
+  initialToolIds?: ReadonlyArray<StackCategoryId> | null;
+  shareRoute?: StackConsolidationRoute;
   staffSeats?: number;
   onStaffSeatsChange?: (seats: number) => void;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   showPortalEstimatorLink?: boolean;
   showRoiWorksheetLink?: boolean;
   onPlanChange?: (plan: PlanId) => void;
@@ -54,8 +94,9 @@ export function StackConsolidationWidget({
 }) {
   const baseId = useId();
   const isControlledSeats = typeof controlledStaffSeats === "number";
-  const [selectedIds, setSelectedIds] = useState<ReadonlyArray<StackCategoryId>>(
-    () => DEFAULT_STACK_CATEGORIES,
+  const initialToolsKey = serializeStackToolsQuery(initialToolIds);
+  const [selectedIds, setSelectedIds] = useState<ReadonlyArray<StackCategoryId>>(() =>
+    resolveInitialToolIds(initialToolIds),
   );
   const [uncontrolledSeats, setUncontrolledSeats] = useState<number>(() =>
     initialStaffSeatsForPlan(initialPlan),
@@ -65,25 +106,65 @@ export function StackConsolidationWidget({
     : uncontrolledSeats;
   const [staffDraft, setStaffDraft] = useState<string>(() => String(effectiveSeats));
   const [announcement, setAnnouncement] = useState<string>("");
-  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [markdownCopyState, setMarkdownCopyState] = useState<ExportCopyState>("idle");
+  const [linkCopyState, setLinkCopyState] = useState<ExportCopyState>("idle");
+  const [statusHeader, setStatusHeader] = useState<ExportStatusHeader>("idle");
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [linkFallbackOpen, setLinkFallbackOpen] = useState<boolean>(false);
   const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [linkManualFocusTick, setLinkManualFocusTick] = useState<number>(0);
   const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
   const localInteractedRef = useRef(false);
+  const prevInitialToolsKeyRef = useRef<string | null>(initialToolsKey);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markdownCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const linkCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const pendingManualFocusRef = useRef<boolean>(false);
+  const linkPendingFocusRef = useRef<boolean>(false);
   const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const linkFallbackContainerRef = useRef<HTMLDivElement | null>(null);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const copyLinkButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  function cancelPendingRaf() {
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }
+
+  function schedulePoliteAnnouncement(message: string) {
+    cancelPendingRaf();
+    setExportAnnouncement("");
+    if (typeof requestAnimationFrame === "function") {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (mountedRef.current) {
+          setExportAnnouncement(message);
+        }
+      });
+    } else if (mountedRef.current) {
+      setExportAnnouncement(message);
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
       }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
     };
   }, []);
 
@@ -96,6 +177,24 @@ export function StackConsolidationWidget({
     }
   }, [manualFocusTick, previewOpen]);
 
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals share URL input
+  useEffect(() => {
+    if (linkManualFocusTick > 0 && linkPendingFocusRef.current && linkFallbackOpen) {
+      linkPendingFocusRef.current = false;
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select();
+    }
+  }, [linkManualFocusTick, linkFallbackOpen]);
+
+  // Sync selected tool IDs when URL `?tools=` changes via SPA/Back-Forward navigation (primitive key prevents array-identity resets)
+  useEffect(() => {
+    if (initialToolsKey !== prevInitialToolsKeyRef.current) {
+      prevInitialToolsKeyRef.current = initialToolsKey;
+      localInteractedRef.current = false;
+      setSelectedIds(resolveInitialToolIds(initialToolIds));
+    }
+  }, [initialToolsKey, initialToolIds]);
+
   // Sync draft when controlled seat count updates from a sibling widget without firing local live announcements
   const lastLocalSeatsRef = useRef<number>(effectiveSeats);
   useEffect(() => {
@@ -106,6 +205,16 @@ export function StackConsolidationWidget({
     }
   }, [isControlledSeats, effectiveSeats]);
 
+  const safeShareRoute = normalizeStackConsolidationRoute(shareRoute);
+  const defaultWidgetSource = normalizePlanAttributionSource(attributionSource);
+  const safeAttributionSource = defaultWidgetSource
+    ? resolveWidgetAttributionSource(
+        incomingAttributionSource,
+        defaultWidgetSource,
+        genericHubSource,
+      )
+    : normalizePlanAttributionSource(incomingAttributionSource);
+
   const evaluation = useMemo(
     () => evaluateStackConsolidation(selectedIds, effectiveSeats),
     [selectedIds, effectiveSeats],
@@ -115,20 +224,40 @@ export function StackConsolidationWidget({
     [evaluation.selectedCategoryIds],
   );
   const rec = evaluation.recommendation;
+  const shareUrl = useMemo(
+    () =>
+      buildStackConsolidationShareUrl({
+        route: safeShareRoute,
+        seats: evaluation.staffSeats,
+        toolIds: evaluation.selectedCategoryIds,
+        src: safeAttributionSource,
+      }),
+    [safeShareRoute, evaluation.staffSeats, evaluation.selectedCategoryIds, safeAttributionSource],
+  );
   const consolidationMarkdown = useMemo(
-    () => formatStackConsolidationMarkdown(evaluation),
-    [evaluation],
+    () => formatStackConsolidationMarkdown(evaluation, undefined, { route: safeShareRoute }),
+    [evaluation, safeShareRoute],
   );
 
-  // Reset stale copy feedback whenever selected categories or staff seats change
+  // Reset stale copy feedback & close manual link fallback whenever categories, seats, or share URL change
   useEffect(() => {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+    pendingManualFocusRef.current = false;
+    linkPendingFocusRef.current = false;
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
     }
-    setCopyState("idle");
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    setMarkdownCopyState("idle");
+    setLinkCopyState("idle");
+    setLinkFallbackOpen(false);
+    setStatusHeader("idle");
     setExportAnnouncement("");
-  }, [consolidationMarkdown]);
+  }, [consolidationMarkdown, shareUrl]);
 
   // Polite live announcement only after local user interaction (debounced 200ms)
   useEffect(() => {
@@ -186,12 +315,63 @@ export function StackConsolidationWidget({
     setSelectedIds(preset);
   }
 
-  async function handleCopyConsolidation() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+  function dismissLinkFallback(restoreFocus: boolean) {
+    linkPendingFocusRef.current = false;
+    setLinkFallbackOpen(false);
+    setLinkCopyState("idle");
+    setStatusHeader((curr) => (curr === "manual_link" ? "idle" : curr));
+    if (restoreFocus) {
+      copyLinkButtonRef.current?.focus();
     }
-    setExportAnnouncement("");
+  }
+
+  async function handleCopyStackScenarioLink() {
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setLinkCopyState("copied");
+      setLinkFallbackOpen(false);
+      setStatusHeader("copied_link");
+      schedulePoliteAnnouncement("Copied shareable stack scenario link to clipboard.");
+      linkCopyTimerRef.current = setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        if (mountedRef.current) {
+          setLinkCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_link" ? "idle" : curr));
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      linkPendingFocusRef.current = true;
+      setLinkCopyState("manual");
+      setLinkFallbackOpen(true);
+      setStatusHeader("manual_link");
+      setLinkManualFocusTick((n) => n + 1);
+      schedulePoliteAnnouncement(
+        "Clipboard unavailable. Shareable stack scenario URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+      );
+    }
+  }
+
+  async function handleCopyConsolidation() {
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
     let ok = false;
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -203,23 +383,26 @@ export function StackConsolidationWidget({
     }
     if (!mountedRef.current) return;
     if (ok) {
-      setCopyState("copied");
-      setExportAnnouncement(
+      setMarkdownCopyState("copied");
+      setStatusHeader("copied_markdown");
+      schedulePoliteAnnouncement(
         "Copied partner-ready Markdown stack consolidation summary to clipboard.",
       );
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
+      markdownCopyTimerRef.current = setTimeout(() => {
+        markdownCopyTimerRef.current = null;
         if (mountedRef.current) {
-          setCopyState("idle");
+          setMarkdownCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_markdown" ? "idle" : curr));
           setExportAnnouncement("");
         }
       }, 2200);
     } else {
       pendingManualFocusRef.current = true;
-      setCopyState("manual");
+      setMarkdownCopyState("manual");
       setPreviewOpen(true);
+      setStatusHeader("manual_markdown");
       setManualFocusTick((n) => n + 1);
-      setExportAnnouncement(
+      schedulePoliteAnnouncement(
         "Clipboard unavailable. Partner-ready Markdown stack consolidation preview opened below for manual copy.",
       );
     }
@@ -248,9 +431,17 @@ export function StackConsolidationWidget({
   const stepperClass =
     "inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-black/10 bg-[#FCFCF9] text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-40 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400";
 
-  const safeAttributionSource = normalizePlanAttributionSource(attributionSource);
   const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
   const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
+  const compareRoiSearch = buildCompareHubSearch(rec.planId, safeAttributionSource, null, {
+    seats: rec.staffSeats,
+  });
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: rec.planId,
+    src: safeAttributionSource,
+    seats: rec.staffSeats,
+  });
+  const shareLinkPanelId = `${baseId}-share-link-panel`;
   const markdownPanelId = `${baseId}-markdown-panel`;
 
   return (
@@ -633,7 +824,12 @@ export function StackConsolidationWidget({
                 </Link>
               )}
 
-              <Link to="/pricing" search={ctaSearch} className={secondaryCtaClass}>
+              <Link
+                to="/pricing"
+                hash="plan-estimator"
+                search={pricingEstimatorSearch}
+                className={secondaryCtaClass}
+              >
                 Compare {rec.plan.label} on Pricing{" "}
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
@@ -643,7 +839,7 @@ export function StackConsolidationWidget({
                   <Link
                     to="/compare"
                     hash="roi-worksheet"
-                    search={ctaSearch}
+                    search={compareRoiSearch}
                     className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                   >
                     <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -698,7 +894,7 @@ export function StackConsolidationWidget({
                       <Link
                         to="/pricing"
                         hash="plan-estimator"
-                        search={ctaSearch}
+                        search={pricingEstimatorSearch}
                         tabIndex={rec.exceedsEnterpriseSeats ? -1 : undefined}
                         className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                       >
@@ -715,37 +911,57 @@ export function StackConsolidationWidget({
                 </p>
               </div>
 
-              {/* Pure-client Partner-Ready Stack Consolidation Markdown Export */}
-              <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
-                <div className="flex flex-wrap items-center justify-between gap-[6px]">
+              {/* Pure-client Shareable Stack Scenario Link & Partner-Ready Stack Consolidation Markdown Export */}
+              <div className="min-w-0 rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-[6px]">
                   <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
                     Share internally with partners
                   </p>
                   <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
                     <span
-                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "idle" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
-                        copyState === "idle"
+                        statusHeader === "idle"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Markdown for Slack or Notion
+                      Link or Markdown for Slack
                     </span>
                     <span
-                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
-                        copyState === "copied"
+                        statusHeader === "copied_link"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Copied Markdown to clipboard
+                      Copied stack scenario link
                     </span>
                     <span
-                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        statusHeader === "copied_markdown"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Copied Markdown summary
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
-                        copyState === "manual"
+                        statusHeader === "manual_link"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Select &amp; copy link below
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        statusHeader === "manual_markdown"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
@@ -755,22 +971,61 @@ export function StackConsolidationWidget({
                   </div>
                 </div>
 
-                <div className="mt-[8px] grid grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                <div className="mt-[8px] grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                  <button
+                    ref={copyLinkButtonRef}
+                    type="button"
+                    aria-expanded={linkFallbackOpen}
+                    aria-controls={shareLinkPanelId}
+                    aria-label={
+                      linkCopyState === "copied"
+                        ? "Copied stack scenario link to clipboard"
+                        : "Copy stack scenario link"
+                    }
+                    onClick={() => void handleCopyStackScenarioLink()}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:col-span-2 lg:col-span-1 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={linkCopyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                          linkCopyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Link2 className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy stack scenario link</span>
+                      </span>
+                      <span
+                        aria-hidden={linkCopyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          linkCopyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied stack scenario link</span>
+                      </span>
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     aria-label={
-                      copyState === "copied"
+                      markdownCopyState === "copied"
                         ? "Copied summary — stack consolidation Markdown"
                         : "Copy consolidation summary as Markdown"
                     }
                     onClick={() => void handleCopyConsolidation()}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
-                        aria-hidden={copyState === "copied" ? "true" : undefined}
+                        aria-hidden={markdownCopyState === "copied" ? "true" : undefined}
                         className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
-                          copyState === "copied"
+                          markdownCopyState === "copied"
                             ? "invisible pointer-events-none select-none"
                             : "visible"
                         }`}
@@ -779,9 +1034,9 @@ export function StackConsolidationWidget({
                         <span>Copy consolidation summary</span>
                       </span>
                       <span
-                        aria-hidden={copyState !== "copied" ? "true" : undefined}
+                        aria-hidden={markdownCopyState !== "copied" ? "true" : undefined}
                         className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
-                          copyState === "copied"
+                          markdownCopyState === "copied"
                             ? "visible"
                             : "invisible pointer-events-none select-none"
                         }`}
@@ -797,7 +1052,7 @@ export function StackConsolidationWidget({
                     aria-expanded={previewOpen}
                     aria-controls={markdownPanelId}
                     onClick={() => setPreviewOpen((prev) => !prev)}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
@@ -826,6 +1081,61 @@ export function StackConsolidationWidget({
                   </button>
                 </div>
 
+                <p className="mt-[8px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                  Scenario links share only staff seat count and selected tool category IDs (0
+                  selected reopens default Core 4) — zero pricing estimates or PII.
+                </p>
+
+                {/* Tier-3 clipboard-denied canonical share-URL fallback (rendered below entire button grid) */}
+                <div
+                  id={shareLinkPanelId}
+                  ref={linkFallbackContainerRef}
+                  hidden={!linkFallbackOpen}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      dismissLinkFallback(true);
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (
+                      !e.relatedTarget ||
+                      linkFallbackContainerRef.current?.contains(e.relatedTarget as Node)
+                    ) {
+                      return;
+                    }
+                    dismissLinkFallback(false);
+                  }}
+                  className={linkFallbackOpen ? "mt-[10px] min-w-0 space-y-[6px]" : "hidden"}
+                >
+                  <div className="flex min-w-0 flex-col gap-[6px] sm:flex-row sm:items-center">
+                    <input
+                      ref={linkInputRef}
+                      type="text"
+                      readOnly
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label="Shareable stack scenario URL — press Command+C or Control+C to copy, Escape to hide"
+                      value={shareUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onClick={(e) => e.currentTarget.select()}
+                      className="scroll-mt-28 lg:scroll-mt-20 block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-[#FCFCF9] px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => dismissLinkFallback(true)}
+                      className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    >
+                      <X className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                      <span>Hide link</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical stack scenario
+                    URL, or press Esc to hide.
+                  </p>
+                </div>
+
                 <div
                   id={markdownPanelId}
                   hidden={!previewOpen}
@@ -840,7 +1150,7 @@ export function StackConsolidationWidget({
                     aria-label="Partner-ready agency stack consolidation Markdown summary"
                     value={consolidationMarkdown}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 block w-full min-w-0 resize-y rounded-xl border border-zinc-500 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
                   />
                   <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
                     Pure-client export grounded in live PLANS tiers — zero invented competitor

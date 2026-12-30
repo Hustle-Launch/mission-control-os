@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -33,7 +33,11 @@ import {
   USE_CASE_LIST,
 } from "@/lib/marketing-content";
 import { initialStaffSeatsForPlan, recommendAgencyPlan } from "@/lib/plan-estimator";
-import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildMarketingSearch } from "@/lib/plan-intent";
+import {
+  normalizeStackToolsQuery,
+  validateForAgenciesSearch,
+} from "@/lib/stack-consolidation";
 import {
   buildForAgenciesJsonLd,
   GITHUB_REPO_URL,
@@ -44,7 +48,7 @@ import type { PlanId } from "../../convex/lib/plans";
 const FOR_AGENCIES_JSON_LD = buildForAgenciesJsonLd();
 
 export const Route = createFileRoute("/for-agencies")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validateForAgenciesSearch,
   head: () =>
     publicPageHead({
       title: FOR_AGENCIES_PAGE_META.title,
@@ -58,24 +62,38 @@ export const Route = createFileRoute("/for-agencies")({
 });
 
 function ForAgenciesPage() {
-  const search = Route.useSearch();
+  // Re-validate through validateForAgenciesSearch so rejected query keys from __root's parentSearch
+  // merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validateForAgenciesSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
-    initialStaffSeatsForPlan(search.plan ?? null),
+    search.seats !== undefined ? search.seats : initialStaffSeatsForPlan(search.plan ?? null),
   );
-  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(null);
+  const [estimatorPlan, setEstimatorPlan] = useState<PlanId | null>(() =>
+    search.seats !== undefined ? recommendAgencyPlan(search.seats).planId : null,
+  );
+  const initialStackTools = useMemo(
+    () => (search.tools ? normalizeStackToolsQuery(search.tools) : null),
+    [search.tools],
+  );
   const prevUrlPlanRef = useRef(search.plan ?? null);
+  const prevUrlSeatsRef = useRef(search.seats ?? null);
   useEffect(() => {
     const nextPlan = search.plan ?? null;
-    if (nextPlan !== prevUrlPlanRef.current) {
+    const nextSeats = search.seats ?? null;
+    if (nextSeats !== prevUrlSeatsRef.current || nextPlan !== prevUrlPlanRef.current) {
+      prevUrlSeatsRef.current = nextSeats;
       prevUrlPlanRef.current = nextPlan;
-      setEstimatorPlan(null);
-      if (nextPlan) {
+      if (nextSeats !== null) {
+        setSharedStaffSeats(nextSeats);
+        setEstimatorPlan(recommendAgencyPlan(nextSeats).planId);
+      } else {
+        setEstimatorPlan(null);
         setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
       }
     }
-  }, [search.plan]);
+  }, [search.plan, search.seats]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
 
   return (
@@ -279,11 +297,15 @@ function ForAgenciesPage() {
         <StackConsolidationWidget
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialToolIds={initialStackTools}
+          shareRoute="/for-agencies"
           staffSeats={sharedStaffSeats}
           onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_stack"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="for_agencies"
           showRoiWorksheetLink
           onPlanChange={setEstimatorPlan}
           className="border-b border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
@@ -546,6 +568,8 @@ function ForAgenciesPage() {
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_estimator"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="for_agencies"
           showPricingLink
           showRoiWorksheetLink
           onPlanChange={setEstimatorPlan}

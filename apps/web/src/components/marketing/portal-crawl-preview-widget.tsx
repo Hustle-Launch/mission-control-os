@@ -2,7 +2,13 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Calculator, Check, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
+import { buildCompareHubSearch } from "@/lib/compare-switcher";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
+import {
+  buildPricingHubSearch,
+  normalizePricingSeatsQuery,
+  recommendAgencyPlan,
+} from "@/lib/plan-estimator";
 import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
@@ -21,6 +27,7 @@ import {
   PREVIEW_SAMPLE_CLIENT,
   PREVIEW_SEVERITY_FILTERS,
   PREVIEW_SHARED_FINDINGS,
+  resolvePortalPreviewForwardedSeats,
   resolvePreviewInitialPlan,
   type PortalPreviewTabId,
   type PreviewSeverityFilterId,
@@ -80,6 +87,7 @@ export function PortalCrawlPreviewWidget({
   sectionId,
   defaultTab,
   selectedPlan = null,
+  initialSeats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource,
@@ -91,6 +99,7 @@ export function PortalCrawlPreviewWidget({
   sectionId: "portal-preview" | "crawl-preview";
   defaultTab: PortalPreviewTabId;
   selectedPlan?: PlanId | null;
+  initialSeats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource: PlanAttributionSource;
@@ -99,12 +108,16 @@ export function PortalCrawlPreviewWidget({
   className?: string;
 }) {
   const baseId = useId();
+  const safeInitialSeats = normalizePricingSeatsQuery(initialSeats);
   const [activeTab, setActiveTab] = useState<PortalPreviewTabId>(defaultTab);
   const [severityFilter, setSeverityFilter] = useState<PreviewSeverityFilterId>("all");
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
-    resolvePreviewInitialPlan(selectedPlan),
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : resolvePreviewInitialPlan(selectedPlan),
   );
   const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
   const [copiedCsv, setCopiedCsv] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -112,11 +125,19 @@ export function PortalCrawlPreviewWidget({
   const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (selectedPlan !== prevSelectedPlanRef.current) {
+    if (
+      selectedPlan !== prevSelectedPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current
+    ) {
       prevSelectedPlanRef.current = selectedPlan;
-      setChosenPlan(resolvePreviewInitialPlan(selectedPlan));
+      prevInitialSeatsRef.current = safeInitialSeats;
+      setChosenPlan(
+        safeInitialSeats !== null
+          ? recommendAgencyPlan(safeInitialSeats).planId
+          : resolvePreviewInitialPlan(selectedPlan),
+      );
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, safeInitialSeats]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -153,6 +174,18 @@ export function PortalCrawlPreviewWidget({
     genericHubSource,
   );
   const ctaSearch = buildMarketingSearch(chosenPlan, effectiveAttributionSource);
+  const forwardedSeats = resolvePortalPreviewForwardedSeats(safeInitialSeats, chosenPlan);
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: chosenPlan,
+    src: effectiveAttributionSource,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const compareRoiSearch = buildCompareHubSearch(
+    chosenPlan,
+    effectiveAttributionSource,
+    null,
+    forwardedSeats !== null ? { seats: forwardedSeats } : null,
+  );
 
   function resolveCtaLabel(planId: PlanId): string {
     const plan = PLANS[planId];
@@ -707,7 +740,12 @@ export function PortalCrawlPreviewWidget({
                   </Link>
                 )}
 
-                <Link to="/pricing" search={ctaSearch} className={secondaryCtaClass}>
+                <Link
+                  to="/pricing"
+                  hash="plan-estimator"
+                  search={pricingEstimatorSearch}
+                  className={secondaryCtaClass}
+                >
                   Compare {selectedPlanSpec.label} on Pricing{" "}
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
@@ -717,7 +755,7 @@ export function PortalCrawlPreviewWidget({
                 <Link
                   to="/compare"
                   hash="roi-worksheet"
-                  search={ctaSearch}
+                  search={compareRoiSearch}
                   className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                 >
                   <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />

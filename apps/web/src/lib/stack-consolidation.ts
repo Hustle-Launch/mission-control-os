@@ -5,13 +5,39 @@
  * with zero fabricated competitor dollar figures and strictly prototype-safe category allowlists.
  */
 
-import { PLAN_ORDER, PLANS } from "../../convex/lib/plans";
+import { PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
 import {
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
+  parseStrictBoundedInt,
   recommendAgencyPlan,
   type AgencyPlanRecommendation,
 } from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
+
+export const STACK_CONSOLIDATION_ORIGIN = "https://mc.hustlelaunch.com" as const;
+export const STACK_CONSOLIDATION_HASH = "stack-consolidation" as const;
+export const STACK_CONSOLIDATION_ROUTES = ["/for-agencies", "/compare"] as const;
+export type StackConsolidationRoute = (typeof STACK_CONSOLIDATION_ROUTES)[number];
+export const DEFAULT_STACK_CONSOLIDATION_ROUTE: StackConsolidationRoute = "/for-agencies";
+
+const STACK_CONSOLIDATION_ROUTE_SET: ReadonlySet<string> = new Set(STACK_CONSOLIDATION_ROUTES);
+const MAX_STACK_TOOLS_QUERY_LENGTH = 128;
+const STACK_TOOLS_QUERY_RE = /^[a-z_]+(?:,[a-z_]+)*$/;
+
+export type ForAgenciesSearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  seats?: number;
+  tools?: string;
+};
 
 export const STACK_CATEGORY_IDS = [
   "seo_crawler",
@@ -127,6 +153,176 @@ export function isStackCategoryId(value: unknown): value is StackCategoryId {
   return typeof value === "string" && STACK_CATEGORY_SET.has(value);
 }
 
+/** Prototype-safe membership check against the closed shareable stack-consolidation routes. */
+export function isStackConsolidationRoute(value: unknown): value is StackConsolidationRoute {
+  return typeof value === "string" && STACK_CONSOLIDATION_ROUTE_SET.has(value);
+}
+
+/** Normalize a candidate share-URL route fail-closed to `"/for-agencies"`. */
+export function normalizeStackConsolidationRoute(raw: unknown): StackConsolidationRoute {
+  return isStackConsolidationRoute(raw) ? raw : DEFAULT_STACK_CONSOLIDATION_ROUTE;
+}
+
+/**
+ * Strictly validate a `?seats=` query value inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]`
+ * (`1..500`) fail-closed via `parseStrictBoundedInt`.
+ */
+export function normalizeStackSeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+/**
+ * Strictly validate a `?tools=` comma-separated query string against `STACK_CATEGORY_IDS`
+ * fail-closed. Rejects non-strings (including arrays), empty/oversized strings, whitespace,
+ * uppercase, control characters, unknown IDs, prototype-mutating keys (`__proto__`,
+ * `constructor`, `prototype`, `toString`), and duplicate tokens. Returns distinct valid IDs
+ * in canonical `STACK_CATEGORY_IDS` order, or `null` fail-closed.
+ */
+export function normalizeStackToolsQuery(raw: unknown): StackCategoryId[] | null {
+  if (typeof raw !== "string") return null;
+  if (raw.length === 0 || raw.length > MAX_STACK_TOOLS_QUERY_LENGTH) return null;
+  if (!STACK_TOOLS_QUERY_RE.test(raw)) return null;
+  const parts = raw.split(",");
+  if (parts.length === 0 || parts.length > STACK_CATEGORY_IDS.length) return null;
+  const seen = new Set<StackCategoryId>();
+  for (const token of parts) {
+    if (!isStackCategoryId(token) || seen.has(token)) {
+      return null;
+    }
+    seen.add(token);
+  }
+  return STACK_CATEGORY_IDS.filter((id) => seen.has(id));
+}
+
+/**
+ * Serialize either a strict `?tools=` query string or an iterable of `StackCategoryId` values
+ * into a canonical comma-separated string (`null` when empty or invalid).
+ */
+export function serializeStackToolsQuery(raw: unknown): string | null {
+  if (typeof raw === "string") {
+    const parsed = normalizeStackToolsQuery(raw);
+    return parsed && parsed.length > 0 ? parsed.join(",") : null;
+  }
+  const normalized = normalizeStackCategories(raw);
+  return normalized.length > 0 ? normalized.join(",") : null;
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/for-agencies`.
+ * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), bounded canonical
+ * integer `seats` (`1..500`), and canonical allowlisted comma-separated `tools` IDs, discarding
+ * unknown keys, duplicate/malformed tool tokens, floats, negatives, leading zeros, scientific
+ * notation, arrays, case-variant keys, financial/PII params, and prototype-mutating payloads.
+ */
+export function validateForAgenciesSearch(search: Record<string, unknown>): ForAgenciesSearch {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
+    ? search.seats
+    : undefined;
+  const rawTools = Object.prototype.hasOwnProperty.call(search, "tools")
+    ? search.tools
+    : undefined;
+  const seats = normalizeStackSeatsQuery(rawSeats);
+  const tools = normalizeStackToolsQuery(rawTools);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(tools && tools.length > 0 ? { tools: tools.join(",") } : {}),
+  };
+}
+
+/**
+ * Prototype-safe builder for `/for-agencies` TanStack Router search objects containing only
+ * allowlisted `plan`, `src`, bounded integer `seats`, and canonical allowlisted `tools`.
+ */
+export function buildForAgenciesSearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly seats?: unknown;
+    readonly tools?: unknown;
+  } | null,
+): ForAgenciesSearch {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return {};
+  }
+  const record = opts as Record<string, unknown>;
+  const rawPlan = Object.prototype.hasOwnProperty.call(record, "plan") ? record.plan : undefined;
+  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
+  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+    ? record.seats
+    : undefined;
+  const rawTools = Object.prototype.hasOwnProperty.call(record, "tools")
+    ? record.tools
+    : undefined;
+  const base = buildMarketingSearch(
+    rawPlan as PlanId | null | undefined,
+    rawSrc as PlanAttributionSource | null | undefined,
+  );
+  const seats = normalizeStackSeatsQuery(rawSeats);
+  const tools = serializeStackToolsQuery(rawTools);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(tools !== null ? { tools } : {}),
+  };
+}
+
+/**
+ * Pure canonical share-URL builder for `#stack-consolidation` on `/for-agencies` and `/compare`.
+ * Always anchors strictly to `https://mc.hustlelaunch.com` + allowlisted route (never dynamic
+ * host reflection), emits ONLY strictly validated bounded integer `seats`, canonical allowlisted
+ * `tools`, and optional allowlisted `src` — NEVER spend/dollar figures, custom notes, plan, or
+ * PII — and omits empty/invalid parameters fail-closed with no dangling `?`.
+ */
+export function buildStackConsolidationShareUrl(
+  opts?: {
+    readonly route?: StackConsolidationRoute | null;
+    readonly seats?: unknown;
+    readonly toolIds?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${STACK_CONSOLIDATION_ORIGIN}${DEFAULT_STACK_CONSOLIDATION_ROUTE}#${STACK_CONSOLIDATION_HASH}`;
+  }
+  const record = opts as Record<string, unknown>;
+  const rawRoute = Object.prototype.hasOwnProperty.call(record, "route")
+    ? record.route
+    : undefined;
+  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+    ? record.seats
+    : undefined;
+  const rawToolIds = Object.prototype.hasOwnProperty.call(record, "toolIds")
+    ? record.toolIds
+    : undefined;
+  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
+
+  const safeRoute = normalizeStackConsolidationRoute(rawRoute);
+  const baseUrl = `${STACK_CONSOLIDATION_ORIGIN}${safeRoute}`;
+  const seats = normalizeStackSeatsQuery(rawSeats);
+  const tools = serializeStackToolsQuery(rawToolIds);
+  const src = normalizePlanAttributionSource(rawSrc);
+
+  const params = new URLSearchParams();
+  if (seats !== null) {
+    params.set("seats", String(seats));
+  }
+  if (tools !== null) {
+    params.set("tools", tools);
+  }
+  if (src !== null) {
+    params.set("src", src);
+  }
+  const qs = params.toString();
+  return qs
+    ? `${baseUrl}?${qs}#${STACK_CONSOLIDATION_HASH}`
+    : `${baseUrl}#${STACK_CONSOLIDATION_HASH}`;
+}
+
 /**
  * Filter arbitrary input into deduplicated, canonical-order allowlisted stack category IDs.
  * Silently drops unknown keys, prototype property names (`__proto__`, `constructor`, `toString`),
@@ -204,6 +400,10 @@ export type StackConsolidationMarkdownInput =
   | null
   | undefined;
 
+export type StackConsolidationMarkdownOptions = {
+  readonly route?: StackConsolidationRoute | null;
+};
+
 /**
  * Pure, deterministic, zero-PII partner-ready Markdown stack consolidation summary for
  * `#stack-consolidation` (`/for-agencies` and `/compare`).
@@ -211,11 +411,14 @@ export type StackConsolidationMarkdownInput =
  * Re-validates all inputs fail-closed via `evaluateStackConsolidation` (discarding forged
  * derived fields, prototype properties, strings, non-iterables, and throwing iterables),
  * grounds every tier price and seat cap strictly in `PLANS` (`$0 / $99 / $299 / $699`),
- * and emits zero invented competitor vendor dollar figures or outbound network requests.
+ * appends a canonical reopen link carrying only validated seats and selected tool IDs
+ * (unconditionally omitting `src`), and emits zero invented competitor vendor dollar figures
+ * or outbound network requests.
  */
 export function formatStackConsolidationMarkdown(
   evaluationOrSelectedIds: StackConsolidationMarkdownInput = DEFAULT_STACK_CATEGORIES,
   rawStaffSeats?: unknown,
+  options?: StackConsolidationMarkdownOptions | null,
 ): string {
   let safeSelectedInput: unknown = DEFAULT_STACK_CATEGORIES;
   let safeSeatsInput: unknown = rawStaffSeats !== undefined ? rawStaffSeats : DEFAULT_STAFF_SEATS;
@@ -317,6 +520,18 @@ export function formatStackConsolidationMarkdown(
     }
   }
 
+  const rawRoute =
+    options !== null && typeof options === "object" && !Array.isArray(options)
+      ? Object.prototype.hasOwnProperty.call(options, "route")
+        ? (options as Record<string, unknown>).route
+        : undefined
+      : undefined;
+  const shareUrl = buildStackConsolidationShareUrl({
+    route: normalizeStackConsolidationRoute(rawRoute),
+    seats: evaluation.staffSeats,
+    toolIds: evaluation.selectedCategoryIds,
+  });
+
   lines.push("", "### Published Mission Control OS Flat Monthly Plans");
   for (const planId of PLAN_ORDER) {
     const plan = PLANS[planId];
@@ -325,6 +540,7 @@ export function formatStackConsolidationMarkdown(
     );
   }
   lines.push(
+    `- Reopen this exact stack scenario: ${shareUrl}`,
     "- Compare your actual monthly tool invoices: https://mc.hustlelaunch.com/compare#roi-worksheet",
     "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
     `- Custom 100+ seat inquiries: ${rec.salesEmail}`,

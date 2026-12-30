@@ -16,6 +16,10 @@ import {
   validateStrictPlanSearch,
   type PlanAttributionSource,
 } from "./plan-intent";
+import {
+  normalizeStackToolsQuery,
+  serializeStackToolsQuery,
+} from "./stack-consolidation";
 
 export const MIN_CLIENT_LOCATIONS = 1;
 export const MAX_CLIENT_LOCATIONS = 500;
@@ -66,6 +70,7 @@ export type CompareHubSearch = {
   category?: CompareCategoryQueryId;
   seats?: number;
   locations?: number;
+  tools?: string;
 };
 
 export const COMPARE_FILTER_GROUPS: ReadonlyArray<CompareFilterGroup> = [
@@ -170,8 +175,9 @@ export const COMPARE_CATEGORY_QUERY_GROUPS: ReadonlyArray<CompareCategoryQueryGr
 /**
  * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/compare`.
  * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), strictly allowlisted
- * non-"all" `category`, and bounded canonical integer `seats` (`1..500`) / `locations` (`1..500`),
- * discarding `"all"`, floats, negatives, leading zeros, scientific notation, whitespace, arrays,
+ * non-"all" `category`, bounded canonical integer `seats` (`1..500`) / `locations` (`1..500`),
+ * and canonical allowlisted comma-separated `tools` IDs, discarding `"all"`, floats, negatives,
+ * leading zeros, scientific notation, whitespace, duplicate/unknown tool tokens, arrays,
  * out-of-range values, unknown keys, and prototype-mutating payloads without echoing raw input.
  */
 export function validateCompareHubSearch(search: Record<string, unknown>): CompareHubSearch {
@@ -188,21 +194,27 @@ export function validateCompareHubSearch(search: Record<string, unknown>): Compa
   const rawLocations = Object.prototype.hasOwnProperty.call(search, "locations")
     ? search.locations
     : undefined;
+  const rawTools = Object.prototype.hasOwnProperty.call(search, "tools")
+    ? search.tools
+    : undefined;
   const category = normalizeCompareCategoryQuery(rawCategory);
   const seats = normalizeCompareSeatsQuery(rawSeats);
   const locations = normalizeCompareLocationsQuery(rawLocations);
+  const tools = normalizeStackToolsQuery(rawTools);
   return {
     ...base,
     ...(category ? { category } : {}),
     ...(seats !== null ? { seats } : {}),
     ...(locations !== null ? { locations } : {}),
+    ...(tools && tools.length > 0 ? { tools: tools.join(",") } : {}),
   };
 }
 
 /**
  * Build a cleanly typed TanStack Router search object for `/compare` containing only allowlisted
  * `plan`, `src`, optional non-"all" `category` (omitting `category` for `"all"` or invalid input),
- * and optional strictly bounded integer `seats`/`locations` (prototype-safe own-property lookup).
+ * optional strictly bounded integer `seats`/`locations`, and optional canonical allowlisted `tools`
+ * (prototype-safe own-property lookup).
  */
 export function buildCompareHubSearch(
   plan?: PlanId | null,
@@ -211,12 +223,14 @@ export function buildCompareHubSearch(
   scenario?: {
     readonly seats?: unknown;
     readonly locations?: unknown;
+    readonly tools?: unknown;
   } | null,
 ): CompareHubSearch {
   const base = buildMarketingSearch(plan, src);
   const validCategory = normalizeCompareCategoryQuery(category);
   let seats: number | null = null;
   let locations: number | null = null;
+  let tools: string | null = null;
   if (scenario && typeof scenario === "object" && !Array.isArray(scenario)) {
     const record = scenario as Record<string, unknown>;
     const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
@@ -225,14 +239,19 @@ export function buildCompareHubSearch(
     const rawLocations = Object.prototype.hasOwnProperty.call(record, "locations")
       ? record.locations
       : undefined;
+    const rawTools = Object.prototype.hasOwnProperty.call(record, "tools")
+      ? record.tools
+      : undefined;
     seats = normalizeCompareSeatsQuery(rawSeats);
     locations = normalizeCompareLocationsQuery(rawLocations);
+    tools = serializeStackToolsQuery(rawTools);
   }
   return {
     ...base,
     ...(validCategory ? { category: validCategory } : {}),
     ...(seats !== null ? { seats } : {}),
     ...(locations !== null ? { locations } : {}),
+    ...(tools !== null ? { tools } : {}),
   };
 }
 

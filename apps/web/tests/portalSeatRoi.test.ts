@@ -417,13 +417,23 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
     expect(cardSrc).toContain('to="/app/settings"');
     expect(cardSrc).toContain('to="/sign-up"');
 
-    // Direct zero-PII attributed bridges + MarkdownExportPanel + inert overlap & slider a11y
+    // Direct zero-PII attributed ?seats= bridges (strictly staff seats, ZERO clientStakeholders in URLs)
+    expect(cardSrc).toContain("buildCompareHubSearch");
+    expect(cardSrc).toContain("buildPricingHubSearch");
+    expect(cardSrc).toContain("buildPortalUseCaseSearch");
+    expect(cardSrc).toContain("seats: evaluation.staffSeats");
+    expect(cardSrc).not.toContain("clients:");
     expect(cardSrc).toContain('to="/use-cases/agency-client-portal"');
     expect(cardSrc).toContain('hash="portal-preview"');
     expect(cardSrc).toContain("Inspect the isolated /portal preview");
     expect(cardSrc).toContain('to="/compare"');
     expect(cardSrc).toContain('hash="roi-worksheet"');
     expect(cardSrc).toContain("Calculate full stack ROI");
+    expect(cardSrc).toContain('to="/pricing"');
+    expect(cardSrc).toContain('hash="plan-estimator"');
+    expect(cardSrc).toContain("Estimate seats on Pricing");
+    expect(cardSrc).toContain("border-zinc-500");
+    expect(cardSrc).toContain("dark:border-zinc-400");
     expect(cardSrc).toContain("normalizePlanAttributionSource");
     expect(cardSrc).toContain("MarkdownExportPanel");
     expect(cardSrc).toContain("formatPortalSeatRoiMarkdown");

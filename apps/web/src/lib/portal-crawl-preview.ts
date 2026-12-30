@@ -8,6 +8,22 @@
 
 import { PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
 import { buildCsv } from "./export-csv";
+import {
+  initialStaffSeatsForPlan,
+  normalizePricingSeatsQuery,
+  recommendAgencyPlan,
+} from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
+
+export type PortalUseCaseSearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  seats?: number;
+};
 
 export const PORTAL_PREVIEW_TABS = [
   "shared_findings",
@@ -302,4 +318,73 @@ export function resolvePreviewInitialPlan(selectedPlan?: PlanId | null): PlanId 
     return selectedPlan;
   }
   return "pro";
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for
+ * `/use-cases/agency-client-portal`. Preserves allowlisted `plan` and `src` plus bounded
+ * canonical integer `seats` (`1..500`), stripping client counts, locations, tools, spend,
+ * PII, arrays, case-variant keys, and prototype-mutating payloads.
+ */
+export function validatePortalUseCaseSearch(search: Record<string, unknown>): PortalUseCaseSearch {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
+    ? search.seats
+    : undefined;
+  const seats = normalizePricingSeatsQuery(rawSeats);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+  };
+}
+
+/**
+ * Prototype-safe builder for `/use-cases/agency-client-portal` TanStack Router search objects
+ * carrying ONLY allowlisted `plan`, `src`, and optional bounded integer `seats` (never client counts).
+ */
+export function buildPortalUseCaseSearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly seats?: unknown;
+  } | null,
+): PortalUseCaseSearch {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return {};
+  }
+  const record = opts as Record<string, unknown>;
+  const rawPlan = Object.prototype.hasOwnProperty.call(record, "plan") ? record.plan : undefined;
+  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
+  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+    ? record.seats
+    : undefined;
+  const base = buildMarketingSearch(
+    rawPlan as PlanId | null | undefined,
+    rawSrc as PlanAttributionSource | null | undefined,
+  );
+  const seats = normalizePricingSeatsQuery(rawSeats);
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+  };
+}
+
+/**
+ * Reconcile carried `?seats=` with the user's selected tier inside `PortalCrawlPreviewWidget`
+ * so switching tiers never forwards a stale seat count that contradicts `/pricing` or `/compare`.
+ * Returns `null` when no valid `initialSeats` was supplied.
+ */
+export function resolvePortalPreviewForwardedSeats(
+  initialSeats: unknown,
+  chosenPlan: PlanId,
+): number | null {
+  const safeSeats = normalizePricingSeatsQuery(initialSeats);
+  if (safeSeats === null) return null;
+  if (recommendAgencyPlan(safeSeats).planId === chosenPlan) {
+    return safeSeats;
+  }
+  return initialStaffSeatsForPlan(chosenPlan);
 }

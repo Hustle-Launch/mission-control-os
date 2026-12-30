@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import {
   buildPlanEstimatorShareUrl,
+  buildPricingHubSearch,
   buildPricingSearch,
   clampClientPortalUsers,
   clampStaffSeats,
@@ -476,9 +477,10 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
     expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
     expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
 
-    // buildPricingSearch & buildPlanEstimatorShareUrl
+    // buildPricingSearch / buildPricingHubSearch & buildPlanEstimatorShareUrl
+    expect(buildPricingHubSearch).toBe(buildPricingSearch);
     expect(
-      buildPricingSearch({ plan: "pro", src: "pricing_estimator", seats: 12, clients: 40 }),
+      buildPricingHubSearch({ plan: "pro", src: "pricing_estimator", seats: 12, clients: 40 }),
     ).toEqual({
       plan: "pro",
       src: "pricing_estimator",
@@ -606,8 +608,11 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
     expect(widgetSrc).toContain("normalizePlanAttributionSource");
     expect(widgetSrc).toContain("formatPlanEstimatorMarkdown");
     expect(widgetSrc).toContain("buildPlanEstimatorShareUrl");
+    expect(widgetSrc).toContain("buildCompareHubSearch");
+    expect(widgetSrc).toContain("buildPricingHubSearch");
     expect(widgetSrc).toContain('to="/compare"');
     expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain('hash="plan-estimator"');
     expect(widgetSrc).toContain("Model your full stack ROI");
     expect(widgetSrc).toContain("Copy scenario link");
     expect(widgetSrc).toContain("Hide link");
@@ -617,6 +622,7 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
     expect(widgetSrc).toContain("spellCheck={false}");
     expect(widgetSrc).toContain("border-zinc-500");
     expect(widgetSrc).toContain("dark:border-zinc-400");
+    expect(widgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
     expect(widgetSrc).toContain("Copy seat plan summary");
     expect(widgetSrc).toContain("Preview Markdown");
     expect(widgetSrc).toContain("<textarea");
@@ -630,6 +636,8 @@ describe("Agency Seat & Plan Estimator (strict plans.ts parity)", () => {
     expect(pricingSrc).toContain('path: "/pricing"');
     expect(pricingSrc).toContain("initialClientPortalUsers={search.clients ?? null}");
     expect(pricingSrc).toContain("prevUrlSeatsRef");
+    expect(pricingSrc).toContain("buildForAgenciesSearch");
+    expect(pricingSrc).toContain("hasConfiguredSeats");
     expect(pricingSrc).toContain("showRoiWorksheetLink");
     expect(pricingSrc).toContain("hasAdjacentRoiWorksheet");
     expect(forAgenciesSrc).toContain("showRoiWorksheetLink");

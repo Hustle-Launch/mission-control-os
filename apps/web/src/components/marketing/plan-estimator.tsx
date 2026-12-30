@@ -14,9 +14,11 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import { buildCompareHubSearch } from "@/lib/compare-switcher";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
   buildPlanEstimatorShareUrl,
+  buildPricingHubSearch,
   clampClientPortalUsers,
   clampStaffSeats,
   CLIENT_PORTAL_PRESETS,
@@ -239,6 +241,8 @@ export function PlanEstimator({
 
   // Reset stale copy feedback & close manual link fallback whenever seats, clients, or share URL changes
   useEffect(() => {
+    pendingManualFocusRef.current = false;
+    linkPendingFocusRef.current = false;
     if (markdownCopyTimerRef.current) {
       clearTimeout(markdownCopyTimerRef.current);
       markdownCopyTimerRef.current = null;
@@ -306,6 +310,7 @@ export function PlanEstimator({
   }
 
   function dismissLinkFallback(restoreFocus: boolean) {
+    linkPendingFocusRef.current = false;
     setLinkFallbackOpen(false);
     setLinkCopyState("idle");
     setStatusHeader((curr) => (curr === "manual_link" ? "idle" : curr));
@@ -397,6 +402,14 @@ export function PlanEstimator({
 
   const ctaSearch = buildMarketingSearch(rec.planId, safeAttributionSource);
   const enterpriseSearch = buildMarketingSearch("enterprise", safeAttributionSource);
+  const compareRoiSearch = buildCompareHubSearch(rec.planId, safeAttributionSource, null, {
+    seats: rec.staffSeats,
+  });
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: rec.planId,
+    src: safeAttributionSource,
+    seats: rec.staffSeats,
+  });
   const shareLinkPanelId = `${baseId}-share-link-panel`;
   const markdownPanelId = `${baseId}-markdown-panel`;
 
@@ -840,7 +853,7 @@ export function PlanEstimator({
                   <Link
                     to="/compare"
                     hash="roi-worksheet"
-                    search={ctaSearch}
+                    search={compareRoiSearch}
                     className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                   >
                     <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -894,7 +907,8 @@ export function PlanEstimator({
                       Explore free without a card, or{" "}
                       <Link
                         to="/pricing"
-                        search={ctaSearch}
+                        hash="plan-estimator"
+                        search={pricingEstimatorSearch}
                         tabIndex={rec.exceedsEnterpriseSeats ? -1 : undefined}
                         className="font-semibold text-zinc-900 underline underline-offset-2 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                       >
@@ -985,10 +999,10 @@ export function PlanEstimator({
                     aria-label={
                       linkCopyState === "copied"
                         ? "Copied scenario link to clipboard"
-                        : "Copy shareable scenario link"
+                        : "Copy scenario link"
                     }
                     onClick={() => void handleCopyScenarioLink()}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:col-span-2 lg:col-span-1 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:col-span-2 lg:col-span-1 dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
@@ -1091,6 +1105,12 @@ export function PlanEstimator({
                   id={shareLinkPanelId}
                   ref={linkFallbackContainerRef}
                   hidden={!linkFallbackOpen}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      dismissLinkFallback(true);
+                    }
+                  }}
                   onBlur={(e) => {
                     if (
                       !e.relatedTarget ||
@@ -1113,18 +1133,12 @@ export function PlanEstimator({
                       value={shareUrl}
                       onFocus={(e) => e.currentTarget.select()}
                       onClick={(e) => e.currentTarget.select()}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          dismissLinkFallback(true);
-                        }
-                      }}
-                      className="block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-[#FCFCF9] px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                      className="scroll-mt-28 lg:scroll-mt-20 block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-[#FCFCF9] px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
                     />
                     <button
                       type="button"
                       onClick={() => dismissLinkFallback(true)}
-                      className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                      className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                     >
                       <X className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                       <span>Hide link</span>
@@ -1150,7 +1164,7 @@ export function PlanEstimator({
                     aria-label="Partner-ready agency seat and plan sizing Markdown summary"
                     value={seatPlanMarkdown}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 block w-full min-w-0 resize-y rounded-xl border border-zinc-500 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
                   />
                   <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
                     Pure-client export grounded in live PLANS tiers — zero network requests, zero

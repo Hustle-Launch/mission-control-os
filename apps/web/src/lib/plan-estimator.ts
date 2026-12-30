@@ -137,6 +137,9 @@ export function buildPricingSearch(
   };
 }
 
+/** Alias matching `buildCompareHubSearch` naming for attributed `/pricing` search construction. */
+export const buildPricingHubSearch = buildPricingSearch;
+
 /**
  * Pure canonical share-URL builder for `/pricing#plan-estimator`.
  * Always anchors to `https://mc.hustlelaunch.com/pricing` (never dynamic host reflection),
