@@ -312,23 +312,36 @@ export function validatePlanSearch(
   };
 }
 
+function readOwnSearchField(search: Record<string, unknown>, key: string): unknown {
+  try {
+    return Object.prototype.hasOwnProperty.call(search, key) ? search[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Strict search validator for public marketing routes (`/pricing`, `/for-agencies`, `/use-cases*`,
- * `/compare*`): discards unknown query parameters instead of passing them into validated search state.
+ * `/compare*`, `/docs`, `/security`): discards unknown query parameters and fails closed on
+ * non-objects, arrays, prototype-mutating keys, and throwing getters.
  */
 export function validateStrictPlanSearch(
   search: Record<string, unknown>,
 ): { plan?: PlanId; src?: PlanAttributionSource } {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
   const out: { plan?: PlanId; src?: PlanAttributionSource } = {};
-  const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
+  const rawPlan = readOwnSearchField(search, "plan");
   const plan = normalizePlanIntent(rawPlan);
   if (plan) out.plan = plan;
-  const hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
-  const rawSrc = hasOwnSrc
-    ? search.src
-    : Object.prototype.hasOwnProperty.call(search, "from")
-      ? search.from
-      : undefined;
+  let hasOwnSrc = false;
+  try {
+    hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
+  } catch {
+    hasOwnSrc = false;
+  }
+  const rawSrc = hasOwnSrc ? readOwnSearchField(search, "src") : readOwnSearchField(search, "from");
   const src = normalizePlanAttributionSource(rawSrc);
   if (src) out.src = src;
   return out;

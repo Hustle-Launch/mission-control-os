@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2, Lock, ShieldCheck } from "lucide-react";
 import {
@@ -15,7 +16,10 @@ import {
   SECURITY_PAGE_META,
   SECURITY_PILLARS,
 } from "@/lib/marketing-content";
-import { buildMarketingSearch, validateStrictPlanSearch } from "@/lib/plan-intent";
+import { buildRolloutBridgeSearches } from "@/lib/onboarding-timeline";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
+import { resolveWidgetAttributionSource } from "@/lib/plan-intent";
+import { validateSecuritySearch } from "@/lib/security-inspector";
 import {
   buildSecurityJsonLd,
   GITHUB_REPO_URL,
@@ -23,12 +27,12 @@ import {
   publicPageHead,
   SALES_EMAIL,
 } from "@/lib/seo";
-import { PLANS } from "../../convex/lib/plans";
+import { PLANS, type PlanId } from "../../convex/lib/plans";
 
 const SECURITY_JSON_LD = buildSecurityJsonLd();
 
 export const Route = createFileRoute("/security")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validateSecuritySearch,
   head: () =>
     publicPageHead({
       title: SECURITY_PAGE_META.metaTitle,
@@ -42,10 +46,40 @@ export const Route = createFileRoute("/security")({
 });
 
 function SecurityPage() {
-  const search = Route.useSearch();
+  // Re-validate through validateSecuritySearch so rejected query keys from __root's parentSearch
+  // merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validateSecuritySearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
-  const ctaSearch = buildMarketingSearch(search.plan ?? null, "security");
+  const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(() =>
+    search.seats !== undefined ? recommendAgencyPlan(search.seats).planId : (search.plan ?? null),
+  );
+  const prevUrlPlanRef = useRef<PlanId | null>(search.plan ?? null);
+  const prevUrlSeatsRef = useRef<number | null>(search.seats ?? null);
+  useEffect(() => {
+    const nextUrlPlan = search.plan ?? null;
+    const nextUrlSeats = search.seats ?? null;
+    if (nextUrlPlan !== prevUrlPlanRef.current || nextUrlSeats !== prevUrlSeatsRef.current) {
+      prevUrlPlanRef.current = nextUrlPlan;
+      prevUrlSeatsRef.current = nextUrlSeats;
+      setSelectedPlan(
+        nextUrlSeats !== null ? recommendAgencyPlan(nextUrlSeats).planId : nextUrlPlan,
+      );
+    }
+  }, [search.plan, search.seats]);
+
+  const effectivePlan = selectedPlan;
+  const widgetControlledPlan: PlanId = effectivePlan ?? "pro";
+  const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "security", "security");
+  const {
+    ctaSearch,
+    forAgenciesSearch: forAgenciesBottomSearch,
+    pricingEstimatorSearch: pricingBottomSearch,
+  } = buildRolloutBridgeSearches({
+    planId: effectivePlan,
+    src: topLevelSrc,
+    seats: search.seats ?? null,
+  });
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -175,9 +209,18 @@ function SecurityPage() {
         <SecurityInspectorWidget
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialTab={search.tab ?? null}
+          initialPreset={search.preset ?? null}
+          initialActor={search.actor ?? null}
+          initialAux={search.aux ?? null}
+          controlledPlan={widgetControlledPlan}
+          seats={search.seats ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="security_inspector"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="security"
+          onPlanChange={setSelectedPlan}
           className="border-t border-black/[0.06] bg-[#f6f6f3] dark:border-white/10 dark:bg-[#121214]"
         />
 
@@ -313,7 +356,8 @@ function SecurityPage() {
         {/* Compact First-Week Agency Rollout & Migration Bridge (#rollout-bridge) */}
         <RolloutRoiBridgeStrip
           auth={auth}
-          selectedPlan={search.plan ?? null}
+          selectedPlan={effectivePlan}
+          seats={search.seats ?? null}
           attributionSource="security_rollout_bridge"
           surface="security"
         />
@@ -358,7 +402,7 @@ function SecurityPage() {
                 </Link>
                 <Link
                   to="/for-agencies"
-                  search={ctaSearch}
+                  search={forAgenciesBottomSearch}
                   className="inline-flex min-h-[44px] items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   For Agencies{" "}
@@ -366,7 +410,7 @@ function SecurityPage() {
                 </Link>
                 <Link
                   to="/pricing"
-                  search={ctaSearch}
+                  search={pricingBottomSearch}
                   className="inline-flex min-h-[44px] items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Pricing &amp; Estimator{" "}

@@ -32,6 +32,7 @@ import {
   STACK_REPLACEMENTS,
   USE_CASE_LIST,
 } from "@/lib/marketing-content";
+import { parseChecklistStepsParam } from "@/lib/migration-checklist";
 import { initialStaffSeatsForPlan, recommendAgencyPlan } from "@/lib/plan-estimator";
 import { buildMarketingSearch } from "@/lib/plan-intent";
 import {
@@ -76,6 +77,10 @@ function ForAgenciesPage() {
   const initialStackTools = useMemo(
     () => (search.tools ? normalizeStackToolsQuery(search.tools) : null),
     [search.tools],
+  );
+  const initialChecklistSteps = useMemo(
+    () => (search.steps ? parseChecklistStepsParam(search.steps) : null),
+    [search.steps],
   );
   const prevUrlPlanRef = useRef(search.plan ?? null);
   const prevUrlSeatsRef = useRef(search.seats ?? null);
@@ -599,10 +604,15 @@ function ForAgenciesPage() {
         <MigrationReadinessChecklist
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialCheckedIds={initialChecklistSteps}
+          shareRoute="/for-agencies"
+          seats={hasConfiguredSeats ? sharedStaffSeats : null}
           controlledPlan={recommendAgencyPlan(sharedStaffSeats).planId}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_checklist"
+          incomingAttributionSource={search.src ?? null}
+          genericHubSource="for_agencies"
           secondaryTarget="docs"
           onPlanChange={(nextPlan) => {
             setEstimatorPlan(nextPlan);

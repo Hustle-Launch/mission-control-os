@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -25,6 +25,8 @@ import {
   DOCS_PAGE_META,
 } from "@/lib/marketing-content";
 import { validateDocsSearch } from "@/lib/mc-agent-cli-builder";
+import { parseChecklistStepsParam } from "@/lib/migration-checklist";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
 import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
@@ -59,16 +61,27 @@ function DocsPage() {
   const search = validateDocsSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
-  const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(search.plan ?? null);
+  const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(() =>
+    search.seats !== undefined ? recommendAgencyPlan(search.seats).planId : (search.plan ?? null),
+  );
+  const initialChecklistSteps = useMemo(
+    () => (search.steps ? parseChecklistStepsParam(search.steps) : null),
+    [search.steps],
+  );
   const prevUrlPlanRef = useRef<PlanId | null>(search.plan ?? null);
+  const prevUrlSeatsRef = useRef<number | null>(search.seats ?? null);
   useEffect(() => {
-    const nextPlan = search.plan ?? null;
-    if (nextPlan !== prevUrlPlanRef.current) {
-      prevUrlPlanRef.current = nextPlan;
+    const rawUrlPlan = search.plan ?? null;
+    const rawUrlSeats = search.seats ?? null;
+    if (rawUrlPlan !== prevUrlPlanRef.current || rawUrlSeats !== prevUrlSeatsRef.current) {
+      prevUrlPlanRef.current = rawUrlPlan;
+      prevUrlSeatsRef.current = rawUrlSeats;
+      const nextPlan: PlanId | null =
+        rawUrlSeats !== null ? recommendAgencyPlan(rawUrlSeats).planId : rawUrlPlan;
       setSelectedPlan(nextPlan);
     }
-  }, [search.plan]);
-  const effectivePlan = selectedPlan ?? search.plan ?? null;
+  }, [search.plan, search.seats]);
+  const effectivePlan = selectedPlan;
   const widgetControlledPlan: PlanId = effectivePlan ?? "pro";
   const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "docs", "docs");
   const ctaSearch = buildMarketingSearch(effectivePlan, topLevelSrc);
@@ -428,6 +441,9 @@ function DocsPage() {
         <MigrationReadinessChecklist
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialCheckedIds={initialChecklistSteps}
+          shareRoute="/docs"
+          seats={search.seats ?? null}
           controlledPlan={widgetControlledPlan}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
@@ -443,6 +459,7 @@ function DocsPage() {
         <RolloutRoiBridgeStrip
           auth={auth}
           selectedPlan={effectivePlan}
+          seats={search.seats ?? null}
           attributionSource="docs_rollout_bridge"
           surface="docs"
         />

@@ -1,25 +1,48 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CheckCircle2, ClipboardCheck, Copy, FileText } from "lucide-react";
+import {
+  ArrowRight,
+  Calculator,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Copy,
+  FileText,
+  Link2,
+  UsersRound,
+  X,
+} from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
-  buildMarketingSearch,
   resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
+  buildMigrationChecklistBridgeSearches,
+  buildMigrationChecklistShareUrl,
   CHECKLIST_ITEM_IDS,
   evaluateMigrationReadiness,
   formatMigrationChecklistMarkdown,
   MIGRATION_CHECKLIST_ITEMS,
   MIGRATION_SEAT_BANDS,
+  normalizeChecklistItemIds,
+  normalizeChecklistSeatsQuery,
+  normalizeMigrationChecklistRoute,
   normalizeMigrationSeatBand,
+  serializeChecklistStepsParam,
   type MigrationChecklistItemId,
+  type MigrationChecklistRoute,
   type ReadinessStageId,
 } from "@/lib/migration-checklist";
-import { PLANS, type PlanId } from "../../../convex/lib/plans";
+import { PLAN_ORDER, PLANS, type PlanId } from "../../../convex/lib/plans";
 
 type ExportCopyState = "idle" | "copied" | "manual";
+type ExportStatusHeader =
+  | "idle"
+  | "copied_link"
+  | "copied_markdown"
+  | "manual_link"
+  | "manual_markdown";
 
 const STAGE_COPY: Record<ReadinessStageId, { readonly badge: string; readonly note: string }> = {
   starting: {
@@ -54,6 +77,9 @@ const STAGE_ORDER: ReadonlyArray<ReadinessStageId> = [
 export function MigrationReadinessChecklist({
   auth,
   initialPlan = null,
+  initialCheckedIds = null,
+  shareRoute = "/docs",
+  seats = null,
   controlledPlan = null,
   activePlan = null,
   hasActiveSubscription = false,
@@ -66,6 +92,9 @@ export function MigrationReadinessChecklist({
 }: {
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
+  initialCheckedIds?: ReadonlyArray<MigrationChecklistItemId> | null;
+  shareRoute?: MigrationChecklistRoute;
+  seats?: number | null;
   controlledPlan?: PlanId | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
@@ -77,29 +106,76 @@ export function MigrationReadinessChecklist({
   className?: string;
 }) {
   const baseId = useId();
-  const [checkedIds, setCheckedIds] = useState<ReadonlyArray<MigrationChecklistItemId>>([]);
+  const initialStepsKey = serializeChecklistStepsParam(initialCheckedIds);
+  const safeShareRoute = normalizeMigrationChecklistRoute(shareRoute);
+  const safeSeats = normalizeChecklistSeatsQuery(seats);
+
+  const [checkedIds, setCheckedIds] = useState<ReadonlyArray<MigrationChecklistItemId>>(() =>
+    normalizeChecklistItemIds(initialCheckedIds ?? []),
+  );
   const [uncontrolledBand, setUncontrolledBand] = useState<PlanId>(() =>
     normalizeMigrationSeatBand(initialPlan),
   );
   const [liveStatus, setLiveStatus] = useState("");
-  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [markdownCopyState, setMarkdownCopyState] = useState<ExportCopyState>("idle");
+  const [linkCopyState, setLinkCopyState] = useState<ExportCopyState>("idle");
+  const [statusHeader, setStatusHeader] = useState<ExportStatusHeader>("idle");
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [linkFallbackOpen, setLinkFallbackOpen] = useState<boolean>(false);
   const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [linkManualFocusTick, setLinkManualFocusTick] = useState<number>(0);
   const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
 
+  const prevInitialStepsKeyRef = useRef<string | null>(initialStepsKey);
+  const prevInitialPlanRef = useRef<PlanId | null>(initialPlan);
   const mountedRef = useRef<boolean>(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markdownCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const linkCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const pendingManualFocusRef = useRef<boolean>(false);
+  const linkPendingFocusRef = useRef<boolean>(false);
   const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const linkFallbackContainerRef = useRef<HTMLDivElement | null>(null);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const copyLinkButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  function cancelPendingRaf() {
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }
+
+  function schedulePoliteAnnouncement(message: string) {
+    cancelPendingRaf();
+    setExportAnnouncement("");
+    if (typeof requestAnimationFrame === "function") {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (mountedRef.current) {
+          setExportAnnouncement(message);
+        }
+      });
+    } else if (mountedRef.current) {
+      setExportAnnouncement(message);
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
       }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
     };
   }, []);
 
@@ -112,9 +188,56 @@ export function MigrationReadinessChecklist({
     }
   }, [manualFocusTick, previewOpen]);
 
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals share URL input
+  useEffect(() => {
+    if (linkManualFocusTick > 0 && linkPendingFocusRef.current && linkFallbackOpen) {
+      linkPendingFocusRef.current = false;
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select();
+    }
+  }, [linkManualFocusTick, linkFallbackOpen]);
+
+  // Sync checked steps silently when URL `?steps=` changes via SPA/Back-Forward navigation
+  useEffect(() => {
+    if (initialStepsKey !== prevInitialStepsKeyRef.current) {
+      prevInitialStepsKeyRef.current = initialStepsKey;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
+      }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
+      setMarkdownCopyState("idle");
+      setLinkCopyState("idle");
+      setLinkFallbackOpen(false);
+      setStatusHeader("idle");
+      setExportAnnouncement("");
+      setCheckedIds(normalizeChecklistItemIds(initialCheckedIds ?? []));
+    }
+  }, [initialStepsKey, initialCheckedIds]);
+
+  // Sync uncontrolled seat band when initialPlan changes on standalone mounts
+  useEffect(() => {
+    if (initialPlan !== prevInitialPlanRef.current) {
+      prevInitialPlanRef.current = initialPlan;
+      setUncontrolledBand(normalizeMigrationSeatBand(initialPlan));
+    }
+  }, [initialPlan]);
+
   const effectiveBand: PlanId = controlledPlan
     ? normalizeMigrationSeatBand(controlledPlan)
     : uncontrolledBand;
+
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
 
   const summary = useMemo(
     () => evaluateMigrationReadiness(checkedIds, effectiveBand),
@@ -124,20 +247,54 @@ export function MigrationReadinessChecklist({
     () => new Set<MigrationChecklistItemId>(summary.checkedIds),
     [summary.checkedIds],
   );
-  const readinessMarkdown = useMemo(
-    () => formatMigrationChecklistMarkdown(summary),
-    [summary],
+
+  const { ctaSearch, pricingEstimatorSearch, compareRoiSearch, forwardedSeats } =
+    buildMigrationChecklistBridgeSearches({
+      planId: summary.planId,
+      src: effectiveAttributionSource,
+      seats: safeSeats,
+    });
+
+  const shareUrl = useMemo(
+    () =>
+      buildMigrationChecklistShareUrl({
+        route: safeShareRoute,
+        steps: summary.checkedIds,
+        plan: summary.planId,
+        seats: forwardedSeats,
+        src: effectiveAttributionSource,
+      }),
+    [safeShareRoute, summary.checkedIds, summary.planId, forwardedSeats, effectiveAttributionSource],
   );
 
-  // Reset stale copy feedback whenever checklist state or selected tier changes
+  const readinessMarkdown = useMemo(
+    () =>
+      formatMigrationChecklistMarkdown(summary, undefined, {
+        route: safeShareRoute,
+        seats: forwardedSeats,
+      }),
+    [summary, safeShareRoute, forwardedSeats],
+  );
+
+  // Reset stale copy feedback & close manual link fallback whenever checklist state, tier, or share URL changes
   useEffect(() => {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+    pendingManualFocusRef.current = false;
+    linkPendingFocusRef.current = false;
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
     }
-    setCopyState("idle");
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    setMarkdownCopyState("idle");
+    setLinkCopyState("idle");
+    setLinkFallbackOpen(false);
+    setStatusHeader("idle");
     setExportAnnouncement("");
-  }, [readinessMarkdown]);
+  }, [readinessMarkdown, shareUrl]);
 
   function handleSelectBand(planId: PlanId) {
     setUncontrolledBand(planId);
@@ -176,12 +333,63 @@ export function MigrationReadinessChecklist({
     setLiveStatus(`Checklist reset to 0 of ${summary.totalCount} checks (0%).`);
   }
 
-  async function handleCopyReadiness() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+  function dismissLinkFallback(restoreFocus: boolean) {
+    linkPendingFocusRef.current = false;
+    setLinkFallbackOpen(false);
+    setLinkCopyState("idle");
+    setStatusHeader((curr) => (curr === "manual_link" ? "idle" : curr));
+    if (restoreFocus) {
+      copyLinkButtonRef.current?.focus();
     }
-    setExportAnnouncement("");
+  }
+
+  async function handleCopyChecklistLink() {
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setLinkCopyState("copied");
+      setLinkFallbackOpen(false);
+      setStatusHeader("copied_link");
+      schedulePoliteAnnouncement("Copied shareable launch readiness checklist link to clipboard.");
+      linkCopyTimerRef.current = setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        if (mountedRef.current) {
+          setLinkCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_link" ? "idle" : curr));
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      linkPendingFocusRef.current = true;
+      setLinkCopyState("manual");
+      setLinkFallbackOpen(true);
+      setStatusHeader("manual_link");
+      setLinkManualFocusTick((n) => n + 1);
+      schedulePoliteAnnouncement(
+        "Clipboard unavailable. Shareable checklist URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+      );
+    }
+  }
+
+  async function handleCopyReadiness() {
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
     let ok = false;
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -193,50 +401,69 @@ export function MigrationReadinessChecklist({
     }
     if (!mountedRef.current) return;
     if (ok) {
-      setCopyState("copied");
-      setExportAnnouncement("Copied partner-ready Markdown launch readiness summary to clipboard.");
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
+      setMarkdownCopyState("copied");
+      setStatusHeader("copied_markdown");
+      schedulePoliteAnnouncement("Copied partner-ready Markdown launch readiness summary to clipboard.");
+      markdownCopyTimerRef.current = setTimeout(() => {
+        markdownCopyTimerRef.current = null;
         if (mountedRef.current) {
-          setCopyState("idle");
+          setMarkdownCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_markdown" ? "idle" : curr));
           setExportAnnouncement("");
         }
       }, 2200);
     } else {
       pendingManualFocusRef.current = true;
-      setCopyState("manual");
+      setMarkdownCopyState("manual");
       setPreviewOpen(true);
+      setStatusHeader("manual_markdown");
       setManualFocusTick((n) => n + 1);
-      setExportAnnouncement(
+      schedulePoliteAnnouncement(
         "Clipboard unavailable. Partner-ready Markdown launch readiness preview opened below for manual copy.",
       );
     }
   }
 
-  const effectiveAttributionSource = resolveWidgetAttributionSource(
-    incomingAttributionSource,
-    attributionSource,
-    genericHubSource,
-  );
-  const ctaSearch = buildMarketingSearch(summary.planId, effectiveAttributionSource);
+  const shareLinkPanelId = `${baseId}-share-link-panel`;
   const markdownPanelId = `${baseId}-markdown-panel`;
   const isCurrent = auth.isReadySignedIn && activePlan === summary.planId;
 
-  const primaryCtaLabel = isCurrent
-    ? "Manage in Billing Portal"
-    : auth.needsAgencySetup
-      ? `Finish setup with ${summary.plan.label}`
-      : auth.isReadySignedIn && hasActiveSubscription
-        ? `Switch to ${summary.plan.label} in Billing`
-        : auth.isReadySignedIn
-          ? `Activate ${summary.plan.label} in Billing`
-          : `Start with ${summary.plan.label} — $${summary.plan.priceMonthly}/mo`;
+  function resolvePrimaryCtaLabel(planId: PlanId): string {
+    const plan = PLANS[planId];
+    if (auth.isReadySignedIn && activePlan === planId) return "Manage in Billing Portal";
+    if (auth.needsAgencySetup) return `Finish setup with ${plan.label}`;
+    if (auth.isReadySignedIn && hasActiveSubscription) return `Switch to ${plan.label} in Billing`;
+    if (auth.isReadySignedIn) return `Activate ${plan.label} in Billing`;
+    return `Start with ${plan.label} — $${plan.priceMonthly}/mo`;
+  }
 
   const primaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const secondaryCtaClass =
-    "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full border border-black/15 bg-white px-[18px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:text-[14px] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[8px] rounded-full border border-zinc-500 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:text-[14px] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  const primaryCtaContent = (
+    <>
+      <span className="grid grid-cols-1 place-items-center">
+        {PLAN_ORDER.map((planId) => {
+          const isSelected = summary.planId === planId;
+          return (
+            <span
+              key={planId}
+              aria-hidden={!isSelected ? "true" : undefined}
+              className={`col-start-1 row-start-1 ${
+                isSelected ? "visible" : "invisible pointer-events-none select-none"
+              }`}
+            >
+              {resolvePrimaryCtaLabel(planId)}
+            </span>
+          );
+        })}
+      </span>
+      <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+    </>
+  );
 
   const allChecked = summary.checkedCount === summary.totalCount;
 
@@ -556,40 +783,59 @@ export function MigrationReadinessChecklist({
               </div>
             </div>
 
-            {/* 3-Branch Auth-Aware Attributed CTA */}
+            {/* 3-Branch Auth-Aware Attributed CTA + ?seats= Continuity Bridges */}
             <div className="space-y-[8px]">
               {auth.needsAgencySetup ? (
                 <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
-                  {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  {primaryCtaContent}
                 </Link>
               ) : auth.isReadySignedIn ? (
                 <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
-                  {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  {primaryCtaContent}
                 </Link>
               ) : (
                 <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
-                  {primaryCtaLabel} <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  {primaryCtaContent}
                 </Link>
               )}
 
               {secondaryTarget === "docs" ? (
                 <Link to="/docs" search={ctaSearch} className={secondaryCtaClass}>
-                  Read Local Agent Quickstart{" "}
+                  <span>Read Local Agent Quickstart</span>
                   <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                 </Link>
-              ) : (
-                <Link to="/pricing" search={ctaSearch} className={secondaryCtaClass}>
-                  Compare {summary.plan.label} on Pricing{" "}
+              ) : null}
+
+              <div className="grid min-w-0 grid-cols-1 gap-[8px]">
+                <Link
+                  to="/pricing"
+                  hash="plan-estimator"
+                  search={pricingEstimatorSearch}
+                  className={secondaryCtaClass}
+                >
+                  <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Estimate Seats &amp; Pricing</span>
                   <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                 </Link>
-              )}
+
+                <Link
+                  to="/compare"
+                  hash="roi-worksheet"
+                  search={compareRoiSearch}
+                  className={secondaryCtaClass}
+                >
+                  <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Model your full stack ROI</span>
+                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
 
               <p className="text-center text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-400">
                 Explore free without a credit card — activate or change tiers anytime in the Stripe
                 Billing Portal.
               </p>
 
-              {/* Pure-client Partner-Ready Launch Readiness Markdown Export */}
+              {/* Pure-client Partner-Ready Launch Readiness Link & Markdown Export */}
               <div className="rounded-xl border border-black/[0.08] bg-white p-[12px] dark:border-white/10 dark:bg-zinc-900">
                 <div className="flex flex-wrap items-center justify-between gap-[6px]">
                   <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
@@ -597,29 +843,49 @@ export function MigrationReadinessChecklist({
                   </p>
                   <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
                     <span
-                      aria-hidden={copyState !== "idle" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "idle" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
-                        copyState === "idle"
+                        statusHeader === "idle"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Markdown for Slack or Notion
+                      Link or Markdown for Slack
                     </span>
                     <span
-                      aria-hidden={copyState !== "copied" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
-                        copyState === "copied"
+                        statusHeader === "copied_link"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
                     >
-                      Copied Markdown to clipboard
+                      Copied checklist link
                     </span>
                     <span
-                      aria-hidden={copyState !== "manual" ? "true" : undefined}
+                      aria-hidden={statusHeader !== "copied_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                        statusHeader === "copied_markdown"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Copied Markdown summary
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_link" ? "true" : undefined}
                       className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
-                        copyState === "manual"
+                        statusHeader === "manual_link"
+                          ? "visible"
+                          : "invisible pointer-events-none select-none"
+                      }`}
+                    >
+                      Select &amp; copy link below
+                    </span>
+                    <span
+                      aria-hidden={statusHeader !== "manual_markdown" ? "true" : undefined}
+                      className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                        statusHeader === "manual_markdown"
                           ? "visible"
                           : "invisible pointer-events-none select-none"
                       }`}
@@ -629,22 +895,61 @@ export function MigrationReadinessChecklist({
                   </div>
                 </div>
 
-                <div className="mt-[8px] flex flex-col gap-[8px] sm:flex-row sm:flex-wrap">
+                <div className="mt-[8px] grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
+                  <button
+                    ref={copyLinkButtonRef}
+                    type="button"
+                    aria-expanded={linkFallbackOpen}
+                    aria-controls={shareLinkPanelId}
+                    aria-label={
+                      linkCopyState === "copied"
+                        ? "Copied checklist link to clipboard"
+                        : "Copy checklist link"
+                    }
+                    onClick={() => void handleCopyChecklistLink()}
+                    className="scroll-mt-28 lg:scroll-mt-20 sm:col-span-2 lg:col-span-1 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                  >
+                    <span className="grid grid-cols-1 place-items-center">
+                      <span
+                        aria-hidden={linkCopyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
+                          linkCopyState === "copied"
+                            ? "invisible pointer-events-none select-none"
+                            : "visible"
+                        }`}
+                      >
+                        <Link2 className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copy checklist link</span>
+                      </span>
+                      <span
+                        aria-hidden={linkCopyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          linkCopyState === "copied"
+                            ? "visible"
+                            : "invisible pointer-events-none select-none"
+                        }`}
+                      >
+                        <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                        <span>Copied checklist link</span>
+                      </span>
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     aria-label={
-                      copyState === "copied"
+                      markdownCopyState === "copied"
                         ? "Copied summary — launch readiness Markdown"
                         : "Copy readiness summary as Markdown"
                     }
                     onClick={() => void handleCopyReadiness()}
-                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-[#FCFCF9] px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-[#FCFCF9] px-[12px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
-                        aria-hidden={copyState === "copied" ? "true" : undefined}
-                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
-                          copyState === "copied"
+                        aria-hidden={markdownCopyState === "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
+                          markdownCopyState === "copied"
                             ? "invisible pointer-events-none select-none"
                             : "visible"
                         }`}
@@ -653,9 +958,9 @@ export function MigrationReadinessChecklist({
                         <span>Copy readiness summary</span>
                       </span>
                       <span
-                        aria-hidden={copyState !== "copied" ? "true" : undefined}
-                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
-                          copyState === "copied"
+                        aria-hidden={markdownCopyState !== "copied" ? "true" : undefined}
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                          markdownCopyState === "copied"
                             ? "visible"
                             : "invisible pointer-events-none select-none"
                         }`}
@@ -671,12 +976,12 @@ export function MigrationReadinessChecklist({
                     aria-expanded={previewOpen}
                     aria-controls={markdownPanelId}
                     onClick={() => setPreviewOpen((prev) => !prev)}
-                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[12px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-800 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     <span className="grid grid-cols-1 place-items-center">
                       <span
                         aria-hidden={previewOpen ? "true" : undefined}
-                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
                           previewOpen
                             ? "invisible pointer-events-none select-none"
                             : "visible"
@@ -687,7 +992,7 @@ export function MigrationReadinessChecklist({
                       </span>
                       <span
                         aria-hidden={!previewOpen ? "true" : undefined}
-                        className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                        className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
                           previewOpen
                             ? "visible"
                             : "invisible pointer-events-none select-none"
@@ -698,6 +1003,61 @@ export function MigrationReadinessChecklist({
                       </span>
                     </span>
                   </button>
+                </div>
+
+                <p className="mt-[8px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                  Checklist links share only allowlisted step IDs, seat band, and optional staff
+                  seat count — zero PII.
+                </p>
+
+                {/* Tier-3 clipboard-denied canonical share-URL fallback */}
+                <div
+                  id={shareLinkPanelId}
+                  ref={linkFallbackContainerRef}
+                  hidden={!linkFallbackOpen}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      dismissLinkFallback(true);
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (
+                      !e.relatedTarget ||
+                      linkFallbackContainerRef.current?.contains(e.relatedTarget as Node)
+                    ) {
+                      return;
+                    }
+                    dismissLinkFallback(false);
+                  }}
+                  className={linkFallbackOpen ? "mt-[10px] min-w-0 space-y-[6px]" : "hidden"}
+                >
+                  <div className="flex min-w-0 flex-col gap-[6px] sm:flex-row sm:items-center lg:flex-col lg:items-stretch">
+                    <input
+                      ref={linkInputRef}
+                      type="text"
+                      readOnly
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label="Shareable launch readiness checklist URL — press Command+C or Control+C to copy, Escape to hide"
+                      value={shareUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onClick={(e) => e.currentTarget.select()}
+                      className="scroll-mt-28 lg:scroll-mt-20 block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-[#FCFCF9] px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => dismissLinkFallback(true)}
+                      className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto lg:w-full dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                    >
+                      <X className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                      <span>Hide link</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                    Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical checklist URL,
+                    or press Esc to hide.
+                  </p>
                 </div>
 
                 <div
@@ -714,7 +1074,7 @@ export function MigrationReadinessChecklist({
                     aria-label="Partner-ready agency launch readiness Markdown summary"
                     value={readinessMarkdown}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 block w-full min-w-0 resize-y rounded-xl border border-zinc-500 bg-[#FCFCF9] p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
                   />
                   <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
                     Pure-client export grounded in live PLANS tiers — zero network requests, zero

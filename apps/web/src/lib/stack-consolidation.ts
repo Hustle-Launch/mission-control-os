@@ -7,6 +7,10 @@
 
 import { PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
 import {
+  parseChecklistStepsParam,
+  serializeChecklistStepsParam,
+} from "./migration-checklist";
+import {
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
   MAX_STAFF_SEATS_INPUT,
@@ -37,6 +41,7 @@ export type ForAgenciesSearch = {
   src?: PlanAttributionSource;
   seats?: number;
   tools?: string;
+  steps?: string;
 };
 
 export const STACK_CATEGORY_IDS = [
@@ -207,36 +212,47 @@ export function serializeStackToolsQuery(raw: unknown): string | null {
   return normalized.length > 0 ? normalized.join(",") : null;
 }
 
+function pickOwnStackField(source: unknown, key: string): unknown {
+  if (!source || typeof source !== "object" || Array.isArray(source)) {
+    return undefined;
+  }
+  try {
+    return Object.prototype.hasOwnProperty.call(source, key)
+      ? (source as Record<string, unknown>)[key]
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/for-agencies`.
  * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), bounded canonical
- * integer `seats` (`1..500`), and canonical allowlisted comma-separated `tools` IDs, discarding
- * unknown keys, duplicate/malformed tool tokens, floats, negatives, leading zeros, scientific
- * notation, arrays, case-variant keys, financial/PII params, and prototype-mutating payloads.
+ * integer `seats` (`1..500`), canonical allowlisted comma-separated `tools` IDs, and canonical
+ * allowlisted comma-separated `#migration-checklist` `steps` IDs, discarding unknown keys,
+ * duplicate/malformed tokens, floats, negatives, leading zeros, scientific notation, arrays,
+ * case-variant keys, financial/PII params, throwing getters, and prototype-mutating payloads.
  */
 export function validateForAgenciesSearch(search: Record<string, unknown>): ForAgenciesSearch {
   if (!search || typeof search !== "object" || Array.isArray(search)) {
     return {};
   }
   const base = validateStrictPlanSearch(search);
-  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
-    ? search.seats
-    : undefined;
-  const rawTools = Object.prototype.hasOwnProperty.call(search, "tools")
-    ? search.tools
-    : undefined;
-  const seats = normalizeStackSeatsQuery(rawSeats);
-  const tools = normalizeStackToolsQuery(rawTools);
+  const seats = normalizeStackSeatsQuery(pickOwnStackField(search, "seats"));
+  const tools = normalizeStackToolsQuery(pickOwnStackField(search, "tools"));
+  const steps = parseChecklistStepsParam(pickOwnStackField(search, "steps"));
   return {
     ...base,
     ...(seats !== null ? { seats } : {}),
     ...(tools && tools.length > 0 ? { tools: tools.join(",") } : {}),
+    ...(steps && steps.length > 0 ? { steps: steps.join(",") } : {}),
   };
 }
 
 /**
  * Prototype-safe builder for `/for-agencies` TanStack Router search objects containing only
- * allowlisted `plan`, `src`, bounded integer `seats`, and canonical allowlisted `tools`.
+ * allowlisted `plan`, `src`, bounded integer `seats`, canonical allowlisted `tools`, and
+ * canonical allowlisted `steps`.
  */
 export function buildForAgenciesSearch(
   opts?: {
@@ -244,30 +260,26 @@ export function buildForAgenciesSearch(
     readonly src?: PlanAttributionSource | null;
     readonly seats?: unknown;
     readonly tools?: unknown;
+    readonly steps?: unknown;
   } | null,
 ): ForAgenciesSearch {
   if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
     return {};
   }
-  const record = opts as Record<string, unknown>;
-  const rawPlan = Object.prototype.hasOwnProperty.call(record, "plan") ? record.plan : undefined;
-  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
-  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
-    ? record.seats
-    : undefined;
-  const rawTools = Object.prototype.hasOwnProperty.call(record, "tools")
-    ? record.tools
-    : undefined;
+  const rawPlan = pickOwnStackField(opts, "plan");
+  const rawSrc = pickOwnStackField(opts, "src");
   const base = buildMarketingSearch(
     rawPlan as PlanId | null | undefined,
     rawSrc as PlanAttributionSource | null | undefined,
   );
-  const seats = normalizeStackSeatsQuery(rawSeats);
-  const tools = serializeStackToolsQuery(rawTools);
+  const seats = normalizeStackSeatsQuery(pickOwnStackField(opts, "seats"));
+  const tools = serializeStackToolsQuery(pickOwnStackField(opts, "tools"));
+  const steps = serializeChecklistStepsParam(pickOwnStackField(opts, "steps"));
   return {
     ...base,
     ...(seats !== null ? { seats } : {}),
     ...(tools !== null ? { tools } : {}),
+    ...(steps !== null ? { steps } : {}),
   };
 }
 

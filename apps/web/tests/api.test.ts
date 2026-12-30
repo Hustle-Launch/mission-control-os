@@ -748,6 +748,35 @@ describe("security-headers middleware helpers", () => {
 
     // Fail-closed: never skip on non-GET/HEAD, Authorization header, Clerk callback params, or private paths
     expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/security?tab=tenant_scope&actor=client_portal_verified&seats=12",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/security?tab=tenant_scope&actor=client_portal_verified&seats=12",
+          { method: "HEAD" },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/docs?mode=cwv&steps=clerk_seats,mc_agent_host&seats=12",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies?seats=12&tools=seo_crawler&steps=clerk_seats,portal_roster",
+        ),
+      ),
+    ).toBe(true);
+    expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing", { method: "POST" })),
     ).toBe(false);
     expect(
@@ -1078,6 +1107,102 @@ describe("security-headers middleware helpers", () => {
     expect(securityCookieSlash?.status).toBe(301);
     expect(securityCookieSlash?.headers.get("Location")).toBe("/security");
     expect(securityCookieSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const securityScenarioSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/security/?tab=tenant_scope&actor=client_portal_verified&seats=12",
+      ),
+    );
+    expect(securityScenarioSlash?.status).toBe(301);
+    expect(securityScenarioSlash?.headers.get("Location")).toBe(
+      "/security?tab=tenant_scope&actor=client_portal_verified&seats=12",
+    );
+    expect(securityScenarioSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/security/?tab=tenant_scope&actor=client_portal_verified&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/security/?tab=tenant_scope&actor=client_portal_verified",
+          { headers: { Authorization: "Bearer secret" } },
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/security/?tab=tenant_scope&actor=client_portal_verified",
+          { method: "POST" },
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com//evil.com/security/?tab=tenant_scope&actor=client_portal_verified",
+        ),
+      ),
+    ).toBeNull();
+
+    const docsChecklistSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/docs/?steps=clerk_seats,mc_agent_host&seats=12&mode=cwv",
+      ),
+    );
+    expect(docsChecklistSlash?.status).toBe(301);
+    expect(docsChecklistSlash?.headers.get("Location")).toBe(
+      "/docs?steps=clerk_seats,mc_agent_host&seats=12&mode=cwv",
+    );
+    expect(docsChecklistSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/docs/?steps=clerk_seats,mc_agent_host&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+
+    const forAgenciesChecklistSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler&steps=clerk_seats,portal_roster",
+      ),
+    );
+    expect(forAgenciesChecklistSlash?.status).toBe(301);
+    expect(forAgenciesChecklistSlash?.headers.get("Location")).toBe(
+      "/for-agencies?seats=12&tools=seo_crawler&steps=clerk_seats,portal_roster",
+    );
+    expect(forAgenciesChecklistSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies/?seats=12&steps=clerk_seats&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&steps=clerk_seats", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&steps=clerk_seats", {
+          method: "POST",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/for-agencies/?seats=12&steps=clerk_seats"),
+      ),
+    ).toBeNull();
 
     expect(
       buildTrailingSlashRedirectResponse(

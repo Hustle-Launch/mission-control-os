@@ -389,6 +389,12 @@ describe("Zero-Login Interactive Security Inspector (#security-inspector) 1:1 Co
       expect(md).toContain(
         `Enterprise: $${PLANS.enterprise.priceMonthly}/mo — up to ${PLANS.enterprise.seats} agency staff seats`,
       );
+      expect(md).toContain("- Reopen this synthetic security scenario: https://mc.hustlelaunch.com/security?");
+      expect(md).toContain("#security-inspector");
+      expect(md).not.toMatch(/Reopen this synthetic security scenario:[^\n]*[?&]src=/);
+      expect(md).not.toMatch(
+        /Reopen this synthetic security scenario:[^\n]*[?&](?:url|host|hostname|email|token|apiKey|workspaceId|path|plan)=/i,
+      );
       expect(md).toContain("https://mc.hustlelaunch.com/security");
       expect(md).toContain("https://github.com/Hustle-Launch/mission-control-os");
     }
@@ -572,6 +578,8 @@ describe("Zero-Login Interactive Security Inspector (#security-inspector) 1:1 Co
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
       /\bdocument\.referrer\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
@@ -615,27 +623,370 @@ describe("Zero-Login Interactive Security Inspector (#security-inspector) 1:1 Co
     expect(securityRouteSrc).not.toContain("127.0.0.1");
     expect(securityRouteSrc).not.toContain("localhost");
 
-    // Widget accessibility, typography, scroll-mt, export UI, and zero `inert=""` checks
+    // Widget accessibility, typography, scroll-mt, deep-link export UI, and zero `inert=""` checks
+    expect(libSrc).not.toContain("@/");
     expect(widgetSrc).toContain('id="security-inspector"');
     expect(widgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
     expect(widgetSrc).toContain('autoComplete="off"');
+    expect(widgetSrc).toContain("spellCheck={false}");
     expect(widgetSrc).toContain("formatSecurityInspectorMarkdown");
+    expect(widgetSrc).toContain("buildSecurityInspectorShareUrl");
+    expect(widgetSrc).toContain("buildSecurityInspectorBridgeSearches");
+    expect(widgetSrc).toContain("resolveWidgetAttributionSource");
+    expect(widgetSrc).toContain("Copy inspector scenario link");
+    expect(widgetSrc).toContain("Copied inspector scenario link to clipboard");
     expect(widgetSrc).toContain("Copy security summary");
     expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("Hide link");
+    expect(widgetSrc).toContain("aria-expanded={linkFallbackOpen}");
+    expect(widgetSrc).toContain("aria-controls={shareLinkPanelId}");
+    expect(widgetSrc).toContain("requestAnimationFrame");
+    expect(widgetSrc).toContain("cancelAnimationFrame");
+    expect(widgetSrc).toContain("markdownCopyTimerRef");
+    expect(widgetSrc).toContain("linkCopyTimerRef");
+    expect(widgetSrc).toContain("!e.relatedTarget");
+    expect(widgetSrc).toContain('e.key === "Escape"');
+    expect(widgetSrc).toContain("border-zinc-500");
+    expect(widgetSrc).toContain("dark:border-zinc-400");
+    expect(widgetSrc).toContain("whitespace-normal");
     expect(widgetSrc).toContain("customInputOmitted");
     expect(widgetSrc).toContain("<textarea");
     expect(widgetSrc).toContain("readOnly");
     expect(widgetSrc).toContain('aria-live="polite"');
+    expect(widgetSrc).toContain('hash="plan-estimator"');
+    expect(widgetSrc).toContain('hash="roi-worksheet"');
+    expect(widgetSrc).toContain('hash="onboarding-timeline"');
     expect(widgetSrc).toContain("focus-visible:outline-[#0284c7]");
     expect(widgetSrc).toContain("dark:focus-visible:outline-sky-400");
     expect(widgetSrc).not.toContain('inert=""');
     expect(widgetSrc).not.toMatch(/\btext-(?:xs|sm|base|lg|xl|[2-9]xl)\b/);
 
-    // Mounted on /security + cross-links from /docs and /for-agencies
+    // Mounted on /security with validateSecuritySearch + re-validation + cross-links from /docs and /for-agencies
+    expect(securityRouteSrc).toContain("validateSearch: validateSecuritySearch");
+    expect(securityRouteSrc).toContain("validateSecuritySearch(Route.useSearch()");
     expect(securityRouteSrc).toContain("<SecurityInspectorWidget");
     expect(securityRouteSrc).toContain('attributionSource="security_inspector"');
+    expect(securityRouteSrc).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(securityRouteSrc).toContain('genericHubSource="security"');
+    expect(securityRouteSrc).toContain("seats={search.seats ?? null}");
+    expect(securityRouteSrc).toContain("prevUrlPlanRef");
+    expect(securityRouteSrc).toContain("prevUrlSeatsRef");
     expect(securityRouteSrc).toContain('href="#security-inspector"');
     expect(docsRouteSrc).toContain('hash="security-inspector"');
     expect(forAgenciesSrc).toContain('hash="security-inspector"');
+  });
+
+  test("strictly validates /security#security-inspector closed-allowlist queries, share URLs, active-tab scoping & ?seats= bridges fail-closed", () => {
+    expect(clientSecurity.SECURITY_INSPECTOR_SHARE_BASE_URL).toBe(
+      "https://mc.hustlelaunch.com/security",
+    );
+    expect(clientSecurity.SECURITY_INSPECTOR_HASH).toBe("security-inspector");
+
+    // Canonical lowercase enum acceptance
+    for (const tab of clientSecurity.SECURITY_INSPECTOR_TABS) {
+      expect(clientSecurity.normalizeSecurityTabQuery(tab)).toBe(tab);
+    }
+    for (const preset of clientSecurity.WEBHOOK_SSRF_PRESET_IDS) {
+      expect(clientSecurity.normalizeSecurityPresetQuery(preset)).toBe(preset);
+    }
+    for (const actor of clientSecurity.TENANT_ACTOR_IDS) {
+      expect(clientSecurity.normalizeSecurityActorQuery(actor)).toBe(actor);
+    }
+    for (const aux of clientSecurity.AUX_VERIFIER_MODES) {
+      expect(clientSecurity.normalizeSecurityAuxQuery(aux)).toBe(aux);
+    }
+    for (const validSeats of [1, 3, 12, 25, 100, 150, 500, "1", "12", "500"]) {
+      expect(clientSecurity.normalizeSecuritySeatsQuery(validSeats)).toBe(Number(validSeats));
+    }
+
+    // Strict rejection of uppercase, whitespace, arbitrary URLs/hosts/emails/tokens, floats, negatives, leading zeros, scientific, out-of-range, arrays, control chars, prototype keys
+    const badEnums: ReadonlyArray<unknown> = [
+      "",
+      "   ",
+      "SSRF_GUARD",
+      " ssrf_guard ",
+      "ssrf_guard\n",
+      "portal_client",
+      "http://169.254.169.254",
+      "https://hooks.example.com/mc-events",
+      "https://user:pass@corp.internal/hook",
+      "owner@realagency.com",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "<script>alert(1)</script>",
+      ["ssrf_guard"],
+      123,
+      true,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("bad"),
+    ];
+    for (const bad of badEnums) {
+      expect(clientSecurity.normalizeSecurityTabQuery(bad)).toBeNull();
+      expect(clientSecurity.normalizeSecurityPresetQuery(bad)).toBeNull();
+      expect(clientSecurity.normalizeSecurityActorQuery(bad)).toBeNull();
+      expect(clientSecurity.normalizeSecurityAuxQuery(bad)).toBeNull();
+    }
+
+    const badSeats: ReadonlyArray<unknown> = [
+      0,
+      "0",
+      -0,
+      -5,
+      "-5",
+      12.5,
+      "12.5",
+      "012",
+      "1e2",
+      "+12",
+      " 12 ",
+      "12\n",
+      501,
+      "501",
+      "evil",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      [12],
+      null,
+      undefined,
+      true,
+      {},
+      Object.create(null),
+      Symbol("seats"),
+    ];
+    for (const bad of badSeats) {
+      expect(clientSecurity.normalizeSecuritySeatsQuery(bad)).toBeNull();
+    }
+
+    // resolveInitialSecurityInspectorTab
+    expect(clientSecurity.resolveInitialSecurityInspectorTab()).toBe("ssrf_guard");
+    expect(
+      clientSecurity.resolveInitialSecurityInspectorTab({ tab: "tenant_scope" }),
+    ).toBe("tenant_scope");
+    expect(
+      clientSecurity.resolveInitialSecurityInspectorTab({ actor: "client_portal_verified" }),
+    ).toBe("tenant_scope");
+    expect(
+      clientSecurity.resolveInitialSecurityInspectorTab({
+        preset: "blocked_metadata",
+        actor: "client_portal_verified",
+      }),
+    ).toBe("ssrf_guard");
+    expect(
+      clientSecurity.resolveInitialSecurityInspectorTab({ tab: "__proto__", actor: "bad" }),
+    ).toBe("ssrf_guard");
+
+    // validateSecuritySearch round-trip, idempotence & hostile rejection
+    const fakeSecretKey = ["sk", "live", "secret1234567890"].join("_");
+    const validSearch = clientSecurity.validateSecuritySearch({
+      plan: "PRO",
+      src: "security_inspector",
+      seats: "12",
+      tab: "ssrf_guard",
+      preset: "blocked_metadata",
+      actor: "client_portal_verified",
+      aux: "idempotency",
+      url: "https://secret.corp.internal/hook",
+      hostname: "internal.local",
+      email: "owner@agency.com",
+      apiKey: fakeSecretKey,
+      workspaceId: "org_real_999",
+      path: "/etc/passwd",
+      TAB: "tenant_scope",
+      SEATS: "99",
+    });
+    expect(validSearch).toEqual({
+      plan: "pro",
+      src: "security_inspector",
+      seats: 12,
+      tab: "ssrf_guard",
+      preset: "blocked_metadata",
+      actor: "client_portal_verified",
+      aux: "idempotency",
+    });
+    expect(clientSecurity.validateSecuritySearch(validSearch)).toEqual(validSearch);
+
+    const hostilePayload = JSON.parse(
+      '{"__proto__":{"tab":"tenant_scope","seats":12,"plan":"pro","polluted":true},"constructor":"bad","prototype":"bad","toString":"bad","tab":"__proto__","preset":"http://169.254.169.254","actor":"portal_client","aux":"http://evil.invalid","seats":"-5","plan":"__proto__","src":"owner@agency.com","webhookUrl":"https://secret:pass@corp.local/hook","redirectUrl":"https://evil.invalid"}',
+    ) as Record<string, unknown>;
+    const sanitized = clientSecurity.validateSecuritySearch(hostilePayload);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(clientSecurity.validateSecuritySearch(null as never)).toEqual({});
+    expect(clientSecurity.validateSecuritySearch([] as never)).toEqual({});
+
+    const throwingSearch = Object.defineProperty({}, "plan", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    }) as Record<string, unknown>;
+    Object.defineProperty(throwingSearch, "tab", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(clientSecurity.validateSecuritySearch(throwingSearch)).toEqual({});
+
+    // buildSecuritySearch parity
+    expect(
+      clientSecurity.buildSecuritySearch({
+        plan: "enterprise",
+        src: "security",
+        seats: 25,
+        tab: "tenant_scope",
+        actor: "agent_auth_paths",
+      }),
+    ).toEqual({
+      plan: "enterprise",
+      src: "security",
+      seats: 25,
+      tab: "tenant_scope",
+      actor: "agent_auth_paths",
+    });
+    expect(clientSecurity.buildSecuritySearch(null)).toEqual({});
+
+    // buildSecurityInspectorShareUrl active-tab scoping, zero custom URLs/PII, zero dangling `?`
+    const ssrfShare = clientSecurity.buildSecurityInspectorShareUrl({
+      tab: "ssrf_guard",
+      preset: "blocked_metadata",
+      actor: "client_portal_verified", // MUST be stripped when tab === ssrf_guard
+      aux: "idempotency",
+      seats: 12,
+      src: "security_inspector",
+    });
+    expect(ssrfShare).toBe(
+      "https://mc.hustlelaunch.com/security?tab=ssrf_guard&preset=blocked_metadata&aux=idempotency&seats=12&src=security_inspector#security-inspector",
+    );
+    expect(ssrfShare).not.toContain("actor=");
+
+    const tenantShare = clientSecurity.buildSecurityInspectorShareUrl({
+      tab: "tenant_scope",
+      preset: "blocked_metadata", // MUST be stripped when tab === tenant_scope
+      aux: "idempotency", // MUST be stripped when tab === tenant_scope
+      actor: "client_portal_verified",
+      seats: 12,
+      src: "security_inspector",
+    });
+    expect(tenantShare).toBe(
+      "https://mc.hustlelaunch.com/security?tab=tenant_scope&actor=client_portal_verified&seats=12&src=security_inspector#security-inspector",
+    );
+    expect(tenantShare).not.toContain("preset=");
+    expect(tenantShare).not.toContain("aux=");
+
+    // Empty / hostile inputs produce bare canonical hash URL with zero dangling `?` and zero leaked strings
+    expect(clientSecurity.buildSecurityInspectorShareUrl()).toBe(
+      "https://mc.hustlelaunch.com/security#security-inspector",
+    );
+    expect(clientSecurity.buildSecurityInspectorShareUrl(null)).toBe(
+      "https://mc.hustlelaunch.com/security#security-inspector",
+    );
+    expect(clientSecurity.buildSecurityInspectorShareUrl(hostilePayload as never)).toBe(
+      "https://mc.hustlelaunch.com/security#security-inspector",
+    );
+    const leakedAttempt = clientSecurity.buildSecurityInspectorShareUrl({
+      tab: "https://internal.corp.local",
+      preset: "http://169.254.169.254/latest/meta-data",
+      actor: "ceo@realagency.com",
+      aux: fakeSecretKey,
+      seats: -5,
+      src: "evil@attacker.example" as never,
+      ...({
+        plan: "enterprise",
+        webhookUrlInput: "https://admin:hunter2@corp.internal/hook",
+        sameOriginInput: "https://evil.example/steal",
+        idempotencyInput: "bad\r\nX-Inject: 1",
+        resendFromInput: "CEO <ceo@realagency.com>",
+        agencyHeaderInput: "ag_customer_999",
+        agencyBodyInput: "ag_customer_888",
+      } as Record<string, unknown>),
+    });
+    expect(leakedAttempt).toBe("https://mc.hustlelaunch.com/security#security-inspector");
+
+    // Markdown reopen URL parity with aligned seats & zero src leak
+    const ssrfMdWithSeats = clientSecurity.formatSecurityInspectorMarkdown({
+      activeTab: "ssrf_guard",
+      webhookPresetId: "blocked_hex_ip",
+      auxMode: "resend_from",
+      planId: "pro",
+      seats: 12,
+    });
+    expect(ssrfMdWithSeats).toContain(
+      "- Reopen this synthetic security scenario: https://mc.hustlelaunch.com/security?tab=ssrf_guard&preset=blocked_hex_ip&aux=resend_from&seats=12#security-inspector",
+    );
+    const tenantMdAlignedSeats = clientSecurity.formatSecurityInspectorMarkdown({
+      activeTab: "tenant_scope",
+      actorId: "client_portal_verified",
+      planId: "starter",
+      seats: 25, // mismatched with starter -> aligned to 3
+    });
+    expect(tenantMdAlignedSeats).toContain(
+      `- Reopen this synthetic security scenario: https://mc.hustlelaunch.com/security?tab=tenant_scope&actor=client_portal_verified&seats=${PLANS.starter.seats}#security-inspector`,
+    );
+
+    // buildSecurityInspectorBridgeSearches: seats-free ctaSearch, aligned ?seats= pass-through
+    const bridgeUnset = clientSecurity.buildSecurityInspectorBridgeSearches({
+      planId: "pro",
+      src: "security_inspector",
+      seats: null,
+    });
+    expect(bridgeUnset.forwardedSeats).toBeNull();
+    expect(bridgeUnset.ctaSearch).toEqual({ plan: "pro", src: "security_inspector" });
+    expect(bridgeUnset.pricingEstimatorSearch).toEqual({ plan: "pro", src: "security_inspector" });
+    expect(bridgeUnset.compareRoiSearch).toEqual({ plan: "pro", src: "security_inspector" });
+    expect(bridgeUnset.forAgenciesSearch).toEqual({ plan: "pro", src: "security_inspector" });
+
+    const bridge12 = clientSecurity.buildSecurityInspectorBridgeSearches({
+      planId: "pro",
+      src: "security_inspector",
+      seats: 12,
+    });
+    expect(bridge12.forwardedSeats).toBe(12);
+    expect(bridge12.ctaSearch).toEqual({ plan: "pro", src: "security_inspector" });
+    expect("seats" in bridge12.ctaSearch).toBe(false);
+    expect(bridge12.pricingEstimatorSearch).toEqual({
+      plan: "pro",
+      src: "security_inspector",
+      seats: 12,
+    });
+    expect(bridge12.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "security_inspector",
+      seats: 12,
+    });
+    expect(bridge12.forAgenciesSearch).toEqual({
+      plan: "pro",
+      src: "security_inspector",
+      seats: 12,
+    });
+
+    // Preserves >100 seats on Enterprise; aligns mismatched seats to selected plan
+    const bridgeEnt150 = clientSecurity.buildSecurityInspectorBridgeSearches({
+      planId: "enterprise",
+      src: "security_inspector",
+      seats: 150,
+    });
+    expect(bridgeEnt150.forwardedSeats).toBe(150);
+    expect(bridgeEnt150.pricingEstimatorSearch.seats).toBe(150);
+
+    const bridgeMismatch = clientSecurity.buildSecurityInspectorBridgeSearches({
+      planId: "starter",
+      src: "security_inspector",
+      seats: 25,
+    });
+    expect(bridgeMismatch.forwardedSeats).toBe(PLANS.starter.seats);
+    expect(bridgeMismatch.compareRoiSearch.seats).toBe(PLANS.starter.seats);
+    expect(bridgeMismatch.forAgenciesSearch.seats).toBe(PLANS.starter.seats);
   });
 });

@@ -285,11 +285,12 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
     expect(useCasesBridgePos).toBeGreaterThan(workflowsPos);
     expect(useCasesFaqPos).toBeGreaterThan(useCasesBridgePos);
 
-    // Mounted on /security between #http-headers and #security-faq, with matching hero nav document order
+    // Mounted on /security between #http-headers and #security-faq, with matching hero nav document order & ?seats= continuity
     expect(securitySrc).toContain("<RolloutRoiBridgeStrip");
     expect(securitySrc).toContain('attributionSource="security_rollout_bridge"');
     expect(securitySrc).toContain('surface="security"');
-    expect(securitySrc).toContain("selectedPlan={search.plan ?? null}");
+    expect(securitySrc).toContain("selectedPlan={effectivePlan}");
+    expect(securitySrc).toContain("seats={search.seats ?? null}");
     const securityHeadersPos = securitySrc.indexOf('id="http-headers"');
     const securityBridgePos = securitySrc.indexOf("<RolloutRoiBridgeStrip");
     const securityFaqPos = securitySrc.indexOf('id="security-faq"');
@@ -304,11 +305,12 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
     expect(navBridgePos).toBeGreaterThan(navHeadersPos);
     expect(navFaqPos).toBeGreaterThan(navBridgePos);
 
-    // Mounted on /docs between <MigrationReadinessChecklist and #docs-faq, with matching hero nav document order
+    // Mounted on /docs between <MigrationReadinessChecklist and #docs-faq, with matching hero nav document order & ?seats= continuity
     expect(docsSrc).toContain("<RolloutRoiBridgeStrip");
     expect(docsSrc).toContain('attributionSource="docs_rollout_bridge"');
     expect(docsSrc).toContain('surface="docs"');
     expect(docsSrc).toContain("selectedPlan={effectivePlan}");
+    expect(docsSrc).toContain("seats={search.seats ?? null}");
     const docsChecklistPos = docsSrc.indexOf("<MigrationReadinessChecklist");
     const docsBridgePos = docsSrc.indexOf("<RolloutRoiBridgeStrip");
     const docsFaqPos = docsSrc.indexOf('id="docs-faq"');

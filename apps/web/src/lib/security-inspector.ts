@@ -10,9 +10,29 @@
  */
 
 import { PLAN_ORDER, PLANS, type PlanCatalogEntry, type PlanId } from "../../convex/lib/plans";
+import { buildCompareHubSearch, type CompareHubSearch } from "./compare-switcher";
+import {
+  buildPricingHubSearch,
+  initialStaffSeatsForPlan,
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
+  parseStrictBoundedInt,
+  recommendAgencyPlan,
+  type PricingSearch,
+} from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
+import { buildForAgenciesSearch, type ForAgenciesSearch } from "./stack-consolidation";
 
 export { PLAN_ORDER, PLANS };
 export type { PlanCatalogEntry, PlanId };
+
+export const SECURITY_INSPECTOR_SHARE_BASE_URL = "https://mc.hustlelaunch.com/security" as const;
+export const SECURITY_INSPECTOR_HASH = "security-inspector" as const;
 
 /** Hard input length guardrail enforced fail-closed inside pure inspector entrypoints. */
 export const MAX_INSPECTOR_INPUT_LEN = 512;
@@ -1239,6 +1259,283 @@ export function resolveSecurityInspectorPlan(raw?: unknown): PlanId {
   return "pro";
 }
 
+/* -------------------------------------------------------------------------- */
+/* Closed-Allowlist Synthetic Deep-Linking & ?seats= Bridge Helpers           */
+/* -------------------------------------------------------------------------- */
+
+export type SecuritySearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  seats?: number;
+  tab?: SecurityInspectorTabId;
+  preset?: WebhookSsrfPresetId;
+  actor?: TenantActorId;
+  aux?: AuxVerifierMode;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readSafeOwnField(source: unknown, key: string): unknown {
+  if (!isPlainObject(source)) return undefined;
+  try {
+    return Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Strictly validate `/security?tab=` against exact canonical lowercase `SECURITY_INSPECTOR_TABS`. */
+export function normalizeSecurityTabQuery(raw: unknown): SecurityInspectorTabId | null {
+  return isSecurityInspectorTabId(raw) ? raw : null;
+}
+
+/** Strictly validate `/security?preset=` against exact canonical lowercase `WEBHOOK_SSRF_PRESET_IDS`. */
+export function normalizeSecurityPresetQuery(raw: unknown): WebhookSsrfPresetId | null {
+  return isWebhookSsrfPresetId(raw) ? raw : null;
+}
+
+/** Strictly validate `/security?actor=` against exact canonical lowercase `TENANT_ACTOR_IDS`. */
+export function normalizeSecurityActorQuery(raw: unknown): TenantActorId | null {
+  return isTenantActorId(raw) ? raw : null;
+}
+
+/** Strictly validate `/security?aux=` against exact canonical lowercase `AUX_VERIFIER_MODES`. */
+export function normalizeSecurityAuxQuery(raw: unknown): AuxVerifierMode | null {
+  return isAuxVerifierMode(raw) ? raw : null;
+}
+
+/** Strictly validate `/security?seats=` inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` (`1..500`). */
+export function normalizeSecuritySeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+/**
+ * Resolve the initial active tab on `#security-inspector` from validated closed-allowlist
+ * query parameters. Explicit `tab` wins; when `tab` is omitted and ONLY `actor` is set (with
+ * neither `preset` nor `aux`), opens `"tenant_scope"`; otherwise defaults to `"ssrf_guard"`.
+ */
+export function resolveInitialSecurityInspectorTab(opts?: {
+  readonly tab?: unknown;
+  readonly preset?: unknown;
+  readonly actor?: unknown;
+  readonly aux?: unknown;
+}): SecurityInspectorTabId {
+  const tab = normalizeSecurityTabQuery(readSafeOwnField(opts, "tab"));
+  if (tab !== null) return tab;
+  const preset = normalizeSecurityPresetQuery(readSafeOwnField(opts, "preset"));
+  const aux = normalizeSecurityAuxQuery(readSafeOwnField(opts, "aux"));
+  const actor = normalizeSecurityActorQuery(readSafeOwnField(opts, "actor"));
+  if (actor !== null && preset === null && aux === null) {
+    return "tenant_scope";
+  }
+  return "ssrf_guard";
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/security`.
+ * Preserves ONLY closed-allowlist `plan`, `src`, bounded integer `seats` (`1..500`), canonical
+ * `tab`, synthetic `preset`, synthetic `actor`, and canonical `aux`.
+ *
+ * STRICT SECURITY BOUNDARY: NEVER accepts arbitrary hostnames, live webhook URLs, custom
+ * redirect URLs, emails, API keys, workspace IDs, file paths, or free-form strings — discards
+ * all unknown/malformed keys, floats, negatives, leading zeros, scientific notation, arrays,
+ * control chars, throwing getters, and prototype-mutating payloads fail-closed.
+ */
+export function validateSecuritySearch(search: Record<string, unknown>): SecuritySearch {
+  if (!isPlainObject(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const seats = normalizeSecuritySeatsQuery(readSafeOwnField(search, "seats"));
+  const tab = normalizeSecurityTabQuery(readSafeOwnField(search, "tab"));
+  const preset = normalizeSecurityPresetQuery(readSafeOwnField(search, "preset"));
+  const actor = normalizeSecurityActorQuery(readSafeOwnField(search, "actor"));
+  const aux = normalizeSecurityAuxQuery(readSafeOwnField(search, "aux"));
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(tab !== null ? { tab } : {}),
+    ...(preset !== null ? { preset } : {}),
+    ...(actor !== null ? { actor } : {}),
+    ...(aux !== null ? { aux } : {}),
+  };
+}
+
+/**
+ * Prototype-safe builder for `/security` TanStack Router search objects containing only
+ * closed-allowlist synthetic scenario IDs, `plan`, `src`, and bounded integer `seats`.
+ */
+export function buildSecuritySearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly seats?: unknown;
+    readonly tab?: unknown;
+    readonly preset?: unknown;
+    readonly actor?: unknown;
+    readonly aux?: unknown;
+  } | null,
+): SecuritySearch {
+  if (!isPlainObject(opts)) {
+    return {};
+  }
+  const rawPlan = readSafeOwnField(opts, "plan");
+  const rawSrc = readSafeOwnField(opts, "src");
+  const base = buildMarketingSearch(
+    rawPlan as PlanId | null | undefined,
+    rawSrc as PlanAttributionSource | null | undefined,
+  );
+  const seats = normalizeSecuritySeatsQuery(readSafeOwnField(opts, "seats"));
+  const tab = normalizeSecurityTabQuery(readSafeOwnField(opts, "tab"));
+  const preset = normalizeSecurityPresetQuery(readSafeOwnField(opts, "preset"));
+  const actor = normalizeSecurityActorQuery(readSafeOwnField(opts, "actor"));
+  const aux = normalizeSecurityAuxQuery(readSafeOwnField(opts, "aux"));
+  return {
+    ...base,
+    ...(seats !== null ? { seats } : {}),
+    ...(tab !== null ? { tab } : {}),
+    ...(preset !== null ? { preset } : {}),
+    ...(actor !== null ? { actor } : {}),
+    ...(aux !== null ? { aux } : {}),
+  };
+}
+
+/**
+ * Pure canonical share-URL builder for `/security#security-inspector`.
+ * Always anchors strictly to `https://mc.hustlelaunch.com/security#security-inspector`
+ * (never dynamic host reflection) and enforces active-tab scoping fail-closed:
+ * - When `tab === "ssrf_guard"`, emits only `tab`, optional synthetic `preset`, optional `aux`,
+ *   optional bounded `seats`, and optional allowlisted `src` (never `actor`).
+ * - When `tab === "tenant_scope"`, emits only `tab`, optional synthetic `actor`, optional
+ *   bounded `seats`, and optional allowlisted `src` (never `preset` or `aux`).
+ * - NEVER emits `plan`, arbitrary URLs/hosts, custom user-typed text, emails, API keys,
+ *   workspace IDs, file paths, or PII; omits invalid/empty params with no dangling `?`.
+ */
+export function buildSecurityInspectorShareUrl(
+  opts?: {
+    readonly tab?: unknown;
+    readonly preset?: unknown;
+    readonly actor?: unknown;
+    readonly aux?: unknown;
+    readonly seats?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  if (!isPlainObject(opts)) {
+    return `${SECURITY_INSPECTOR_SHARE_BASE_URL}#${SECURITY_INSPECTOR_HASH}`;
+  }
+  const tab = normalizeSecurityTabQuery(readSafeOwnField(opts, "tab"));
+  const preset = normalizeSecurityPresetQuery(readSafeOwnField(opts, "preset"));
+  const actor = normalizeSecurityActorQuery(readSafeOwnField(opts, "actor"));
+  const aux = normalizeSecurityAuxQuery(readSafeOwnField(opts, "aux"));
+  const seats = normalizeSecuritySeatsQuery(readSafeOwnField(opts, "seats"));
+  const src = normalizePlanAttributionSource(readSafeOwnField(opts, "src"));
+
+  const params = new URLSearchParams();
+  if (tab !== null) {
+    params.set("tab", tab);
+    if (tab === "ssrf_guard") {
+      if (preset !== null) params.set("preset", preset);
+      if (aux !== null) params.set("aux", aux);
+    } else {
+      if (actor !== null) params.set("actor", actor);
+    }
+  } else {
+    // No explicit tab: keep scoped cleanly if only one tab's synthetic IDs are supplied
+    const hasSsrfParams = preset !== null || aux !== null;
+    if (hasSsrfParams) {
+      if (preset !== null) params.set("preset", preset);
+      if (aux !== null) params.set("aux", aux);
+    } else if (actor !== null) {
+      params.set("actor", actor);
+    }
+  }
+
+  if (seats !== null) {
+    params.set("seats", String(seats));
+  }
+  if (src !== null) {
+    params.set("src", src);
+  }
+
+  const qs = params.toString();
+  return qs
+    ? `${SECURITY_INSPECTOR_SHARE_BASE_URL}?${qs}#${SECURITY_INSPECTOR_HASH}`
+    : `${SECURITY_INSPECTOR_SHARE_BASE_URL}#${SECURITY_INSPECTOR_HASH}`;
+}
+
+export type SecurityInspectorBridgeSearchInput =
+  | {
+      readonly planId?: unknown;
+      readonly src?: unknown;
+      readonly seats?: unknown;
+    }
+  | null
+  | undefined;
+
+export type SecurityInspectorBridgeSearches = {
+  readonly planId: PlanId;
+  readonly src: PlanAttributionSource | null;
+  readonly forwardedSeats: number | null;
+  readonly ctaSearch: { plan?: PlanId; src?: PlanAttributionSource };
+  readonly pricingEstimatorSearch: PricingSearch;
+  readonly compareRoiSearch: CompareHubSearch;
+  readonly forAgenciesSearch: ForAgenciesSearch;
+};
+
+/**
+ * Pure, prototype-safe outbound bridge search builder for `/security#security-inspector`.
+ * - Keeps `ctaSearch` strictly seats-free for auth routes (`/sign-up`, `/select-agency`,
+ *   `/app/settings`) and `/docs`.
+ * - Preserves exact validated `seats` (including `>100` on Enterprise) when matching `planId`,
+ *   or aligns mismatched seats to `initialStaffSeatsForPlan(planId)` so outbound links to
+ *   `/pricing#plan-estimator`, `/compare#roi-worksheet`, and `/for-agencies#onboarding-timeline`
+ *   never contradict the selected tier.
+ */
+export function buildSecurityInspectorBridgeSearches(
+  input?: SecurityInspectorBridgeSearchInput | unknown,
+): SecurityInspectorBridgeSearches {
+  const planId = resolveSecurityInspectorPlan(readSafeOwnField(input, "planId"));
+  const src = normalizePlanAttributionSource(readSafeOwnField(input, "src"));
+  const validatedSeats = normalizeSecuritySeatsQuery(readSafeOwnField(input, "seats"));
+  const forwardedSeats =
+    validatedSeats !== null
+      ? recommendAgencyPlan(validatedSeats).planId === planId
+        ? validatedSeats
+        : initialStaffSeatsForPlan(planId)
+      : null;
+
+  const ctaSearch = buildMarketingSearch(planId, src);
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: planId,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const compareRoiSearch = buildCompareHubSearch(
+    planId,
+    src,
+    null,
+    forwardedSeats !== null ? { seats: forwardedSeats } : undefined,
+  );
+  const forAgenciesSearch = buildForAgenciesSearch({
+    plan: planId,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+
+  return {
+    planId,
+    src,
+    forwardedSeats,
+    ctaSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    forAgenciesSearch,
+  };
+}
+
 function sanitizeSecurityMarkdownText(raw: string): string {
   return raw
     .replaceAll("\r", "\\r")
@@ -1257,13 +1554,7 @@ function pickOwnInspectorField(
   source: unknown,
   key: keyof SecurityInspectorMarkdownInput,
 ): unknown {
-  if (source !== null && typeof source === "object" && !Array.isArray(source)) {
-    const record = source as Record<string, unknown>;
-    if (Object.prototype.hasOwnProperty.call(record, key)) {
-      return record[key];
-    }
-  }
-  return undefined;
+  return readSafeOwnField(source, key);
 }
 
 export type SecurityInspectorMarkdownInput = {
@@ -1274,6 +1565,7 @@ export type SecurityInspectorMarkdownInput = {
   readonly actorId?: unknown;
   readonly agencyBindingPresetId?: unknown;
   readonly planId?: unknown;
+  readonly seats?: unknown;
   readonly customInputOmitted?: unknown;
 };
 
@@ -1324,6 +1616,13 @@ export function formatSecurityInspectorMarkdown(
 
   const safePlanId = resolveSecurityInspectorPlan(pickOwnInspectorField(input, "planId"));
   const selectedPlan = PLANS[safePlanId];
+  const validatedSeats = normalizeSecuritySeatsQuery(pickOwnInspectorField(input, "seats"));
+  const alignedSeats =
+    validatedSeats !== null
+      ? recommendAgencyPlan(validatedSeats).planId === safePlanId
+        ? validatedSeats
+        : initialStaffSeatsForPlan(safePlanId)
+      : null;
   const isCustomInputOmitted = pickOwnInspectorField(input, "customInputOmitted") === true;
 
   const lines: string[] = [
@@ -1457,7 +1756,23 @@ export function formatSecurityInspectorMarkdown(
       `- ${plan.label}: $${plan.priceMonthly}/mo — up to ${plan.seats} agency staff seats (${sanitizeSecurityMarkdownText(plan.summary)})`,
     );
   }
+  const shareUrl = buildSecurityInspectorShareUrl(
+    safeTab === "ssrf_guard"
+      ? {
+          tab: "ssrf_guard",
+          preset: webhookPreset.id,
+          aux: safeAuxMode,
+          ...(alignedSeats !== null ? { seats: alignedSeats } : {}),
+        }
+      : {
+          tab: "tenant_scope",
+          actor: actor.id,
+          ...(alignedSeats !== null ? { seats: alignedSeats } : {}),
+        },
+  );
+
   lines.push(
+    `- Reopen this synthetic security scenario: ${shareUrl}`,
     "- Security architecture & inspector: https://mc.hustlelaunch.com/security",
     "- Open-source repository: https://github.com/Hustle-Launch/mission-control-os",
     "- Security & Enterprise (100+ seats) inquiries: sales@hustlelaunch.com",

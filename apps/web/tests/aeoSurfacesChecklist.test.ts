@@ -39,14 +39,25 @@ import {
   WEBHOOK_GUARDRAILS,
 } from "../src/lib/aeo-surfaces-previews";
 import {
+  buildMigrationChecklistBridgeSearches,
+  buildMigrationChecklistShareUrl,
   CHECKLIST_ITEM_IDS,
+  DEFAULT_MIGRATION_CHECKLIST_ROUTE,
   evaluateMigrationReadiness,
   formatMigrationChecklistMarkdown,
   isMigrationChecklistItemId,
+  isMigrationChecklistRoute,
+  MIGRATION_CHECKLIST_HASH,
   MIGRATION_CHECKLIST_ITEMS,
+  MIGRATION_CHECKLIST_ORIGIN,
+  MIGRATION_CHECKLIST_ROUTES,
   MIGRATION_SEAT_BANDS,
   normalizeChecklistItemIds,
+  normalizeChecklistSeatsQuery,
+  normalizeMigrationChecklistRoute,
   normalizeMigrationSeatBand,
+  parseChecklistStepsParam,
+  serializeChecklistStepsParam,
 } from "../src/lib/migration-checklist";
 
 describe("Interactive pure-client AEO Audit (#aeo-preview) & Multi-Surface (#surfaces-preview) logic", () => {
@@ -299,11 +310,253 @@ describe("Interactive pure-client Agency Switch & Launch Readiness Checklist (#m
     expect(done.plan.priceMonthly).toBe(PLANS.enterprise.priceMonthly);
     expect(done.plan.seats).toBe(PLANS.enterprise.seats);
 
-    // Non-iterable & string inputs fail closed to [] instead of throwing TypeError
-    for (const nonIter of [null, undefined, 42, true, false, "clerk_seats", {}, Object.create(null)]) {
+    // Non-iterable, string, boxed String, throwing & infinite iterable inputs fail closed
+    const throwingIterable = {
+      [Symbol.iterator]() {
+        return {
+          next(): IteratorResult<unknown> {
+            throw new Error("hostile iterator");
+          },
+        };
+      },
+    };
+    const infiniteIterable = {
+      [Symbol.iterator]() {
+        let count = 0;
+        return {
+          next(): IteratorResult<unknown> {
+            count += 1;
+            return { done: false, value: count === 1 ? "clerk_seats" : "unknown" };
+          },
+        };
+      },
+    };
+    for (const nonIter of [
+      null,
+      undefined,
+      42,
+      true,
+      false,
+      "clerk_seats",
+      new String("clerk_seats"),
+      Symbol("steps"),
+      {},
+      Object.create(null),
+      throwingIterable,
+    ]) {
+      expect(() => normalizeChecklistItemIds(nonIter)).not.toThrow();
       expect(normalizeChecklistItemIds(nonIter)).toEqual([]);
       expect(evaluateMigrationReadiness(nonIter, "pro").checkedCount).toBe(0);
     }
+    expect(normalizeChecklistItemIds(infiniteIterable)).toEqual(["clerk_seats"]);
+  });
+
+  test("strictly validates #migration-checklist ?steps=/seats queries, share URLs across /docs & /for-agencies, and ?seats= bridges fail-closed", () => {
+    expect(MIGRATION_CHECKLIST_ORIGIN).toBe("https://mc.hustlelaunch.com");
+    expect(MIGRATION_CHECKLIST_HASH).toBe("migration-checklist");
+    expect(MIGRATION_CHECKLIST_ROUTES).toEqual(["/docs", "/for-agencies"]);
+    expect(DEFAULT_MIGRATION_CHECKLIST_ROUTE).toBe("/docs");
+
+    expect(isMigrationChecklistRoute("/docs")).toBe(true);
+    expect(isMigrationChecklistRoute("/for-agencies")).toBe(true);
+    expect(isMigrationChecklistRoute("/pricing")).toBe(false);
+    expect(isMigrationChecklistRoute("https://evil.example")).toBe(false);
+    expect(isMigrationChecklistRoute("__proto__")).toBe(false);
+    expect(normalizeMigrationChecklistRoute("/for-agencies")).toBe("/for-agencies");
+    expect(normalizeMigrationChecklistRoute("https://evil.example")).toBe("/docs");
+
+    // Canonical ordering regardless of input order
+    expect(parseChecklistStepsParam("clerk_seats")).toEqual(["clerk_seats"]);
+    expect(parseChecklistStepsParam("webhooks_reporting,mc_agent_host,clerk_seats")).toEqual([
+      "clerk_seats",
+      "mc_agent_host",
+      "webhooks_reporting",
+    ]);
+    expect(
+      parseChecklistStepsParam(
+        "webhooks_reporting,dual_crm_split,mc_agent_host,portal_roster,clerk_seats",
+      ),
+    ).toEqual([...CHECKLIST_ITEM_IDS]);
+
+    // Strict fail-closed rejection of duplicates, unknowns, whitespace, uppercase, oversized, control chars, arrays, prototype keys
+    for (const badSteps of [
+      "",
+      "   ",
+      ",clerk_seats",
+      "clerk_seats,",
+      "clerk_seats,,portal_roster",
+      " clerk_seats",
+      "clerk_seats ",
+      "clerk_seats, portal_roster",
+      "CLERK_SEATS",
+      "clerk_seats,clerk_seats",
+      "clerk_seats,portal_roster,clerk_seats",
+      "clerk_seats,evil",
+      "evil",
+      "__proto__",
+      "clerk_seats,__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "clerk_seats\n",
+      "clerk_seats\x00",
+      "<script>alert(1)</script>",
+      "a".repeat(200),
+      ["clerk_seats"],
+      123,
+      true,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("steps"),
+    ]) {
+      expect(parseChecklistStepsParam(badSteps)).toBeNull();
+    }
+
+    expect(serializeChecklistStepsParam(["mc_agent_host", "clerk_seats", "clerk_seats"])).toBe(
+      "clerk_seats,mc_agent_host",
+    );
+    expect(serializeChecklistStepsParam("mc_agent_host,clerk_seats")).toBe(
+      "clerk_seats,mc_agent_host",
+    );
+    expect(serializeChecklistStepsParam("clerk_seats,clerk_seats")).toBeNull();
+    expect(serializeChecklistStepsParam([])).toBeNull();
+
+    for (const validSeats of [1, 3, 12, 25, 100, 150, 500, "1", "12", "500"]) {
+      expect(normalizeChecklistSeatsQuery(validSeats)).toBe(Number(validSeats));
+    }
+    for (const badSeats of [
+      0,
+      -5,
+      -0,
+      12.5,
+      "012",
+      "1e2",
+      "+12",
+      " 12 ",
+      501,
+      "__proto__",
+      "evil",
+      [12],
+      null,
+      undefined,
+    ]) {
+      expect(normalizeChecklistSeatsQuery(badSeats)).toBeNull();
+    }
+
+    // buildMigrationChecklistShareUrl across /docs and /for-agencies (canonical ordering, plan<->seats alignment, empty omission)
+    expect(
+      buildMigrationChecklistShareUrl({
+        route: "/docs",
+        steps: ["mc_agent_host", "clerk_seats", "clerk_seats", "__proto__"],
+        plan: "pro",
+        seats: 12,
+        src: "docs_checklist",
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/docs?steps=clerk_seats%2Cmc_agent_host&plan=pro&seats=12&src=docs_checklist#migration-checklist",
+    );
+    expect(
+      buildMigrationChecklistShareUrl({
+        route: "/for-agencies",
+        steps: ["portal_roster", "clerk_seats"],
+        plan: "enterprise",
+        seats: 150,
+        src: "for_agencies_checklist",
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?steps=clerk_seats%2Cportal_roster&plan=enterprise&seats=150&src=for_agencies_checklist#migration-checklist",
+    );
+
+    // Mismatched plan + seats aligns seats to plan so share links never contradict themselves
+    expect(
+      buildMigrationChecklistShareUrl({
+        route: "/docs",
+        steps: ["clerk_seats"],
+        plan: "starter",
+        seats: 25,
+      }),
+    ).toBe(
+      `https://mc.hustlelaunch.com/docs?steps=clerk_seats&plan=starter&seats=${PLANS.starter.seats}#migration-checklist`,
+    );
+
+    // Empty steps omits `steps=` cleanly; completely empty/hostile input omits dangling `?`
+    expect(
+      buildMigrationChecklistShareUrl({
+        route: "/for-agencies",
+        steps: [],
+        plan: "pro",
+      }),
+    ).toBe("https://mc.hustlelaunch.com/for-agencies?plan=pro#migration-checklist");
+    expect(buildMigrationChecklistShareUrl()).toBe(
+      "https://mc.hustlelaunch.com/docs#migration-checklist",
+    );
+    expect(buildMigrationChecklistShareUrl(null)).toBe(
+      "https://mc.hustlelaunch.com/docs#migration-checklist",
+    );
+    const protoOpts = JSON.parse(
+      '{"__proto__":{"route":"/for-agencies","steps":"clerk_seats","plan":"enterprise","seats":25},"route":"https://evil.example","steps":"__proto__","plan":"__proto__","seats":"-5","src":"evil@example.com"}',
+    );
+    expect(buildMigrationChecklistShareUrl(protoOpts)).toBe(
+      "https://mc.hustlelaunch.com/docs#migration-checklist",
+    );
+    const throwingOpts = Object.defineProperty({}, "steps", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(buildMigrationChecklistShareUrl(throwingOpts)).toBe(
+      "https://mc.hustlelaunch.com/docs#migration-checklist",
+    );
+
+    // buildMigrationChecklistBridgeSearches: seats-free ctaSearch, aligned ?seats= continuity
+    const bridgeUnset = buildMigrationChecklistBridgeSearches({
+      planId: "pro",
+      src: "docs_checklist",
+      seats: null,
+    });
+    expect(bridgeUnset.forwardedSeats).toBeNull();
+    expect(bridgeUnset.ctaSearch).toEqual({ plan: "pro", src: "docs_checklist" });
+    expect(bridgeUnset.pricingEstimatorSearch).toEqual({ plan: "pro", src: "docs_checklist" });
+    expect(bridgeUnset.compareRoiSearch).toEqual({ plan: "pro", src: "docs_checklist" });
+
+    const bridge12 = buildMigrationChecklistBridgeSearches({
+      planId: "pro",
+      src: "for_agencies_checklist",
+      seats: 12,
+    });
+    expect(bridge12.forwardedSeats).toBe(12);
+    expect(bridge12.ctaSearch).toEqual({ plan: "pro", src: "for_agencies_checklist" });
+    expect("seats" in bridge12.ctaSearch).toBe(false);
+    expect(bridge12.pricingEstimatorSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_checklist",
+      seats: 12,
+    });
+    expect(bridge12.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_checklist",
+      seats: 12,
+    });
+
+    const bridgeEnt150 = buildMigrationChecklistBridgeSearches({
+      planId: "enterprise",
+      src: "for_agencies_checklist",
+      seats: 150,
+    });
+    expect(bridgeEnt150.forwardedSeats).toBe(150);
+    expect(bridgeEnt150.pricingEstimatorSearch.seats).toBe(150);
+
+    const bridgeMismatch = buildMigrationChecklistBridgeSearches({
+      planId: "starter",
+      src: "docs_checklist",
+      seats: 25,
+    });
+    expect(bridgeMismatch.forwardedSeats).toBe(PLANS.starter.seats);
+    expect(bridgeMismatch.compareRoiSearch.seats).toBe(PLANS.starter.seats);
   });
 
   test("formatMigrationChecklistMarkdown covers all stages, PLANS tiers, forged summaries, and adversarial/XSS/control-char safety", () => {
@@ -368,6 +621,9 @@ describe("Interactive pure-client Agency Switch & Launch Readiness Checklist (#m
       );
       expect(md).toContain("Unlimited ($0/mo extra, outside Clerk staff seats)");
       expect(md).toContain("$0 per-page crawl fees");
+      expect(md).toContain("- Reopen this readiness checklist: https://mc.hustlelaunch.com/");
+      expect(md).toContain("#migration-checklist");
+      expect(md).not.toMatch(/Reopen this readiness checklist:[^\n]*[?&]src=/);
       expect(md).toContain("https://mc.hustlelaunch.com/docs");
       expect(md).toContain("sales@hustlelaunch.com");
     }
@@ -381,6 +637,9 @@ describe("Interactive pure-client Agency Switch & Launch Readiness Checklist (#m
     expect(zeroMd).toContain("### Completed Prerequisites (0 of 5)\n- None confirmed yet.");
     expect(zeroMd).toContain("### Remaining Prerequisites (5 of 5)");
     expect(zeroMd).toContain("/app/portal → /portal");
+    expect(zeroMd).toContain(
+      "- Reopen this readiness checklist: https://mc.hustlelaunch.com/docs?plan=starter#migration-checklist",
+    );
 
     // 2. 2/5 in_progress (Agency Pro via summary object)
     const midSummary = evaluateMigrationReadiness(["clerk_seats", "portal_roster"], "pro");
@@ -391,6 +650,19 @@ describe("Interactive pure-client Agency Switch & Launch Readiness Checklist (#m
     expect(midMd).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo (up to ${PLANS.pro.seats} Clerk-synced staff seats`);
     expect(midMd).toContain("### Completed Prerequisites (2 of 5)");
     expect(midMd).toContain("### Remaining Prerequisites (3 of 5)");
+    expect(midMd).toContain(
+      "- Reopen this readiness checklist: https://mc.hustlelaunch.com/docs?steps=clerk_seats%2Cportal_roster&plan=pro#migration-checklist",
+    );
+
+    // 2b. /for-agencies route option with seats + zero src leak
+    const forAgenciesMd = formatMigrationChecklistMarkdown(midSummary, undefined, {
+      route: "/for-agencies",
+      seats: 12,
+    });
+    assertSafeChecklistMarkdown(forAgenciesMd);
+    expect(forAgenciesMd).toContain(
+      "- Reopen this readiness checklist: https://mc.hustlelaunch.com/for-agencies?steps=clerk_seats%2Cportal_roster&plan=pro&seats=12#migration-checklist",
+    );
 
     // 3. 4/5 nearly_ready (Enterprise via summary + explicit plan override)
     const nearlySummary = evaluateMigrationReadiness(
@@ -560,6 +832,9 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
+      /\bdocument\.referrer\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
       /\bdangerouslySetInnerHTML\b/,
@@ -579,12 +854,37 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
       expect(checklistLibSrc).not.toMatch(sink);
       expect(checklistWidgetSrc).not.toMatch(sink);
     }
+    expect(checklistLibSrc).not.toContain("@/");
     expect(checklistWidgetSrc).toContain('id="migration-checklist"');
     expect(checklistWidgetSrc).toContain('role="progressbar"');
     expect(checklistWidgetSrc).toContain("aria-valuetext=");
     expect(checklistWidgetSrc).toContain("formatMigrationChecklistMarkdown");
+    expect(checklistWidgetSrc).toContain("buildMigrationChecklistShareUrl");
+    expect(checklistWidgetSrc).toContain("buildMigrationChecklistBridgeSearches");
+    expect(checklistWidgetSrc).toContain("Copy checklist link");
+    expect(checklistWidgetSrc).toContain("Copied checklist link to clipboard");
     expect(checklistWidgetSrc).toContain("Copy readiness summary");
     expect(checklistWidgetSrc).toContain("Preview Markdown");
+    expect(checklistWidgetSrc).toContain("Hide link");
+    expect(checklistWidgetSrc).toContain("aria-expanded={linkFallbackOpen}");
+    expect(checklistWidgetSrc).toContain("aria-controls={shareLinkPanelId}");
+    expect(checklistWidgetSrc).toContain("requestAnimationFrame");
+    expect(checklistWidgetSrc).toContain("cancelAnimationFrame");
+    expect(checklistWidgetSrc).toContain("markdownCopyTimerRef");
+    expect(checklistWidgetSrc).toContain("linkCopyTimerRef");
+    expect(checklistWidgetSrc).toContain("!e.relatedTarget");
+    expect(checklistWidgetSrc).toContain('e.key === "Escape"');
+    expect(checklistWidgetSrc).toContain("border-zinc-500");
+    expect(checklistWidgetSrc).toContain("dark:border-zinc-400");
+    expect(checklistWidgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(checklistWidgetSrc).toContain("whitespace-normal");
+    // Narrow right-column export panel button grid (never cramped sm:grid-cols-3)
+    const exportSection = checklistWidgetSrc.split("Share internally with partners")[1] ?? "";
+    expect(exportSection).toContain("sm:grid-cols-2 lg:grid-cols-1");
+    expect(exportSection).toContain("sm:col-span-2 lg:col-span-1");
+    expect(exportSection).not.toContain("sm:grid-cols-3");
+    expect(checklistWidgetSrc).toContain('hash="plan-estimator"');
+    expect(checklistWidgetSrc).toContain('hash="roi-worksheet"');
     expect(checklistWidgetSrc).toContain("<textarea");
     expect(checklistWidgetSrc).toContain("readOnly");
     expect(checklistWidgetSrc).toContain('aria-live="polite"');
@@ -613,6 +913,9 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
     const docsRoute = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
     expect(docsRoute).toContain("MigrationReadinessChecklist");
     expect(docsRoute).toContain('attributionSource="docs_checklist"');
+    expect(docsRoute).toContain('shareRoute="/docs"');
+    expect(docsRoute).toContain("initialCheckedIds={initialChecklistSteps}");
+    expect(docsRoute).toContain("seats={search.seats ?? null}");
     expect(docsRoute).toContain("useMarketingActivePlan");
 
     const forAgenciesRoute = readFileSync(
@@ -621,6 +924,11 @@ describe("RFC-2606 hygiene, zero runtime imports/leaks/XSS, explicit px typograp
     );
     expect(forAgenciesRoute).toContain("MigrationReadinessChecklist");
     expect(forAgenciesRoute).toContain('attributionSource="for_agencies_checklist"');
+    expect(forAgenciesRoute).toContain('shareRoute="/for-agencies"');
+    expect(forAgenciesRoute).toContain("initialCheckedIds={initialChecklistSteps}");
+    expect(forAgenciesRoute).toContain("seats={hasConfiguredSeats ? sharedStaffSeats : null}");
+    expect(forAgenciesRoute).toContain("incomingAttributionSource={search.src ?? null}");
+    expect(forAgenciesRoute).toContain('genericHubSource="for_agencies"');
 
     const expectedHashes = [
       'hash="crawl-preview"',

@@ -402,39 +402,68 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
       expect("seats" in validated).toBe(false);
     }
 
-    // Combined valid search, unknown/financial/PII stripping, idempotence & prototype payloads
+    // Combined valid search (non-interfering seats + tools + #migration-checklist steps), stripping unknown/financial/PII keys, idempotence & prototype/throwing payloads
     const valid = validateForAgenciesSearch({
       plan: "PRO",
       src: "for_agencies_stack",
       seats: "12",
       tools: "delivery_pm,seo_crawler",
+      steps: "portal_roster,clerk_seats",
       monthlySpend: 999,
       hourlyRateUsd: 150,
       clients: 40,
       email: "owner@agency.example",
       SEATS: 99,
       TOOLS: "dual_crm",
+      STEPS: "mc_agent_host",
     });
     expect(valid).toEqual({
       plan: "pro",
       src: "for_agencies_stack",
       seats: 12,
       tools: "seo_crawler,delivery_pm",
+      steps: "clerk_seats,portal_roster",
     });
     // Strict idempotence
     expect(validateForAgenciesSearch(valid)).toEqual(valid);
 
+    // Invalid steps drop cleanly without disrupting valid seats/tools
+    expect(
+      validateForAgenciesSearch({
+        seats: "12",
+        tools: "seo_crawler",
+        steps: "__proto__,evil",
+      }),
+    ).toEqual({
+      seats: 12,
+      tools: "seo_crawler",
+    });
+
+    const throwingForAgenciesSearch = Object.defineProperty({}, "plan", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    }) as Record<string, unknown>;
+    Object.defineProperty(throwingForAgenciesSearch, "steps", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(validateForAgenciesSearch(throwingForAgenciesSearch)).toEqual({});
+
     expect(validateForAgenciesSearch(null as never)).toEqual({});
     expect(validateForAgenciesSearch(["seo_crawler"] as never)).toEqual({});
     const protoPayload = JSON.parse(
-      '{"__proto__":{"seats":20,"tools":"seo_crawler","plan":"pro","src":"for_agencies","polluted":true}}',
+      '{"__proto__":{"seats":20,"tools":"seo_crawler","steps":"clerk_seats","plan":"pro","src":"for_agencies","polluted":true}}',
     ) as Record<string, unknown>;
     const sanitized = validateForAgenciesSearch(protoPayload);
     expect(sanitized).toEqual({});
     expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
     expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
 
-    // buildForAgenciesSearch & serializeStackToolsQuery
+    // buildForAgenciesSearch & serializeStackToolsQuery (including steps iterable/string)
     expect(serializeStackToolsQuery(["automations_ops", "seo_crawler", "seo_crawler"])).toBe(
       "seo_crawler,automations_ops",
     );
@@ -446,12 +475,14 @@ describe("Interactive Agency Stack-Consolidation & Plan Recommendation logic", (
         src: "pricing",
         seats: 25,
         tools: ["delivery_pm", "seo_crawler", "delivery_pm"],
+        steps: ["portal_roster", "clerk_seats", "clerk_seats"],
       }),
     ).toEqual({
       plan: "enterprise",
       src: "pricing",
       seats: 25,
       tools: "seo_crawler,delivery_pm",
+      steps: "clerk_seats,portal_roster",
     });
     expect(buildForAgenciesSearch(null)).toEqual({});
     expect(buildForAgenciesSearch(protoPayload as never)).toEqual({});

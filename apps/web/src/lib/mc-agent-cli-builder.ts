@@ -11,6 +11,11 @@
  */
 
 import { normalizePlanIntent, PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
+import {
+  normalizeChecklistSeatsQuery,
+  parseChecklistStepsParam,
+  serializeChecklistStepsParam,
+} from "./migration-checklist";
 import { parseStrictBoundedInt } from "./plan-estimator";
 import {
   buildMarketingSearch,
@@ -28,6 +33,8 @@ export type DocsSearch = {
   mode?: CliCrawlMode;
   interval?: number;
   maxPages?: number;
+  steps?: string;
+  seats?: number;
 };
 
 export const CLI_SUBCOMMANDS = ["paths", "crawl", "poll", "heartbeat", "daemon"] as const;
@@ -212,9 +219,11 @@ export function normalizeCliMaxPagesQuery(raw: unknown): number | null {
  * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/docs`.
  * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), exact canonical
  * lowercase `mode` (`rendered | http_only | cwv`), bounded canonical integer `interval`
- * (`1..720`), and bounded canonical integer `maxPages` (`1..500`). Strictly discards free-form
- * domains/URLs/paths/tokens/flags, case-variant keys, floats, negatives, leading zeros,
- * scientific notation, arrays, out-of-range values, control characters, and prototype payloads.
+ * (`1..720`), bounded canonical integer `maxPages` (`1..500`), canonical allowlisted
+ * comma-separated `#migration-checklist` `steps`, and bounded canonical integer `seats`
+ * (`1..500`). Strictly discards free-form domains/URLs/paths/tokens/flags, case-variant keys,
+ * floats, negatives, leading zeros, scientific notation, arrays, out-of-range values, control
+ * characters, throwing getters, and prototype payloads.
  */
 export function validateDocsSearch(search: Record<string, unknown>): DocsSearch {
   if (!search || typeof search !== "object" || Array.isArray(search)) {
@@ -224,17 +233,22 @@ export function validateDocsSearch(search: Record<string, unknown>): DocsSearch 
   const mode = normalizeCliModeQuery(pickOwnField(search, "mode"));
   const interval = normalizeCliIntervalQuery(pickOwnField(search, "interval"));
   const maxPages = normalizeCliMaxPagesQuery(pickOwnField(search, "maxPages"));
+  const steps = parseChecklistStepsParam(pickOwnField(search, "steps"));
+  const seats = normalizeChecklistSeatsQuery(pickOwnField(search, "seats"));
   return {
     ...base,
     ...(mode ? { mode } : {}),
     ...(interval !== null ? { interval } : {}),
     ...(maxPages !== null ? { maxPages } : {}),
+    ...(steps && steps.length > 0 ? { steps: steps.join(",") } : {}),
+    ...(seats !== null ? { seats } : {}),
   };
 }
 
 /**
  * Prototype-safe builder for `/docs` TanStack Router search objects containing only allowlisted
- * `plan`, `src`, canonical `mode`, and strictly bounded integer `interval`/`maxPages`.
+ * `plan`, `src`, canonical `mode`, strictly bounded integer `interval`/`maxPages`, canonical
+ * allowlisted `steps`, and strictly bounded integer `seats`.
  */
 export function buildDocsSearch(
   opts?: {
@@ -243,6 +257,8 @@ export function buildDocsSearch(
     readonly mode?: unknown;
     readonly interval?: unknown;
     readonly maxPages?: unknown;
+    readonly steps?: unknown;
+    readonly seats?: unknown;
   } | null,
 ): DocsSearch {
   if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
@@ -257,11 +273,15 @@ export function buildDocsSearch(
   const mode = normalizeCliModeQuery(pickOwnField(opts, "mode"));
   const interval = normalizeCliIntervalQuery(pickOwnField(opts, "interval"));
   const maxPages = normalizeCliMaxPagesQuery(pickOwnField(opts, "maxPages"));
+  const steps = serializeChecklistStepsParam(pickOwnField(opts, "steps"));
+  const seats = normalizeChecklistSeatsQuery(pickOwnField(opts, "seats"));
   return {
     ...base,
     ...(mode ? { mode } : {}),
     ...(interval !== null ? { interval } : {}),
     ...(maxPages !== null ? { maxPages } : {}),
+    ...(steps !== null ? { steps } : {}),
+    ...(seats !== null ? { seats } : {}),
   };
 }
 

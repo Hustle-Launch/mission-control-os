@@ -2,25 +2,35 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
+  Calculator,
+  CalendarRange,
   Check,
   CheckCircle2,
   Copy,
   FileText,
   Info,
+  Link2,
   Lock,
   RotateCcw,
   Server,
   ShieldAlert,
   ShieldCheck,
   UsersRound,
+  X,
   XCircle,
 } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
+import {
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   AGENCY_ID_BINDING_PRESETS,
   AUX_VERIFIER_MODES,
+  buildSecurityInspectorBridgeSearches,
+  buildSecurityInspectorShareUrl,
   formatSecurityInspectorMarkdown,
+  getWebhookSsrfPreset,
   IDEMPOTENCY_PRESETS,
   INSPECTOR_ALLOWED_ORIGINS,
   inspectOperatorAgencyIdBinding,
@@ -29,9 +39,15 @@ import {
   inspectSameOriginRedirect,
   inspectWebhookIdempotency,
   MAX_INSPECTOR_INPUT_LEN,
+  normalizeSecurityActorQuery,
+  normalizeSecurityAuxQuery,
+  normalizeSecurityPresetQuery,
+  normalizeSecuritySeatsQuery,
+  normalizeSecurityTabQuery,
   PLAN_ORDER,
   PLANS,
   RESEND_FROM_PRESETS,
+  resolveInitialSecurityInspectorTab,
   resolveSecurityInspectorPlan,
   SAME_ORIGIN_PRESETS,
   TENANT_ACTOR_PROFILES,
@@ -48,6 +64,12 @@ import {
 } from "@/lib/security-inspector";
 
 type ExportCopyState = "idle" | "copied" | "manual";
+type ExportStatusHeader =
+  | "idle"
+  | "copied_link"
+  | "copied_markdown"
+  | "manual_link"
+  | "manual_markdown";
 
 const INSPECTOR_TABS: ReadonlyArray<{
   readonly id: SecurityInspectorTabId;
@@ -70,32 +92,66 @@ const DEFAULT_WEBHOOK_URL = WEBHOOK_SSRF_PRESETS[0]!.url;
  * Inspector (`#security-inspector`) mounted on `/security`.
  *
  * Strictly 1:1 parity-tested against `apps/web/convex/lib/security.ts` with ZERO outbound
- * network requests, React text-node rendering only, and ZERO URL-param/storage reads or writes.
+ * network requests, React text-node rendering only, and closed-allowlist synthetic scenario
+ * deep-linking (browser-typed inputs NEVER enter URLs, share links, storage, or Markdown).
  */
 export function SecurityInspectorWidget({
   auth,
   initialPlan = null,
+  initialTab = null,
+  initialPreset = null,
+  initialActor = null,
+  initialAux = null,
+  controlledPlan = null,
+  seats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "security_inspector",
+  incomingAttributionSource = null,
+  genericHubSource = null,
+  onPlanChange,
   className = "",
 }: {
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
+  initialTab?: SecurityInspectorTabId | null;
+  initialPreset?: WebhookSsrfPresetId | null;
+  initialActor?: TenantActorId | null;
+  initialAux?: AuxVerifierMode | null;
+  controlledPlan?: PlanId | null;
+  seats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
+  onPlanChange?: (plan: PlanId) => void;
   className?: string;
 }) {
   const baseId = useId();
-  const [activeTab, setActiveTab] = useState<SecurityInspectorTabId>("ssrf_guard");
+  const safeInitialTab = normalizeSecurityTabQuery(initialTab);
+  const safeInitialPreset = normalizeSecurityPresetQuery(initialPreset);
+  const safeInitialActor = normalizeSecurityActorQuery(initialActor);
+  const safeInitialAux = normalizeSecurityAuxQuery(initialAux);
+  const safeSeats = normalizeSecuritySeatsQuery(seats);
+  const initialWebhookPreset =
+    (safeInitialPreset ? getWebhookSsrfPreset(safeInitialPreset) : null) ?? WEBHOOK_SSRF_PRESETS[0]!;
+  const resolvedInitialTab = resolveInitialSecurityInspectorTab({
+    tab: safeInitialTab,
+    preset: safeInitialPreset,
+    actor: safeInitialActor,
+    aux: safeInitialAux,
+  });
+  const urlScenarioKey = `${safeInitialTab ?? ""}|${safeInitialPreset ?? ""}|${safeInitialActor ?? ""}|${safeInitialAux ?? ""}|${safeSeats ?? ""}`;
 
-  // Tab 1 state (purely in browser memory; never read from or written to URL/storage)
-  const [webhookUrlInput, setWebhookUrlInput] = useState<string>(DEFAULT_WEBHOOK_URL);
+  const [activeTab, setActiveTab] = useState<SecurityInspectorTabId>(resolvedInitialTab);
+
+  // Tab 1 state (browser-typed text stays strictly in memory; never enters URLs/storage/exports)
+  const [webhookUrlInput, setWebhookUrlInput] = useState<string>(initialWebhookPreset.url);
   const [lastWebhookPresetId, setLastWebhookPresetId] = useState<WebhookSsrfPresetId>(
-    WEBHOOK_SSRF_PRESETS[0]!.id,
+    initialWebhookPreset.id,
   );
-  const [auxMode, setAuxMode] = useState<AuxVerifierMode>("same_origin");
+  const [auxMode, setAuxMode] = useState<AuxVerifierMode>(safeInitialAux ?? "same_origin");
   const [sameOriginInput, setSameOriginInput] = useState<string>(SAME_ORIGIN_PRESETS[0]!.value);
   const [lastSameOriginPresetId, setLastSameOriginPresetId] = useState<SameOriginPresetId>(
     SAME_ORIGIN_PRESETS[0]!.id,
@@ -110,7 +166,9 @@ export function SecurityInspectorWidget({
   );
 
   // Tab 2 state (synthetic RFC-2606 actors + Path 2 operator extractValidatedAgencyId tester)
-  const [selectedActorId, setSelectedActorId] = useState<TenantActorId>("agency_admin");
+  const [selectedActorId, setSelectedActorId] = useState<TenantActorId>(
+    safeInitialActor ?? "agency_admin",
+  );
   const [agencyHeaderInput, setAgencyHeaderInput] = useState<string>(
     AGENCY_ID_BINDING_PRESETS[0]!.headerVal,
   );
@@ -120,35 +178,80 @@ export function SecurityInspectorWidget({
   const [lastAgencyBindingPresetId, setLastAgencyBindingPresetId] =
     useState<AgencyIdBindingPresetId>(AGENCY_ID_BINDING_PRESETS[0]!.id);
 
-  // Bottom plan selector + pure-client Markdown export state
-  const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
+  // Bottom plan selector + pure-client Markdown & share-link export state
+  const [uncontrolledPlan, setUncontrolledPlan] = useState<PlanId>(() =>
     resolveSecurityInspectorPlan(initialPlan),
   );
   const [announcement, setAnnouncement] = useState<string>("");
-  const [copyState, setCopyState] = useState<ExportCopyState>("idle");
+  const [markdownCopyState, setMarkdownCopyState] = useState<ExportCopyState>("idle");
+  const [linkCopyState, setLinkCopyState] = useState<ExportCopyState>("idle");
+  const [statusHeader, setStatusHeader] = useState<ExportStatusHeader>("idle");
   const [previewOpen, setPreviewOpen] = useState<boolean>(false);
+  const [linkFallbackOpen, setLinkFallbackOpen] = useState<boolean>(false);
   const [manualFocusTick, setManualFocusTick] = useState<number>(0);
+  const [linkManualFocusTick, setLinkManualFocusTick] = useState<number>(0);
   const [exportAnnouncement, setExportAnnouncement] = useState<string>("");
 
   const tabRefs = useRef<Record<SecurityInspectorTabId, HTMLButtonElement | null>>({
     ssrf_guard: null,
     tenant_scope: null,
   });
+  const prevUrlScenarioKeyRef = useRef<string>(urlScenarioKey);
+  const prevInitialPlanRef = useRef<PlanId | null>(initialPlan);
   const interactedRef = useRef<boolean>(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef<boolean>(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markdownCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const linkCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const pendingManualFocusRef = useRef<boolean>(false);
+  const linkPendingFocusRef = useRef<boolean>(false);
   const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const linkFallbackContainerRef = useRef<HTMLDivElement | null>(null);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const copyLinkButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  function cancelPendingRaf() {
+    if (rafIdRef.current !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }
+
+  function schedulePoliteAnnouncement(message: string) {
+    cancelPendingRaf();
+    setExportAnnouncement("");
+    if (typeof requestAnimationFrame === "function") {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (mountedRef.current) {
+          setExportAnnouncement(message);
+        }
+      });
+    } else if (mountedRef.current) {
+      setExportAnnouncement(message);
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
       }
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
+      }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
     };
   }, []);
 
@@ -160,6 +263,93 @@ export function SecurityInspectorWidget({
       markdownTextareaRef.current?.select();
     }
   }, [manualFocusTick, previewOpen]);
+
+  // Deterministic one-shot post-commit focus & selection after clipboard-denied fallback reveals share URL input
+  useEffect(() => {
+    if (linkManualFocusTick > 0 && linkPendingFocusRef.current && linkFallbackOpen) {
+      linkPendingFocusRef.current = false;
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select();
+    }
+  }, [linkManualFocusTick, linkFallbackOpen]);
+
+  // Sync URL scenario params on SPA / Back-Forward navigation silently (overwriting stale custom inputs)
+  useEffect(() => {
+    if (urlScenarioKey !== prevUrlScenarioKeyRef.current) {
+      prevUrlScenarioKeyRef.current = urlScenarioKey;
+      interactedRef.current = false;
+      pendingManualFocusRef.current = false;
+      linkPendingFocusRef.current = false;
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      if (markdownCopyTimerRef.current) {
+        clearTimeout(markdownCopyTimerRef.current);
+        markdownCopyTimerRef.current = null;
+      }
+      if (linkCopyTimerRef.current) {
+        clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+      cancelPendingRaf();
+      setMarkdownCopyState("idle");
+      setLinkCopyState("idle");
+      setLinkFallbackOpen(false);
+      setStatusHeader("idle");
+      setExportAnnouncement("");
+      setActiveTab(resolvedInitialTab);
+      setWebhookUrlInput(initialWebhookPreset.url);
+      setLastWebhookPresetId(initialWebhookPreset.id);
+      setAuxMode(safeInitialAux ?? "same_origin");
+      setSameOriginInput(SAME_ORIGIN_PRESETS[0]!.value);
+      setLastSameOriginPresetId(SAME_ORIGIN_PRESETS[0]!.id);
+      setIdempotencyInput(IDEMPOTENCY_PRESETS[0]!.value);
+      setLastIdempotencyPresetId(IDEMPOTENCY_PRESETS[0]!.id);
+      setResendFromInput(RESEND_FROM_PRESETS[0]!.value);
+      setLastResendFromPresetId(RESEND_FROM_PRESETS[0]!.id);
+      setSelectedActorId(safeInitialActor ?? "agency_admin");
+      setAgencyHeaderInput(AGENCY_ID_BINDING_PRESETS[0]!.headerVal);
+      setAgencyBodyInput(AGENCY_ID_BINDING_PRESETS[0]!.bodyVal);
+      setLastAgencyBindingPresetId(AGENCY_ID_BINDING_PRESETS[0]!.id);
+    }
+  }, [
+    urlScenarioKey,
+    resolvedInitialTab,
+    initialWebhookPreset,
+    safeInitialAux,
+    safeInitialActor,
+  ]);
+
+  // Sync uncontrolled plan when initialPlan changes on standalone mounts
+  useEffect(() => {
+    if (initialPlan !== prevInitialPlanRef.current) {
+      prevInitialPlanRef.current = initialPlan;
+      setUncontrolledPlan(resolveSecurityInspectorPlan(initialPlan));
+    }
+  }, [initialPlan]);
+
+  const chosenPlan: PlanId = controlledPlan
+    ? resolveSecurityInspectorPlan(controlledPlan)
+    : uncontrolledPlan;
+
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+
+  const {
+    ctaSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    forAgenciesSearch,
+    forwardedSeats,
+  } = buildSecurityInspectorBridgeSearches({
+    planId: chosenPlan,
+    src: effectiveAttributionSource,
+    seats: safeSeats,
+  });
 
   const webhookInspection = useMemo(
     () => inspectOutboundWebhook(webhookUrlInput),
@@ -189,7 +379,7 @@ export function SecurityInspectorWidget({
     [selectedActorId],
   );
 
-  // Match inputs against closed-allowlist synthetic presets; custom typed text is NEVER exported
+  // Match inputs against closed-allowlist synthetic presets; custom typed text is NEVER exported or serialized
   const matchedWebhookPreset = useMemo(
     () => WEBHOOK_SSRF_PRESETS.find((preset) => preset.url === webhookUrlInput) ?? null,
     [webhookUrlInput],
@@ -234,6 +424,34 @@ export function SecurityInspectorWidget({
             : matchedResendFromPreset === null)
       : matchedAgencyBindingPreset === null;
 
+  const shareUrl = useMemo(
+    () =>
+      buildSecurityInspectorShareUrl(
+        activeTab === "ssrf_guard"
+          ? {
+              tab: "ssrf_guard",
+              preset: effectiveWebhookPresetId,
+              aux: auxMode,
+              seats: forwardedSeats,
+              src: effectiveAttributionSource,
+            }
+          : {
+              tab: "tenant_scope",
+              actor: selectedActorId,
+              seats: forwardedSeats,
+              src: effectiveAttributionSource,
+            },
+      ),
+    [
+      activeTab,
+      effectiveWebhookPresetId,
+      auxMode,
+      selectedActorId,
+      forwardedSeats,
+      effectiveAttributionSource,
+    ],
+  );
+
   const securityMarkdown = useMemo(
     () =>
       formatSecurityInspectorMarkdown({
@@ -244,6 +462,7 @@ export function SecurityInspectorWidget({
         actorId: selectedActorId,
         agencyBindingPresetId: effectiveAgencyBindingPresetId,
         planId: chosenPlan,
+        seats: forwardedSeats,
         customInputOmitted,
       }),
     [
@@ -254,19 +473,30 @@ export function SecurityInspectorWidget({
       selectedActorId,
       effectiveAgencyBindingPresetId,
       chosenPlan,
+      forwardedSeats,
       customInputOmitted,
     ],
   );
 
-  // Reset stale copy feedback whenever exported Markdown changes
+  // Reset stale copy feedback & close manual link fallback whenever exported Markdown or share URL changes
   useEffect(() => {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+    pendingManualFocusRef.current = false;
+    linkPendingFocusRef.current = false;
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
     }
-    setCopyState("idle");
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    setMarkdownCopyState("idle");
+    setLinkCopyState("idle");
+    setLinkFallbackOpen(false);
+    setStatusHeader("idle");
     setExportAnnouncement("");
-  }, [securityMarkdown]);
+  }, [securityMarkdown, shareUrl]);
 
   // Polite debounced status announcement strictly after user interaction
   useEffect(() => {
@@ -305,12 +535,68 @@ export function SecurityInspectorWidget({
     }
   }
 
-  async function handleCopySecuritySummary() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+  function dismissLinkFallback(restoreFocus: boolean) {
+    linkPendingFocusRef.current = false;
+    setLinkFallbackOpen(false);
+    setLinkCopyState("idle");
+    setStatusHeader((curr) => (curr === "manual_link" ? "idle" : curr));
+    if (restoreFocus) {
+      copyLinkButtonRef.current?.focus();
     }
-    setExportAnnouncement("");
+  }
+
+  async function handleCopyInspectorScenarioLink() {
+    if (linkCopyTimerRef.current) {
+      clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
+    let ok = false;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    const customSuffix = customInputOmitted
+      ? " using active synthetic preset IDs (custom typed input excluded)"
+      : "";
+    if (ok) {
+      setLinkCopyState("copied");
+      setLinkFallbackOpen(false);
+      setStatusHeader("copied_link");
+      schedulePoliteAnnouncement(
+        `Copied shareable synthetic security scenario link to clipboard${customSuffix}.`,
+      );
+      linkCopyTimerRef.current = setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        if (mountedRef.current) {
+          setLinkCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_link" ? "idle" : curr));
+          setExportAnnouncement("");
+        }
+      }, 2200);
+    } else {
+      linkPendingFocusRef.current = true;
+      setLinkCopyState("manual");
+      setLinkFallbackOpen(true);
+      setStatusHeader("manual_link");
+      setLinkManualFocusTick((n) => n + 1);
+      schedulePoliteAnnouncement(
+        `Clipboard unavailable. Shareable synthetic security scenario URL opened below${customSuffix} — press Command+C or Control+C to copy, or Escape to hide.`,
+      );
+    }
+  }
+
+  async function handleCopySecuritySummary() {
+    if (markdownCopyTimerRef.current) {
+      clearTimeout(markdownCopyTimerRef.current);
+      markdownCopyTimerRef.current = null;
+    }
+    cancelPendingRaf();
     let ok = false;
     try {
       if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -325,23 +611,26 @@ export function SecurityInspectorWidget({
       ? " using active synthetic preset (custom typed input excluded)"
       : "";
     if (ok) {
-      setCopyState("copied");
-      setExportAnnouncement(
+      setMarkdownCopyState("copied");
+      setStatusHeader("copied_markdown");
+      schedulePoliteAnnouncement(
         `Copied partner-ready Markdown security verification summary to clipboard${customSuffix}.`,
       );
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
+      markdownCopyTimerRef.current = setTimeout(() => {
+        markdownCopyTimerRef.current = null;
         if (mountedRef.current) {
-          setCopyState("idle");
+          setMarkdownCopyState("idle");
+          setStatusHeader((curr) => (curr === "copied_markdown" ? "idle" : curr));
           setExportAnnouncement("");
         }
       }, 2200);
     } else {
       pendingManualFocusRef.current = true;
-      setCopyState("manual");
+      setMarkdownCopyState("manual");
       setPreviewOpen(true);
+      setStatusHeader("manual_markdown");
       setManualFocusTick((n) => n + 1);
-      setExportAnnouncement(
+      schedulePoliteAnnouncement(
         `Clipboard unavailable. Partner-ready Markdown security summary preview opened below for manual copy${customSuffix}.`,
       );
     }
@@ -370,23 +659,45 @@ export function SecurityInspectorWidget({
   const pillActive =
     "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white";
 
-  const selectedPlanSpec = PLANS[chosenPlan];
-  const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
-  const isCurrent = auth.isReadySignedIn && activePlan === chosenPlan;
-  const primaryCtaLabel = isCurrent
-    ? "Manage in Billing Portal"
-    : auth.needsAgencySetup
-      ? `Finish setup with ${selectedPlanSpec.label}`
-      : auth.isReadySignedIn && hasActiveSubscription
-        ? `Switch to ${selectedPlanSpec.label} in Billing`
-        : auth.isReadySignedIn
-          ? `Activate ${selectedPlanSpec.label} in Billing`
-          : `Start ${selectedPlanSpec.label} — $${selectedPlanSpec.priceMonthly}/mo`;
+  function resolvePrimaryCtaLabel(planId: PlanId): string {
+    const spec = PLANS[planId];
+    if (auth.isReadySignedIn && activePlan === planId) return "Manage in Billing Portal";
+    if (auth.needsAgencySetup) return `Finish setup with ${spec.label}`;
+    if (auth.isReadySignedIn && hasActiveSubscription) return `Switch to ${spec.label} in Billing`;
+    if (auth.isReadySignedIn) return `Activate ${spec.label} in Billing`;
+    return `Start ${spec.label} — $${spec.priceMonthly}/mo`;
+  }
 
   const primaryCtaClass =
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
+  const bridgeLinkClass =
+    "scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+
+  const primaryCtaContent = (
+    <>
+      <span className="grid grid-cols-1 place-items-center">
+        {PLAN_ORDER.map((planId) => {
+          const isSelected = chosenPlan === planId;
+          return (
+            <span
+              key={planId}
+              aria-hidden={!isSelected ? "true" : undefined}
+              className={`col-start-1 row-start-1 ${
+                isSelected ? "visible" : "invisible pointer-events-none select-none"
+              }`}
+            >
+              {resolvePrimaryCtaLabel(planId)}
+            </span>
+          );
+        })}
+      </span>
+      <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+    </>
+  );
+
   const isPassPreflight = webhookInspection.stage1Verdict === "pass_preflight";
+  const shareLinkPanelId = `${baseId}-share-link-panel`;
   const markdownPanelId = `${baseId}-markdown-panel`;
 
   return (
@@ -1094,60 +1405,96 @@ export function SecurityInspectorWidget({
             </div>
           </div>
 
-          {/* Bottom Plan-Attributed Conversion Strip */}
-          <div className="flex flex-col gap-[12px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] lg:flex-row lg:items-center lg:justify-between dark:border-white/10 dark:bg-zinc-950/70">
-            <div className="space-y-[6px]">
-              <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
-                Every security control ships on all flat agency tiers
-              </p>
-              <div
-                role="group"
-                aria-label="Select Mission Control OS plan tier"
-                className="flex flex-wrap gap-[6px]"
-              >
-                {PLAN_ORDER.map((planId) => {
-                  const spec = PLANS[planId];
-                  const isSelected = chosenPlan === planId;
-                  return (
-                    <button
-                      key={planId}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => {
-                        interactedRef.current = true;
-                        setChosenPlan(planId);
-                      }}
-                      className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-[12px] text-[12px] font-semibold tabular-nums leading-[16px] transition ${
-                        isSelected ? pillActive : pillInactive
-                      }`}
-                    >
-                      {spec.label} · ${spec.priceMonthly}/mo ({spec.seats} seats)
-                    </button>
-                  );
-                })}
+          {/* Bottom Plan-Attributed Conversion Strip + ?seats= Pass-Through Bridges */}
+          <div className="space-y-[12px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] dark:border-white/10 dark:bg-zinc-950/70">
+            <div className="flex flex-col gap-[12px] lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-[6px]">
+                <p className="text-[11px] font-semibold uppercase leading-[16px] tracking-[0.18em] text-zinc-600 dark:text-zinc-400">
+                  Every security control ships on all flat agency tiers
+                </p>
+                <div
+                  role="group"
+                  aria-label="Select Mission Control OS plan tier"
+                  className="flex flex-wrap gap-[6px]"
+                >
+                  {PLAN_ORDER.map((planId) => {
+                    const spec = PLANS[planId];
+                    const isSelected = chosenPlan === planId;
+                    return (
+                      <button
+                        key={planId}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          interactedRef.current = true;
+                          setUncontrolledPlan(planId);
+                          onPlanChange?.(planId);
+                        }}
+                        className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-[12px] text-[12px] font-semibold tabular-nums leading-[16px] transition ${
+                          isSelected ? pillActive : pillInactive
+                        }`}
+                      >
+                        {spec.label} · ${spec.priceMonthly}/mo ({spec.seats} seats)
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-col gap-[6px] sm:flex-row sm:items-center">
+                {auth.needsAgencySetup ? (
+                  <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
+                    {primaryCtaContent}
+                  </Link>
+                ) : auth.isReadySignedIn ? (
+                  <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
+                    {primaryCtaContent}
+                  </Link>
+                ) : (
+                  <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
+                    {primaryCtaContent}
+                  </Link>
+                )}
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-col gap-[6px] sm:flex-row sm:items-center">
-              {auth.needsAgencySetup ? (
-                <Link to="/select-agency" search={ctaSearch} className={primaryCtaClass}>
-                  <span>{primaryCtaLabel}</span>
-                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
-                </Link>
-              ) : auth.isReadySignedIn ? (
-                <Link to="/app/settings" search={ctaSearch} className={primaryCtaClass}>
-                  <span>{primaryCtaLabel}</span>
-                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
-                </Link>
-              ) : (
-                <Link to="/sign-up" search={ctaSearch} className={primaryCtaClass}>
-                  <span>{primaryCtaLabel}</span>
-                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
-                </Link>
-              )}
+            <div className="grid min-w-0 grid-cols-1 gap-[8px] border-t border-black/[0.06] pt-[12px] sm:grid-cols-3 dark:border-white/10">
+              <Link
+                to="/pricing"
+                hash="plan-estimator"
+                search={pricingEstimatorSearch}
+                className={bridgeLinkClass}
+              >
+                <UsersRound className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                <span>Estimate Seats &amp; Pricing</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+
+              <Link
+                to="/compare"
+                hash="roi-worksheet"
+                search={compareRoiSearch}
+                className={bridgeLinkClass}
+              >
+                <Calculator className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                <span>Model Stack ROI Worksheet</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+
+              <Link
+                to="/for-agencies"
+                hash="onboarding-timeline"
+                search={forAgenciesSearch}
+                className={bridgeLinkClass}
+              >
+                <CalendarRange className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                <span>Day 1–7 Rollout Timeline</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
             </div>
           </div>
-          {/* Pure-Client Partner-Ready Security Verification Markdown Export */}
+
+          {/* Pure-Client Partner-Ready Security Verification Link & Markdown Export */}
           <div className="space-y-[10px] rounded-xl border border-black/[0.08] bg-[#FCFCF9] p-[14px] dark:border-white/10 dark:bg-zinc-950/70">
             <div className="flex flex-wrap items-center justify-between gap-[6px]">
               <p className="text-[12px] font-semibold leading-[16px] text-zinc-900 dark:text-zinc-100">
@@ -1155,19 +1502,29 @@ export function SecurityInspectorWidget({
               </p>
               <div className="grid min-w-0 grid-cols-1 text-left sm:text-right">
                 <span
-                  aria-hidden={copyState !== "idle" ? "true" : undefined}
+                  aria-hidden={statusHeader !== "idle" ? "true" : undefined}
                   className={`col-start-1 row-start-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400 ${
-                    copyState === "idle"
+                    statusHeader === "idle"
                       ? "visible"
                       : "invisible pointer-events-none select-none"
                   }`}
                 >
-                  Markdown for security reviews or Notion
+                  Scenario link or Markdown for security reviews
                 </span>
                 <span
-                  aria-hidden={copyState !== "copied" ? "true" : undefined}
+                  aria-hidden={statusHeader !== "copied_link" ? "true" : undefined}
                   className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
-                    copyState === "copied"
+                    statusHeader === "copied_link"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Copied scenario link to clipboard
+                </span>
+                <span
+                  aria-hidden={statusHeader !== "copied_markdown" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-semibold leading-[16px] text-emerald-700 dark:text-emerald-400 ${
+                    statusHeader === "copied_markdown"
                       ? "visible"
                       : "invisible pointer-events-none select-none"
                   }`}
@@ -1175,9 +1532,19 @@ export function SecurityInspectorWidget({
                   Copied Markdown to clipboard
                 </span>
                 <span
-                  aria-hidden={copyState !== "manual" ? "true" : undefined}
+                  aria-hidden={statusHeader !== "manual_link" ? "true" : undefined}
                   className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
-                    copyState === "manual"
+                    statusHeader === "manual_link"
+                      ? "visible"
+                      : "invisible pointer-events-none select-none"
+                  }`}
+                >
+                  Select &amp; copy link below
+                </span>
+                <span
+                  aria-hidden={statusHeader !== "manual_markdown" ? "true" : undefined}
+                  className={`col-start-1 row-start-1 text-[11px] font-medium leading-[16px] text-zinc-700 dark:text-zinc-300 ${
+                    statusHeader === "manual_markdown"
                       ? "visible"
                       : "invisible pointer-events-none select-none"
                   }`}
@@ -1199,8 +1566,8 @@ export function SecurityInspectorWidget({
               >
                 <Info className="mt-[1px] h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                 <span>
-                  Custom typed input stays strictly in browser memory — Markdown export reflects the
-                  active synthetic preset only.
+                  Custom typed input stays strictly in browser memory — both Markdown export and
+                  shareable scenario links reflect the active synthetic preset only.
                 </span>
               </div>
               <div
@@ -1216,28 +1583,67 @@ export function SecurityInspectorWidget({
                   aria-hidden="true"
                 />
                 <span>
-                  Active synthetic scenario ready — exports deterministic guardrails with zero live
-                  credentials, zero PII, and zero network calls.
+                  Active synthetic scenario ready — shares and exports deterministic guardrails with
+                  zero live credentials, zero PII, and zero network calls.
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap">
+            <div className="grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-3">
+              <button
+                ref={copyLinkButtonRef}
+                type="button"
+                aria-expanded={linkFallbackOpen}
+                aria-controls={shareLinkPanelId}
+                aria-label={
+                  linkCopyState === "copied"
+                    ? "Copied inspector scenario link to clipboard"
+                    : "Copy inspector scenario link"
+                }
+                onClick={() => void handleCopyInspectorScenarioLink()}
+                className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+              >
+                <span className="grid grid-cols-1 place-items-center">
+                  <span
+                    aria-hidden={linkCopyState === "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
+                      linkCopyState === "copied"
+                        ? "invisible pointer-events-none select-none"
+                        : "visible"
+                    }`}
+                  >
+                    <Link2 className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copy inspector scenario link</span>
+                  </span>
+                  <span
+                    aria-hidden={linkCopyState !== "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                      linkCopyState === "copied"
+                        ? "visible"
+                        : "invisible pointer-events-none select-none"
+                    }`}
+                  >
+                    <Check className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                    <span>Copied inspector scenario link</span>
+                  </span>
+                </span>
+              </button>
+
               <button
                 type="button"
                 aria-label={
-                  copyState === "copied"
+                  markdownCopyState === "copied"
                     ? "Copied summary — security verification Markdown"
                     : "Copy security summary as Markdown"
                 }
                 onClick={() => void handleCopySecuritySummary()}
-                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
               >
                 <span className="grid grid-cols-1 place-items-center">
                   <span
-                    aria-hidden={copyState === "copied" ? "true" : undefined}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
-                      copyState === "copied"
+                    aria-hidden={markdownCopyState === "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
+                      markdownCopyState === "copied"
                         ? "invisible pointer-events-none select-none"
                         : "visible"
                     }`}
@@ -1246,9 +1652,9 @@ export function SecurityInspectorWidget({
                     <span>Copy security summary</span>
                   </span>
                   <span
-                    aria-hidden={copyState !== "copied" ? "true" : undefined}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
-                      copyState === "copied"
+                    aria-hidden={markdownCopyState !== "copied" ? "true" : undefined}
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] text-emerald-700 dark:text-emerald-400 ${
+                      markdownCopyState === "copied"
                         ? "visible"
                         : "invisible pointer-events-none select-none"
                     }`}
@@ -1264,12 +1670,12 @@ export function SecurityInspectorWidget({
                 aria-expanded={previewOpen}
                 aria-controls={markdownPanelId}
                 onClick={() => setPreviewOpen((prev) => !prev)}
-                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[12px] font-semibold leading-[16px] text-zinc-800 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
               >
                 <span className="grid grid-cols-1 place-items-center">
                   <span
                     aria-hidden={previewOpen ? "true" : undefined}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
                       previewOpen
                         ? "invisible pointer-events-none select-none"
                         : "visible"
@@ -1280,7 +1686,7 @@ export function SecurityInspectorWidget({
                   </span>
                   <span
                     aria-hidden={!previewOpen ? "true" : undefined}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-[6px] ${
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-[6px] ${
                       previewOpen
                         ? "visible"
                         : "invisible pointer-events-none select-none"
@@ -1291,6 +1697,61 @@ export function SecurityInspectorWidget({
                   </span>
                 </span>
               </button>
+            </div>
+
+            <p className="text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+              Scenario links share only closed-allowlist synthetic tab, preset, actor, verifier, and
+              seat-band IDs — zero custom URLs, hosts, emails, tokens, or PII.
+            </p>
+
+            {/* Tier-3 clipboard-denied canonical share-URL fallback (rendered below entire button grid) */}
+            <div
+              id={shareLinkPanelId}
+              ref={linkFallbackContainerRef}
+              hidden={!linkFallbackOpen}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  dismissLinkFallback(true);
+                }
+              }}
+              onBlur={(e) => {
+                if (
+                  !e.relatedTarget ||
+                  linkFallbackContainerRef.current?.contains(e.relatedTarget as Node)
+                ) {
+                  return;
+                }
+                dismissLinkFallback(false);
+              }}
+              className={linkFallbackOpen ? "mt-[10px] min-w-0 space-y-[6px]" : "hidden"}
+            >
+              <div className="flex min-w-0 flex-col gap-[6px] sm:flex-row sm:items-center">
+                <input
+                  ref={linkInputRef}
+                  type="text"
+                  readOnly
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-label="Shareable synthetic security scenario URL — press Command+C or Control+C to copy, Escape to hide"
+                  value={shareUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="scroll-mt-28 lg:scroll-mt-20 block min-h-[44px] w-full min-w-0 flex-1 rounded-xl border border-zinc-500 bg-white px-[10px] py-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => dismissLinkFallback(true)}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-[4px] rounded-xl border border-zinc-500 bg-white px-[12px] py-[10px] text-[12px] font-semibold leading-[16px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  <X className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  <span>Hide link</span>
+                </button>
+              </div>
+              <p className="text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical synthetic scenario
+                URL, or press Esc to hide.
+              </p>
             </div>
 
             <div
@@ -1307,7 +1768,7 @@ export function SecurityInspectorWidget({
                 aria-label="Partner-ready security verification Markdown summary"
                 value={securityMarkdown}
                 onFocus={(e) => e.currentTarget.select()}
-                className="block w-full min-w-0 resize-y rounded-xl border border-black/15 bg-white p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
+                className="scroll-mt-28 lg:scroll-mt-20 block w-full min-w-0 resize-y rounded-xl border border-zinc-500 bg-white p-[10px] font-mono text-[12px] leading-[18px] text-zinc-900 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:outline-sky-400"
               />
               <p className="mt-[6px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
                 Pure-client synthetic verification brief mirroring convex/lib/security.ts — zero

@@ -895,7 +895,7 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       expect(normalizeCliMaxPagesQuery(badPages)).toBeNull();
     }
 
-    // validateDocsSearch round-trips valid allowlisted keys & rejects free-form domains/paths/tokens/flags/case variants/proto
+    // validateDocsSearch round-trips valid allowlisted keys (including #migration-checklist steps & seats) without conflict
     expect(
       validateDocsSearch({
         plan: "enterprise",
@@ -903,6 +903,8 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
         mode: "cwv",
         interval: "168",
         maxPages: "100",
+        steps: "mc_agent_host,clerk_seats",
+        seats: "12",
       }),
     ).toEqual({
       plan: "enterprise",
@@ -910,14 +912,34 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       mode: "cwv",
       interval: 168,
       maxPages: 100,
+      steps: "clerk_seats,mc_agent_host",
+      seats: 12,
     });
 
     const hostileSearch = JSON.parse(
-      '{"__proto__":{"mode":"cwv","interval":24,"maxPages":100},"constructor":"bad","prototype":"bad","toString":"bad","mode":"__proto__","interval":"evil","maxPages":"-99","maxpages":"50","max_pages":"50","origin":"https://secret.corp.example","domain":"secret.com","url":"https://secret.com","path":"/etc/passwd","token":"mc_agent_deadbeef12345678","apiKey":"sk_test_12345","workspaceId":"org_123","email":"owner@agency.com","ignoreRobots":"true","credentialMode":"cli_flags","subcommand":"daemon"}',
+      '{"__proto__":{"mode":"cwv","interval":24,"maxPages":100,"steps":"clerk_seats","seats":12},"constructor":"bad","prototype":"bad","toString":"bad","mode":"__proto__","interval":"evil","maxPages":"-99","steps":"__proto__,evil","seats":"-5","STEPS":"clerk_seats","SEATS":"12","maxpages":"50","max_pages":"50","origin":"https://secret.corp.example","domain":"secret.com","url":"https://secret.com","path":"/etc/passwd","token":"mc_agent_deadbeef12345678","apiKey":"sk_test_12345","workspaceId":"org_123","email":"owner@agency.com","ignoreRobots":"true","credentialMode":"cli_flags","subcommand":"daemon"}',
     ) as Record<string, unknown>;
     expect(validateDocsSearch(hostileSearch)).toEqual({});
     expect(validateDocsSearch(null as unknown as Record<string, unknown>)).toEqual({});
     expect(validateDocsSearch([] as unknown as Record<string, unknown>)).toEqual({});
+
+    // Rejects invalid steps/mode independently without corrupting valid sibling keys
+    expect(
+      validateDocsSearch({
+        steps: "__proto__,evil",
+        mode: "cwv",
+        seats: "12",
+      }),
+    ).toEqual({
+      mode: "cwv",
+      seats: 12,
+    });
+    expect(
+      validateDocsSearch({
+        steps: "__proto__,evil",
+        mode: "daemon",
+      }),
+    ).toEqual({});
 
     const throwingSearch = Object.defineProperty({}, "mode", {
       enumerable: true,
@@ -925,9 +947,21 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
         throw new Error("getter boom");
       },
     }) as Record<string, unknown>;
+    Object.defineProperty(throwingSearch, "plan", {
+      enumerable: true,
+      get() {
+        throw new Error("plan boom");
+      },
+    });
+    Object.defineProperty(throwingSearch, "steps", {
+      enumerable: true,
+      get() {
+        throw new Error("steps boom");
+      },
+    });
     expect(validateDocsSearch(throwingSearch)).toEqual({});
 
-    // buildDocsSearch parity & fail-closed behavior
+    // buildDocsSearch parity & fail-closed behavior (including steps iterable/string & seats)
     expect(
       buildDocsSearch({
         plan: "pro",
@@ -935,6 +969,8 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
         mode: "http_only",
         interval: 6,
         maxPages: 250,
+        steps: ["mc_agent_host", "clerk_seats", "clerk_seats"],
+        seats: 12,
       }),
     ).toEqual({
       plan: "pro",
@@ -942,6 +978,8 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       mode: "http_only",
       interval: 6,
       maxPages: 250,
+      steps: "clerk_seats,mc_agent_host",
+      seats: 12,
     });
     expect(
       buildDocsSearch({
@@ -950,6 +988,8 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
         mode: "CWV",
         interval: "06",
         maxPages: 999,
+        steps: "clerk_seats,clerk_seats",
+        seats: "012",
       }),
     ).toEqual({});
     expect(buildDocsSearch(null)).toEqual({});
