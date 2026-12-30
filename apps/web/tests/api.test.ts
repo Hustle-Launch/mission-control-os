@@ -300,6 +300,48 @@ describe("security-headers middleware helpers", () => {
     );
     expect(clerkParam.headers.get("Cache-Control")).toBe("private, no-store");
 
+    // /docs CLI scenario deep links keep index, follow on canonical, noindex on preview, and private, no-store when authed/cookie/clerk
+    const docsScenarioPath = "/docs?mode=cwv&interval=168&maxPages=100&src=docs_cli_builder";
+    const docsScenarioCanonical = applySecurityHeaders(
+      new Response("<!doctype html><html></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }),
+      new Request(`https://mc.hustlelaunch.com${docsScenarioPath}`),
+    );
+    expect(docsScenarioCanonical.headers.get("X-Robots-Tag")).toBe("index, follow");
+    expect(
+      applySecurityHeaders(
+        new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
+        new Request(`https://mission-control-os-preview.vercel.app${docsScenarioPath}`),
+      ).headers.get("X-Robots-Tag"),
+    ).toBe("noindex, nofollow");
+    expect(
+      applySecurityHeaders(
+        new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=60" },
+        }),
+        new Request(`https://mc.hustlelaunch.com${docsScenarioPath}`, {
+          headers: { cookie: "__session=jwt_token_value" },
+        }),
+      ).headers.get("Cache-Control"),
+    ).toBe("private, no-store");
+    expect(
+      applySecurityHeaders(
+        new Response("<!doctype html><html></html>", {
+          status: 200,
+          headers: { "Cache-Control": "public, max-age=60" },
+        }),
+        new Request(`https://mc.hustlelaunch.com${docsScenarioPath}`, {
+          headers: { Authorization: "Bearer secret_jwt" },
+        }),
+      ).headers.get("Cache-Control"),
+    ).toBe("private, no-store");
+
     // Route-supplied explicit noindex on canonical host is preserved, while Set-Cookie overrides Cache-Control
     const explicitNoindex = applySecurityHeaders(
       new Response("ok", {
@@ -597,6 +639,40 @@ describe("security-headers middleware helpers", () => {
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/docs", { method: "HEAD" })),
     ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100&src=docs_cli_builder",
+          { method: "HEAD" },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100", {
+          method: "POST",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100", {
+          headers: { Authorization: "Bearer token" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100&__clerk_ticket=tok",
+        ),
+      ),
+    ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/security"))).toBe(
       true,
     );
@@ -958,6 +1034,41 @@ describe("security-headers middleware helpers", () => {
     expect(docsUpperSlash?.status).toBe(301);
     expect(docsUpperSlash?.headers.get("Location")).toBe("/docs?plan=pro");
     expect(docsUpperSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const docsCliScenarioSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/docs/?mode=cwv&interval=168&maxPages=100"),
+    );
+    expect(docsCliScenarioSlash?.status).toBe(301);
+    expect(docsCliScenarioSlash?.headers.get("Location")).toBe(
+      "/docs?mode=cwv&interval=168&maxPages=100",
+    );
+    expect(docsCliScenarioSlash?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/docs/?mode=cwv&interval=168&maxPages=100&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/docs/?mode=cwv&interval=168&maxPages=100", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/docs/?mode=cwv&interval=168&maxPages=100", {
+          method: "POST",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/docs/?mode=cwv&interval=168&maxPages=100"),
+      ),
+    ).toBeNull();
 
     const securityCookieSlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/security///", {

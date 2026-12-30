@@ -11,12 +11,27 @@
 
 import {
   isPlanId,
+  normalizePlanIntent,
   PLAN_ORDER,
   PLANS,
   type PlanCatalogEntry,
   type PlanId,
 } from "../../convex/lib/plans";
-import { ESTIMATOR_SALES_EMAIL } from "./plan-estimator";
+import { buildCompareHubSearch, type CompareHubSearch } from "./compare-switcher";
+import {
+  buildPricingHubSearch,
+  ESTIMATOR_SALES_EMAIL,
+  initialStaffSeatsForPlan,
+  normalizePricingSeatsQuery,
+  recommendAgencyPlan,
+  type PricingSearch,
+} from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  type PlanAttributionSource,
+} from "./plan-intent";
+import { buildForAgenciesSearch, type ForAgenciesSearch } from "./stack-consolidation";
 
 export const ONBOARDING_TIMELINE_TIERS = PLAN_ORDER;
 
@@ -229,6 +244,155 @@ export function evaluateOnboardingTimeline(rawPlanId: unknown): OnboardingTimeli
 
 export const ONBOARDING_TIMELINE_EVALUATIONS: ReadonlyArray<OnboardingTimelineEvaluation> =
   ONBOARDING_TIMELINE_TIERS.map((planId) => evaluateOnboardingTimeline(planId));
+
+function readSafeOwnField(source: unknown, key: string): unknown {
+  if (source === null || typeof source !== "object" || Array.isArray(source)) {
+    return undefined;
+  }
+  try {
+    if (Object.prototype.hasOwnProperty.call(source, key)) {
+      return (source as Record<string, unknown>)[key];
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export type OnboardingTimelineBridgeSearchInput =
+  | {
+      readonly planId?: unknown;
+      readonly src?: unknown;
+      readonly seats?: unknown;
+    }
+  | null
+  | undefined;
+
+export type OnboardingTimelineBridgeSearches = {
+  readonly planId: PlanId;
+  readonly src: PlanAttributionSource | null;
+  readonly forwardedSeats: number | null;
+  readonly ctaSearch: { plan?: PlanId; src?: PlanAttributionSource };
+  readonly pricingEstimatorSearch: PricingSearch;
+  readonly compareRoiSearch: CompareHubSearch;
+};
+
+/**
+ * Pure, prototype-safe outbound bridge search builder for `/for-agencies#onboarding-timeline`.
+ * - Validates `seats` strictly inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` fail-closed.
+ * - Preserves exact seat counts whenever they match the active timeline tier (including `>100`
+ *   seats on Enterprise); aligns mismatched seat counts to `initialStaffSeatsForPlan(planId)` so
+ *   outbound `/pricing` and `/compare` links never contradict the selected tier.
+ * - Never attaches `seats` to `ctaSearch` (auth & `/docs` routes stay strictly `plan` + `src`).
+ */
+export function buildOnboardingTimelineBridgeSearches(
+  input?: OnboardingTimelineBridgeSearchInput | unknown,
+): OnboardingTimelineBridgeSearches {
+  const planId = normalizeOnboardingTimelineTier(readSafeOwnField(input, "planId"));
+  const src = normalizePlanAttributionSource(readSafeOwnField(input, "src"));
+  const validatedSeats = normalizePricingSeatsQuery(readSafeOwnField(input, "seats"));
+  const forwardedSeats =
+    validatedSeats !== null
+      ? recommendAgencyPlan(validatedSeats).planId === planId
+        ? validatedSeats
+        : initialStaffSeatsForPlan(planId)
+      : null;
+
+  const ctaSearch = buildMarketingSearch(planId, src);
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: planId,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const compareRoiSearch = buildCompareHubSearch(
+    planId,
+    src,
+    null,
+    forwardedSeats !== null ? { seats: forwardedSeats } : undefined,
+  );
+
+  return {
+    planId,
+    src,
+    forwardedSeats,
+    ctaSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+  };
+}
+
+export type RolloutBridgeSearchInput =
+  | {
+      readonly planId?: unknown;
+      readonly src?: unknown;
+      readonly seats?: unknown;
+    }
+  | null
+  | undefined;
+
+export type RolloutBridgeSearches = {
+  readonly effectivePlan: PlanId | null;
+  readonly src: PlanAttributionSource | null;
+  readonly forwardedSeats: number | null;
+  readonly ctaSearch: { plan?: PlanId; src?: PlanAttributionSource };
+  readonly forAgenciesSearch: ForAgenciesSearch;
+  readonly compareRoiSearch: CompareHubSearch;
+  readonly pricingEstimatorSearch: PricingSearch;
+};
+
+/**
+ * Pure, prototype-safe outbound bridge search builder for `#rollout-bridge` strips mounted on
+ * `/pricing`, `/use-cases`, `/security`, and `/docs`.
+ * - Preserves plan-free `{ src }` defaults when neither `planId` nor `seats` is provided.
+ * - Derives `effectivePlan` from `seats` when `planId` is omitted, and aligns mismatched
+ *   `seats` to `initialStaffSeatsForPlan(effectivePlan)` so downstream routes never hydrate a
+ *   contradictory tier.
+ * - Carries validated bounded `seats` strictly onto `/for-agencies#onboarding-timeline`,
+ *   `/compare#roi-worksheet`, and `/pricing#plan-estimator` — never onto auth or `/docs` links.
+ */
+export function buildRolloutBridgeSearches(
+  input?: RolloutBridgeSearchInput | unknown,
+): RolloutBridgeSearches {
+  const normalizedPlan = normalizePlanIntent(readSafeOwnField(input, "planId"));
+  const src = normalizePlanAttributionSource(readSafeOwnField(input, "src"));
+  const validatedSeats = normalizePricingSeatsQuery(readSafeOwnField(input, "seats"));
+  const effectivePlan: PlanId | null =
+    normalizedPlan ?? (validatedSeats !== null ? recommendAgencyPlan(validatedSeats).planId : null);
+  const forwardedSeats =
+    validatedSeats !== null
+      ? effectivePlan !== null && recommendAgencyPlan(validatedSeats).planId !== effectivePlan
+        ? initialStaffSeatsForPlan(effectivePlan)
+        : validatedSeats
+      : null;
+
+  const ctaSearch = buildMarketingSearch(effectivePlan, src);
+  const forAgenciesSearch = buildForAgenciesSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const compareRoiSearch = buildCompareHubSearch(
+    effectivePlan,
+    src,
+    null,
+    forwardedSeats !== null ? { seats: forwardedSeats } : undefined,
+  );
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+
+  return {
+    effectivePlan,
+    src,
+    forwardedSeats,
+    ctaSearch,
+    forAgenciesSearch,
+    compareRoiSearch,
+    pricingEstimatorSearch,
+  };
+}
 
 function sanitizeTimelineMarkdownText(raw: string): string {
   return raw

@@ -12,13 +12,13 @@ import {
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
-  buildMarketingSearch,
   normalizePlanAttributionSource,
   ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
   resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
+  buildOnboardingTimelineBridgeSearches,
   evaluateOnboardingTimeline,
   formatOnboardingTimelineMarkdown,
   normalizeOnboardingTimelineTier,
@@ -43,6 +43,7 @@ export function OnboardingTimelineCard({
   auth,
   initialPlan = null,
   controlledPlan = null,
+  seats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE,
@@ -54,6 +55,7 @@ export function OnboardingTimelineCard({
   auth: MarketingAuthState;
   initialPlan?: PlanId | null;
   controlledPlan?: PlanId | null;
+  seats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
@@ -88,7 +90,12 @@ export function OnboardingTimelineCard({
     defaultWidgetSource,
     genericHubSource,
   );
-  const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
+  const { ctaSearch, pricingEstimatorSearch, compareRoiSearch } =
+    buildOnboardingTimelineBridgeSearches({
+      planId: evaluation.planId,
+      src: safeAttributionSource,
+      seats,
+    });
 
   function handleSelectTier(nextTier: PlanId) {
     setUncontrolledTier(nextTier);
@@ -115,7 +122,7 @@ export function OnboardingTimelineCard({
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const bridgeLinkClass =
-    "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
   const primaryCtaContent = (
     <>
@@ -406,9 +413,20 @@ export function OnboardingTimelineCard({
                   </Link>
 
                   <Link
+                    to="/pricing"
+                    hash="plan-estimator"
+                    search={pricingEstimatorSearch}
+                    className={bridgeLinkClass}
+                  >
+                    <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>Estimate Seats &amp; Pricing</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
+
+                  <Link
                     to="/compare"
                     hash="roi-worksheet"
-                    search={ctaSearch}
+                    search={compareRoiSearch}
                     className={bridgeLinkClass}
                   >
                     <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />

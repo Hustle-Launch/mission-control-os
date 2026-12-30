@@ -11,6 +11,24 @@
  */
 
 import { normalizePlanIntent, PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
+import { parseStrictBoundedInt } from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  normalizePlanAttributionSource,
+  validateStrictPlanSearch,
+  type PlanAttributionSource,
+} from "./plan-intent";
+
+export const CLI_BUILDER_SHARE_BASE_URL = "https://mc.hustlelaunch.com/docs" as const;
+export const CLI_BUILDER_HASH = "cli-builder" as const;
+
+export type DocsSearch = {
+  plan?: PlanId;
+  src?: PlanAttributionSource;
+  mode?: CliCrawlMode;
+  interval?: number;
+  maxPages?: number;
+};
 
 export const CLI_SUBCOMMANDS = ["paths", "crawl", "poll", "heartbeat", "daemon"] as const;
 export type CliSubcommand = (typeof CLI_SUBCOMMANDS)[number];
@@ -158,7 +176,150 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function pickOwnField(source: unknown, key: string): unknown {
   if (!isPlainRecord(source)) return undefined;
-  return Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
+  try {
+    return Object.prototype.hasOwnProperty.call(source, key) ? source[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Strictly validate a `/docs?mode=` query value against exact canonical lowercase
+ * `CLI_CRAWL_MODES` (`"rendered" | "http_only" | "cwv"`). Rejects mixed-case, whitespace,
+ * unknown values, arrays, non-strings, control characters, and prototype keys fail-closed.
+ */
+export function normalizeCliModeQuery(raw: unknown): CliCrawlMode | null {
+  return isCliCrawlMode(raw) ? raw : null;
+}
+
+/**
+ * Strictly validate a `/docs?interval=` query value inside `[SCHEDULE_INTERVAL_MIN_HOURS, SCHEDULE_INTERVAL_MAX_HOURS]`
+ * (`1..720`) fail-closed via `parseStrictBoundedInt`.
+ */
+export function normalizeCliIntervalQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, SCHEDULE_INTERVAL_MIN_HOURS, SCHEDULE_INTERVAL_MAX_HOURS);
+}
+
+/**
+ * Strictly validate a `/docs?maxPages=` query value inside `[CLI_MAX_PAGES_MIN, CLI_MAX_PAGES_MAX]`
+ * (`1..500`) fail-closed via `parseStrictBoundedInt`.
+ */
+export function normalizeCliMaxPagesQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, CLI_MAX_PAGES_MIN, CLI_MAX_PAGES_MAX);
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/docs`.
+ * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), exact canonical
+ * lowercase `mode` (`rendered | http_only | cwv`), bounded canonical integer `interval`
+ * (`1..720`), and bounded canonical integer `maxPages` (`1..500`). Strictly discards free-form
+ * domains/URLs/paths/tokens/flags, case-variant keys, floats, negatives, leading zeros,
+ * scientific notation, arrays, out-of-range values, control characters, and prototype payloads.
+ */
+export function validateDocsSearch(search: Record<string, unknown>): DocsSearch {
+  if (!search || typeof search !== "object" || Array.isArray(search)) {
+    return {};
+  }
+  const base = validateStrictPlanSearch(search);
+  const mode = normalizeCliModeQuery(pickOwnField(search, "mode"));
+  const interval = normalizeCliIntervalQuery(pickOwnField(search, "interval"));
+  const maxPages = normalizeCliMaxPagesQuery(pickOwnField(search, "maxPages"));
+  return {
+    ...base,
+    ...(mode ? { mode } : {}),
+    ...(interval !== null ? { interval } : {}),
+    ...(maxPages !== null ? { maxPages } : {}),
+  };
+}
+
+/**
+ * Prototype-safe builder for `/docs` TanStack Router search objects containing only allowlisted
+ * `plan`, `src`, canonical `mode`, and strictly bounded integer `interval`/`maxPages`.
+ */
+export function buildDocsSearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly mode?: unknown;
+    readonly interval?: unknown;
+    readonly maxPages?: unknown;
+  } | null,
+): DocsSearch {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return {};
+  }
+  const rawPlan = pickOwnField(opts, "plan");
+  const rawSrc = pickOwnField(opts, "src");
+  const base = buildMarketingSearch(
+    rawPlan as PlanId | null | undefined,
+    rawSrc as PlanAttributionSource | null | undefined,
+  );
+  const mode = normalizeCliModeQuery(pickOwnField(opts, "mode"));
+  const interval = normalizeCliIntervalQuery(pickOwnField(opts, "interval"));
+  const maxPages = normalizeCliMaxPagesQuery(pickOwnField(opts, "maxPages"));
+  return {
+    ...base,
+    ...(mode ? { mode } : {}),
+    ...(interval !== null ? { interval } : {}),
+    ...(maxPages !== null ? { maxPages } : {}),
+  };
+}
+
+/**
+ * Single source of truth resolving the effective crawl mode serialized into share URLs and
+ * Markdown reopen links (`cliState.mode` when customizing `crawl`, `scheduleState.mode` when
+ * previewing credentialed/service subcommands like `daemon`, `poll`, `heartbeat`, or `paths`).
+ */
+export function resolveCliBuilderShareMode(
+  cliState: Pick<McAgentCliState, "subcommand" | "mode">,
+  scheduleState: Pick<CrawlScheduleState, "mode">,
+): CliCrawlMode {
+  return cliState.subcommand === "crawl"
+    ? normalizeCliCrawlMode(cliState.mode)
+    : normalizeCliCrawlMode(scheduleState.mode);
+}
+
+/**
+ * Pure canonical share-URL builder for `/docs#cli-builder`.
+ * Always anchors strictly to `https://mc.hustlelaunch.com/docs` (never dynamic host reflection),
+ * emits ONLY strictly validated closed-allowlist `mode`, bounded integer `interval` (`1..720`),
+ * bounded integer `maxPages` (`1..500`), and optional allowlisted `src` — NEVER `plan`, custom
+ * domains/URLs/origins, file paths, workspace IDs, API tokens, CLI flags, or PII — and omits
+ * empty/invalid parameters fail-closed with no dangling `?`.
+ */
+export function buildCliBuilderShareUrl(
+  opts?: {
+    readonly mode?: unknown;
+    readonly interval?: unknown;
+    readonly maxPages?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${CLI_BUILDER_SHARE_BASE_URL}#${CLI_BUILDER_HASH}`;
+  }
+  const mode = normalizeCliModeQuery(pickOwnField(opts, "mode"));
+  const interval = normalizeCliIntervalQuery(pickOwnField(opts, "interval"));
+  const maxPages = normalizeCliMaxPagesQuery(pickOwnField(opts, "maxPages"));
+  const src = normalizePlanAttributionSource(pickOwnField(opts, "src"));
+
+  const params = new URLSearchParams();
+  if (mode !== null) {
+    params.set("mode", mode);
+  }
+  if (interval !== null) {
+    params.set("interval", String(interval));
+  }
+  if (maxPages !== null) {
+    params.set("maxPages", String(maxPages));
+  }
+  if (src !== null) {
+    params.set("src", src);
+  }
+  const qs = params.toString();
+  return qs
+    ? `${CLI_BUILDER_SHARE_BASE_URL}?${qs}#${CLI_BUILDER_HASH}`
+    : `${CLI_BUILDER_SHARE_BASE_URL}#${CLI_BUILDER_HASH}`;
 }
 
 export function clampMaxPages(raw: unknown): number {
@@ -883,7 +1044,14 @@ export function formatCliBuilderRolloutMarkdown(
     );
   }
 
+  const shareUrl = buildCliBuilderShareUrl({
+    mode: resolveCliBuilderShareMode(effective, schedule),
+    interval: schedule.intervalHours,
+    maxPages: effective.maxPages,
+  });
+
   lines.push(
+    `- Reopen this exact CLI crawl plan: ${shareUrl}`,
     "- Interactive CLI & schedule builder: https://mc.hustlelaunch.com/docs#cli-builder",
     "- Open-source agent & installers: https://github.com/Hustle-Launch/mission-control-os",
     "- Custom 100+ seat inquiries: sales@hustlelaunch.com",

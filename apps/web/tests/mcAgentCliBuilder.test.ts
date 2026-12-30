@@ -5,13 +5,17 @@ import {
   AGENT_SCHEDULER_HEARTBEAT_WINDOW_MINUTES,
   AGENT_UI_ONLINE_WINDOW_MINUTES,
   applyCliPreset,
+  buildCliBuilderShareUrl,
+  buildDocsSearch,
   buildMcAgentCommand,
   clampMaxPages,
   clampScheduleIntervalHours,
+  CLI_BUILDER_HASH,
   CLI_BUILDER_PHANTOM_BEHAVIOR_SUMMARY,
   CLI_BUILDER_PHANTOM_COMMAND,
   CLI_BUILDER_PHANTOM_SECURITY_NOTE,
   CLI_BUILDER_PRESETS,
+  CLI_BUILDER_SHARE_BASE_URL,
   CLI_CONTROL_PLANE_PLACEHOLDER,
   CLI_CONVEX_SITE_PLACEHOLDER,
   CLI_CRAWL_MODES,
@@ -45,9 +49,13 @@ import {
   normalizeCliCredentialMode,
   normalizeCliEndpointTarget,
   normalizeCliExampleOrigin,
+  normalizeCliIntervalQuery,
+  normalizeCliMaxPagesQuery,
+  normalizeCliModeQuery,
   normalizeCliRunner,
   normalizeCliSubcommand,
   resolveCliBuilderPlan,
+  resolveCliBuilderShareMode,
   SCHEDULE_INTERVAL_DEFAULT_HOURS,
   SCHEDULE_INTERVAL_MAX_HOURS,
   SCHEDULE_INTERVAL_MIN_HOURS,
@@ -55,6 +63,7 @@ import {
   SCHEDULE_MAX_DUE_PER_TICK,
   SCHEDULE_OFFLINE_DEFER_HOURS,
   SCHEDULE_TICK_INTERVAL_MINUTES,
+  validateDocsSearch,
 } from "../src/lib/mc-agent-cli-builder";
 
 describe("Interactive mc-agent CLI & Schedule Builder (#cli-builder) 1:1 Rust/Convex parity", () => {
@@ -500,8 +509,24 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
     expect(widgetSrc).toContain("inert={effective.subcommand !==");
     expect(widgetSrc).toContain("CLI_BUILDER_PHANTOM_COMMAND");
     expect(widgetSrc).toContain("formatCliBuilderRolloutMarkdown");
+    expect(widgetSrc).toContain("buildCliBuilderShareUrl");
+    expect(widgetSrc).toContain("resolveCliBuilderShareMode");
+    expect(widgetSrc).toContain("Copy CLI plan link");
+    expect(widgetSrc).toContain("Copied CLI plan link");
+    expect(widgetSrc).toContain("Copied CLI plan link to clipboard");
+    expect(widgetSrc).toContain("Copy rollout plan — mc-agent CLI and schedule Markdown");
     expect(widgetSrc).toContain("Copy rollout plan");
     expect(widgetSrc).toContain("Preview Markdown");
+    expect(widgetSrc).toContain("Hide link");
+    expect(widgetSrc).toContain("border-zinc-500");
+    expect(widgetSrc).toContain("dark:border-zinc-400");
+    expect(widgetSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(widgetSrc).toContain("whitespace-normal");
+    expect(widgetSrc).toContain("aria-expanded={linkFallbackOpen}");
+    expect(widgetSrc).toContain("aria-controls={shareLinkPanelId}");
+    expect(widgetSrc).toContain("requestAnimationFrame");
+    expect(widgetSrc).toContain("!e.relatedTarget");
+    expect(widgetSrc).toContain('e.key === "Escape"');
     expect(widgetSrc).toContain("<textarea");
     expect(widgetSrc).toContain("readOnly");
     expect(widgetSrc).toContain("incomingAttributionSource");
@@ -512,10 +537,17 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
 
     // Verify route wiring on /docs, cross-link from /for-agencies, and SEO/AEO /use-cases/* jump CTAs
     const docsSrc = readFileSync(new URL("../src/routes/docs.tsx", import.meta.url), "utf8");
+    expect(docsSrc).toContain("validateSearch: validateDocsSearch");
+    expect(docsSrc).toContain("validateDocsSearch(Route.useSearch()");
     expect(docsSrc).toContain("McAgentCliBuilder");
     expect(docsSrc).toContain('attributionSource="docs_cli_builder"');
+    expect(docsSrc).toContain("initialMode={search.mode ?? null}");
+    expect(docsSrc).toContain("initialIntervalHours={search.interval ?? null}");
+    expect(docsSrc).toContain("initialMaxPages={search.maxPages ?? null}");
+    expect(docsSrc).toContain("controlledPlan={widgetControlledPlan}");
     expect(docsSrc).toContain("incomingAttributionSource={search.src ?? null}");
     expect(docsSrc).toContain("prevUrlPlanRef");
+    expect(docsSrc).toContain("setSelectedPlan(nextPlan)");
     expect(docsSrc).toContain('href="#cli-builder"');
 
     const forAgenciesSrc = readFileSync(
@@ -575,7 +607,10 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
       expect(md).toContain("YOUR_PER_AGENCY_TOKEN");
       expect(md).toContain("YOUR_AGENCY_RECORD_ID");
       expect(md).toContain("https://your-deployment.convex.site");
+      expect(md).toContain("- Reopen this exact CLI crawl plan: https://mc.hustlelaunch.com/docs?");
       expect(md).toContain("https://mc.hustlelaunch.com/docs#cli-builder");
+      expect(md).not.toMatch(/Reopen this exact CLI crawl plan:[^\n]*[?&]src=/);
+      expect(md).not.toMatch(/Reopen this exact CLI crawl plan:[^\n]*[?&](?:origin|domain|url|host|path|token|secret|plan)=/i);
       expect(md).toContain("https://github.com/Hustle-Launch/mission-control-os");
       expect(md).toContain("sales@hustlelaunch.com");
       expect(md).not.toContain("cat ) config.json");
@@ -723,5 +758,255 @@ describe("Security, RFC-2606 origin hygiene, zero XSS/leaks, explicit px typogra
     for (const badRoot of [null, undefined, [], "bad", 42, Symbol("bad"), Object.create(null)]) {
       assertSafeRolloutMarkdown(formatCliBuilderRolloutMarkdown(badRoot as never));
     }
+
+    // Reopen link carries strictly allowlisted mode/interval/maxPages and never leaks src/domains/PII
+    const reopenCheckMd = formatCliBuilderRolloutMarkdown({
+      cliState: { subcommand: "crawl", mode: "cwv", maxPages: 100 },
+      scheduleState: { intervalHours: 168, mode: "rendered", enabled: true },
+    });
+    assertSafeRolloutMarkdown(reopenCheckMd);
+    expect(reopenCheckMd).toContain(
+      "- Reopen this exact CLI crawl plan: https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100#cli-builder",
+    );
+
+    const daemonReopenMd = formatCliBuilderRolloutMarkdown({
+      cliState: { subcommand: "daemon", mode: "cwv", maxPages: 50 },
+      scheduleState: { intervalHours: 6, mode: "http_only", enabled: true },
+    });
+    assertSafeRolloutMarkdown(daemonReopenMd);
+    expect(daemonReopenMd).toContain(
+      "- Reopen this exact CLI crawl plan: https://mc.hustlelaunch.com/docs?mode=http_only&interval=6&maxPages=50#cli-builder",
+    );
+  });
+
+  test("strictly validates /docs#cli-builder query params fail-closed and builds canonical zero-PII share URLs", () => {
+    expect(CLI_BUILDER_SHARE_BASE_URL).toBe("https://mc.hustlelaunch.com/docs");
+    expect(CLI_BUILDER_HASH).toBe("cli-builder");
+
+    // Valid canonical enum & bounded integer inputs
+    for (const mode of CLI_CRAWL_MODES) {
+      expect(normalizeCliModeQuery(mode)).toBe(mode);
+    }
+    for (const badMode of [
+      "CWV",
+      "Rendered",
+      " rendered ",
+      "cwv\n",
+      "http-only",
+      "",
+      "   ",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "https://evil.com",
+      ["cwv"],
+      123,
+      true,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("mode"),
+    ]) {
+      expect(normalizeCliModeQuery(badMode)).toBeNull();
+    }
+
+    for (const validInterval of [1, 6, 24, 168, 720, "1", "24", "168", "720"]) {
+      expect(normalizeCliIntervalQuery(validInterval)).toBe(Number(validInterval));
+    }
+    for (const badInterval of [
+      0,
+      -1,
+      -99,
+      -0,
+      721,
+      9999,
+      24.5,
+      "0",
+      "-1",
+      "-99",
+      "721",
+      "24.5",
+      "024",
+      "006",
+      "+24",
+      "1e2",
+      " 24 ",
+      "24\n",
+      "",
+      "evil",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      ["24"],
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      true,
+      false,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("interval"),
+    ]) {
+      expect(normalizeCliIntervalQuery(badInterval)).toBeNull();
+    }
+
+    for (const validPages of [1, 10, 25, 100, 250, 500, "1", "25", "100", "500"]) {
+      expect(normalizeCliMaxPagesQuery(validPages)).toBe(Number(validPages));
+    }
+    for (const badPages of [
+      0,
+      -1,
+      -99,
+      -0,
+      501,
+      10000,
+      25.5,
+      "0",
+      "-99",
+      "501",
+      "25.5",
+      "025",
+      "+25",
+      "1e2",
+      " 25 ",
+      "25\r",
+      "",
+      "evil",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      ["25"],
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      true,
+      false,
+      null,
+      undefined,
+      {},
+      Object.create(null),
+      Symbol("maxPages"),
+    ]) {
+      expect(normalizeCliMaxPagesQuery(badPages)).toBeNull();
+    }
+
+    // validateDocsSearch round-trips valid allowlisted keys & rejects free-form domains/paths/tokens/flags/case variants/proto
+    expect(
+      validateDocsSearch({
+        plan: "enterprise",
+        src: "docs_cli_builder",
+        mode: "cwv",
+        interval: "168",
+        maxPages: "100",
+      }),
+    ).toEqual({
+      plan: "enterprise",
+      src: "docs_cli_builder",
+      mode: "cwv",
+      interval: 168,
+      maxPages: 100,
+    });
+
+    const hostileSearch = JSON.parse(
+      '{"__proto__":{"mode":"cwv","interval":24,"maxPages":100},"constructor":"bad","prototype":"bad","toString":"bad","mode":"__proto__","interval":"evil","maxPages":"-99","maxpages":"50","max_pages":"50","origin":"https://secret.corp.example","domain":"secret.com","url":"https://secret.com","path":"/etc/passwd","token":"mc_agent_deadbeef12345678","apiKey":"sk_test_12345","workspaceId":"org_123","email":"owner@agency.com","ignoreRobots":"true","credentialMode":"cli_flags","subcommand":"daemon"}',
+    ) as Record<string, unknown>;
+    expect(validateDocsSearch(hostileSearch)).toEqual({});
+    expect(validateDocsSearch(null as unknown as Record<string, unknown>)).toEqual({});
+    expect(validateDocsSearch([] as unknown as Record<string, unknown>)).toEqual({});
+
+    const throwingSearch = Object.defineProperty({}, "mode", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    }) as Record<string, unknown>;
+    expect(validateDocsSearch(throwingSearch)).toEqual({});
+
+    // buildDocsSearch parity & fail-closed behavior
+    expect(
+      buildDocsSearch({
+        plan: "pro",
+        src: "docs_cli_builder",
+        mode: "http_only",
+        interval: 6,
+        maxPages: 250,
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "docs_cli_builder",
+      mode: "http_only",
+      interval: 6,
+      maxPages: 250,
+    });
+    expect(
+      buildDocsSearch({
+        plan: "bad" as never,
+        src: "evil" as never,
+        mode: "CWV",
+        interval: "06",
+        maxPages: 999,
+      }),
+    ).toEqual({});
+    expect(buildDocsSearch(null)).toEqual({});
+
+    // resolveCliBuilderShareMode single source of truth
+    expect(
+      resolveCliBuilderShareMode(
+        { subcommand: "crawl", mode: "cwv" },
+        { mode: "http_only" },
+      ),
+    ).toBe("cwv");
+    for (const nonCrawl of ["paths", "poll", "heartbeat", "daemon"] as const) {
+      expect(
+        resolveCliBuilderShareMode(
+          { subcommand: nonCrawl, mode: "cwv" },
+          { mode: "http_only" },
+        ),
+      ).toBe("http_only");
+    }
+
+    // buildCliBuilderShareUrl canonical output, zero dangling ?, zero domains/plan/PII
+    expect(
+      buildCliBuilderShareUrl({
+        mode: "cwv",
+        interval: 168,
+        maxPages: 100,
+      }),
+    ).toBe("https://mc.hustlelaunch.com/docs?mode=cwv&interval=168&maxPages=100#cli-builder");
+    expect(
+      buildCliBuilderShareUrl({
+        mode: "http_only",
+        interval: 24,
+        maxPages: 50,
+        src: "docs_cli_builder",
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/docs?mode=http_only&interval=24&maxPages=50&src=docs_cli_builder#cli-builder",
+    );
+    expect(buildCliBuilderShareUrl()).toBe("https://mc.hustlelaunch.com/docs#cli-builder");
+    expect(buildCliBuilderShareUrl({})).toBe("https://mc.hustlelaunch.com/docs#cli-builder");
+    expect(buildCliBuilderShareUrl(null)).toBe("https://mc.hustlelaunch.com/docs#cli-builder");
+    expect(buildCliBuilderShareUrl([] as never)).toBe("https://mc.hustlelaunch.com/docs#cli-builder");
+    expect(
+      buildCliBuilderShareUrl({
+        mode: "__proto__",
+        interval: -1,
+        maxPages: "1e2",
+        src: "evil" as never,
+        ...({
+          plan: "enterprise",
+          origin: "https://secret-client.com",
+          domain: "secret-client.com",
+          path: "/etc/passwd",
+          token: "mc_agent_deadbeef12345678",
+          ignoreRobots: true,
+        } as Record<string, unknown>),
+      }),
+    ).toBe("https://mc.hustlelaunch.com/docs#cli-builder");
   });
 });

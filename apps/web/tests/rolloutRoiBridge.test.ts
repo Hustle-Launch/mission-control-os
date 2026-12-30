@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { PLANS } from "../convex/lib/plans";
+import { buildRolloutBridgeSearches } from "../src/lib/onboarding-timeline";
 
 const DOLLAR_RE = /\$\s*\d[\d,]*(?:\.\d+)?/g;
 const PROSE_DOLLAR_RE = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
@@ -40,6 +41,107 @@ const ALLOWED_DOLLARS = new Set([
 ]);
 
 describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pricing, /use-cases, /security, and /docs)", () => {
+  test("buildRolloutBridgeSearches preserves plan-free defaults, derives effectivePlan from seats, aligns mismatches, and fails closed on hostile inputs", () => {
+    // Default unconfigured mount stays plan-free and seats-free
+    const clean = buildRolloutBridgeSearches({
+      planId: null,
+      src: "pricing_rollout_bridge",
+      seats: null,
+    });
+    expect(clean.effectivePlan).toBeNull();
+    expect(clean.forwardedSeats).toBeNull();
+    expect(clean.ctaSearch).toEqual({ src: "pricing_rollout_bridge" });
+    expect(clean.forAgenciesSearch).toEqual({ src: "pricing_rollout_bridge" });
+    expect(clean.compareRoiSearch).toEqual({ src: "pricing_rollout_bridge" });
+    expect(clean.pricingEstimatorSearch).toEqual({ src: "pricing_rollout_bridge" });
+
+    // Valid seats without explicit plan derives matching plan and forwards exact seats
+    const seatsOnly = buildRolloutBridgeSearches({
+      planId: null,
+      src: "pricing_rollout_bridge",
+      seats: 12,
+    });
+    expect(seatsOnly.effectivePlan).toBe("pro");
+    expect(seatsOnly.forwardedSeats).toBe(12);
+    expect(seatsOnly.ctaSearch).toEqual({ plan: "pro", src: "pricing_rollout_bridge" });
+    expect(seatsOnly.forAgenciesSearch).toEqual({
+      plan: "pro",
+      src: "pricing_rollout_bridge",
+      seats: 12,
+    });
+    expect(seatsOnly.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "pricing_rollout_bridge",
+      seats: 12,
+    });
+    expect(seatsOnly.pricingEstimatorSearch).toEqual({
+      plan: "pro",
+      src: "pricing_rollout_bridge",
+      seats: 12,
+    });
+
+    // Starter & Enterprise >100 seats pass through cleanly
+    expect(
+      buildRolloutBridgeSearches({ planId: null, src: "docs_rollout_bridge", seats: 3 })
+        .effectivePlan,
+    ).toBe("starter");
+    const ent120 = buildRolloutBridgeSearches({
+      planId: "enterprise",
+      src: "pricing_rollout_bridge",
+      seats: 120,
+    });
+    expect(ent120.effectivePlan).toBe("enterprise");
+    expect(ent120.forwardedSeats).toBe(120);
+    expect(ent120.forAgenciesSearch).toEqual({
+      plan: "enterprise",
+      src: "pricing_rollout_bridge",
+      seats: 120,
+    });
+
+    // Mismatched plan + seats aligns forwardedSeats to effectivePlan so destination doesn't contradict plan
+    const mismatched = buildRolloutBridgeSearches({
+      planId: "starter",
+      src: "pricing_rollout_bridge",
+      seats: 25,
+    });
+    expect(mismatched.effectivePlan).toBe("starter");
+    expect(mismatched.forwardedSeats).toBe(PLANS.starter.seats);
+    expect(mismatched.forAgenciesSearch).toEqual({
+      plan: "starter",
+      src: "pricing_rollout_bridge",
+      seats: PLANS.starter.seats,
+    });
+
+    // Invalid/hostile inputs fail closed without leaking seats or src
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"seats":12,"planId":"enterprise"},"planId":"__proto__","src":"__proto__","seats":"-99"}',
+    );
+    const throwingGetter = Object.defineProperty({}, "seats", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    for (const hostile of [
+      null,
+      undefined,
+      [],
+      protoPayload,
+      throwingGetter,
+      { planId: "pro", src: "pricing_rollout_bridge", seats: 0 },
+      { planId: "pro", src: "pricing_rollout_bridge", seats: 501 },
+      { planId: "pro", src: "pricing_rollout_bridge", seats: "012" },
+      { planId: "pro", src: "pricing_rollout_bridge", seats: 12.5 },
+    ]) {
+      const res = buildRolloutBridgeSearches(hostile);
+      expect(res.forwardedSeats).toBeNull();
+      expect("seats" in res.ctaSearch).toBe(false);
+      expect("seats" in res.forAgenciesSearch).toBe(false);
+      expect("seats" in res.compareRoiSearch).toBe(false);
+      expect("seats" in res.pricingEstimatorSearch).toBe(false);
+    }
+  });
+
   test("enforces static hygiene, explicit px typography, zero interactive controls in inert overlaps, and attributed CTAs", () => {
     const stripSrc = readFileSync(
       new URL("../src/components/marketing/rollout-roi-bridge-strip.tsx", import.meta.url),
@@ -136,7 +238,13 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
     expect(stripSrc).not.toMatch(/to="\/app"\s+search=/);
     expect(stripSrc).toContain('to="/sign-up"');
     expect(stripSrc).toContain("normalizePlanAttributionSource");
-    expect(stripSrc).toContain("buildMarketingSearch(selectedPlan, safeAttributionSource)");
+    expect(stripSrc).toContain("buildRolloutBridgeSearches");
+    expect(stripSrc).toContain("border-zinc-500");
+    expect(stripSrc).toContain("dark:border-zinc-400");
+    expect(stripSrc).toContain("search={forAgenciesSearch}");
+    expect(stripSrc).toContain("search={compareRoiSearch}");
+    expect(stripSrc).toContain("search={pricingEstimatorSearch}");
+    expect(stripSrc).toContain("normalizeOnboardingTimelineTier(effectivePlan)");
 
     // Structural a11y invariant: zero interactive controls inside either inert overlap block
     const inertBlocks = stripSrc.split("inert={!isSelected}").slice(1);
@@ -154,10 +262,11 @@ describe("First-Week Agency Rollout & ROI Bridge Strip (#rollout-bridge on /pric
       expect(block).not.toContain("<input");
     }
 
-    // Mounted on /pricing between #compare and #pricing-faq
+    // Mounted on /pricing between #compare and #pricing-faq with gated ?seats= pass-through
     expect(pricingSrc).toContain("<RolloutRoiBridgeStrip");
     expect(pricingSrc).toContain('attributionSource="pricing_rollout_bridge"');
     expect(pricingSrc).toContain("selectedPlan={effectivePlan}");
+    expect(pricingSrc).toContain("seats={hasConfiguredSeats ? sharedStaffSeats : null}");
     const pricingComparePos = pricingSrc.indexOf('id="compare"');
     const pricingBridgePos = pricingSrc.indexOf("<RolloutRoiBridgeStrip");
     const pricingFaqPos = pricingSrc.indexOf('id="pricing-faq"');

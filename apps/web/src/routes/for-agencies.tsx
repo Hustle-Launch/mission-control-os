@@ -95,6 +95,7 @@ function ForAgenciesPage() {
     }
   }, [search.plan, search.seats]);
   const effectivePlan = estimatorPlan ?? search.plan ?? null;
+  const hasConfiguredSeats = search.seats !== undefined || estimatorPlan !== null;
 
   return (
     <div className="mc-light-surface min-h-dvh bg-[#FCFCF9] text-[#0b0b0f] selection:bg-[#89dceb]/30 dark:bg-[#09090b] dark:text-zinc-100">
@@ -580,6 +581,7 @@ function ForAgenciesPage() {
           auth={auth}
           initialPlan={search.plan ?? null}
           controlledPlan={recommendAgencyPlan(sharedStaffSeats).planId}
+          seats={hasConfiguredSeats ? sharedStaffSeats : null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="for_agencies_onboarding"

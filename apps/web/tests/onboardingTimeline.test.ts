@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import {
+  buildOnboardingTimelineBridgeSearches,
   DEFAULT_ONBOARDING_TIMELINE_TIER,
   evaluateOnboardingTimeline,
   formatOnboardingTimelineMarkdown,
@@ -149,6 +150,93 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
     expect(evaluateOnboardingTimeline("__proto__")).toEqual(evaluateOnboardingTimeline("pro"));
   });
 
+  test("buildOnboardingTimelineBridgeSearches forwards validated bounded seats, aligns tier mismatches, and keeps auth/docs seats-free", () => {
+    // Matching tier preserves exact seat count (including >100 on enterprise)
+    const pro12 = buildOnboardingTimelineBridgeSearches({
+      planId: "pro",
+      src: "for_agencies_onboarding",
+      seats: 12,
+    });
+    expect(pro12.planId).toBe("pro");
+    expect(pro12.forwardedSeats).toBe(12);
+    expect(pro12.ctaSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+    expect(pro12.pricingEstimatorSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_onboarding",
+      seats: 12,
+    });
+    expect(pro12.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_onboarding",
+      seats: 12,
+    });
+
+    const ent120 = buildOnboardingTimelineBridgeSearches({
+      planId: "enterprise",
+      src: "for_agencies_onboarding",
+      seats: 120,
+    });
+    expect(ent120.forwardedSeats).toBe(120);
+    expect(ent120.pricingEstimatorSearch).toEqual({
+      plan: "enterprise",
+      src: "for_agencies_onboarding",
+      seats: 120,
+    });
+    expect(ent120.compareRoiSearch).toEqual({
+      plan: "enterprise",
+      src: "for_agencies_onboarding",
+      seats: 120,
+    });
+
+    // Mismatched tier aligns seats to the selected tier's initial default so destination never contradicts tier
+    const mismatched = buildOnboardingTimelineBridgeSearches({
+      planId: "starter",
+      src: "for_agencies_onboarding",
+      seats: 25,
+    });
+    expect(mismatched.forwardedSeats).toBe(PLANS.starter.seats);
+    expect(mismatched.pricingEstimatorSearch).toEqual({
+      plan: "starter",
+      src: "for_agencies_onboarding",
+      seats: PLANS.starter.seats,
+    });
+    expect(mismatched.compareRoiSearch).toEqual({
+      plan: "starter",
+      src: "for_agencies_onboarding",
+      seats: PLANS.starter.seats,
+    });
+
+    // Omitted or invalid/hostile seats fail closed without attaching seats
+    for (const badSeats of [null, undefined, 0, -5, 501, 12.5, "012", "1e2", "evil", "__proto__", []]) {
+      const res = buildOnboardingTimelineBridgeSearches({
+        planId: "pro",
+        src: "for_agencies_onboarding",
+        seats: badSeats,
+      });
+      expect(res.forwardedSeats).toBeNull();
+      expect(res.pricingEstimatorSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+      expect(res.compareRoiSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+      expect("seats" in res.ctaSearch).toBe(false);
+    }
+
+    // Prototype & throwing getter payloads fail closed cleanly
+    const protoInput = JSON.parse('{"__proto__":{"seats":12,"planId":"enterprise"},"src":"__proto__"}');
+    const throwingInput = Object.defineProperty({}, "seats", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    for (const hostile of [null, undefined, [], protoInput, throwingInput]) {
+      const res = buildOnboardingTimelineBridgeSearches(hostile);
+      expect(res.planId).toBe("pro");
+      expect(res.src).toBeNull();
+      expect(res.forwardedSeats).toBeNull();
+      expect(res.pricingEstimatorSearch).toEqual({ plan: "pro" });
+      expect(res.compareRoiSearch).toEqual({ plan: "pro" });
+    }
+  });
+
   test("formatOnboardingTimelineMarkdown exports distinct tier-specific Markdown and discards forged/hostile inputs fail-closed", () => {
     const starterMd = formatOnboardingTimelineMarkdown("starter");
     const proMd = formatOnboardingTimelineMarkdown(evaluateOnboardingTimeline("pro"));
@@ -268,11 +356,18 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
     expect(cardSrc).toContain('to="/app/settings"');
     expect(cardSrc).toContain('to="/sign-up"');
 
-    // Attributed TanStack <Link> bridges (query-before-hash) + MarkdownExportPanel
+    // Attributed TanStack <Link> bridges (query-before-hash) + WCAG 1.4.11 borders + MarkdownExportPanel
+    expect(cardSrc).toContain("buildOnboardingTimelineBridgeSearches");
+    expect(cardSrc).toContain("border-zinc-500");
+    expect(cardSrc).toContain("dark:border-zinc-400");
     expect(cardSrc).toContain('to="/docs"');
     expect(cardSrc).toContain('hash="migration-checklist"');
+    expect(cardSrc).toContain('to="/pricing"');
+    expect(cardSrc).toContain('hash="plan-estimator"');
+    expect(cardSrc).toContain("search={pricingEstimatorSearch}");
     expect(cardSrc).toContain('to="/compare"');
     expect(cardSrc).toContain('hash="roi-worksheet"');
+    expect(cardSrc).toContain("search={compareRoiSearch}");
     expect(cardSrc).toContain("MarkdownExportPanel");
     expect(cardSrc).toContain('copyButtonLabel="Copy rollout timeline"');
     expect(cardSrc).toContain('copyAriaLabel="Copy rollout timeline — Markdown"');
@@ -293,9 +388,11 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
       expect(block).not.toContain("<button");
     }
 
-    // Mounted cleanly on /for-agencies between PlanEstimator and MigrationReadinessChecklist
+    // Mounted cleanly on /for-agencies between PlanEstimator and MigrationReadinessChecklist with gated ?seats=
     expect(forAgenciesSrc).toContain("<OnboardingTimelineCard");
     expect(forAgenciesSrc).toContain('attributionSource="for_agencies_onboarding"');
+    expect(forAgenciesSrc).toContain("hasConfiguredSeats");
+    expect(forAgenciesSrc).toContain("seats={hasConfiguredSeats ? sharedStaffSeats : null}");
     const estimatorPos = forAgenciesSrc.indexOf("<PlanEstimator");
     const timelinePos = forAgenciesSrc.indexOf("<OnboardingTimelineCard");
     const checklistPos = forAgenciesSrc.indexOf("<MigrationReadinessChecklist");

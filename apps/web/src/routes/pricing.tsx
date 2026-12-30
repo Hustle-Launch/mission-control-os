@@ -436,6 +436,7 @@ function PricingPage() {
         <RolloutRoiBridgeStrip
           auth={auth}
           selectedPlan={effectivePlan}
+          seats={hasConfiguredSeats ? sharedStaffSeats : null}
           attributionSource="pricing_rollout_bridge"
           surface="pricing"
         />

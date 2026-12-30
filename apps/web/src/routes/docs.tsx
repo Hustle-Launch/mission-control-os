@@ -24,10 +24,10 @@ import {
   DOCS_LAUNCH_STEPS,
   DOCS_PAGE_META,
 } from "@/lib/marketing-content";
+import { validateDocsSearch } from "@/lib/mc-agent-cli-builder";
 import {
   buildMarketingSearch,
   resolveWidgetAttributionSource,
-  validateStrictPlanSearch,
 } from "@/lib/plan-intent";
 import {
   buildDocsJsonLd,
@@ -40,7 +40,7 @@ import { PLANS, type PlanId } from "../../convex/lib/plans";
 const DOCS_JSON_LD = buildDocsJsonLd();
 
 export const Route = createFileRoute("/docs")({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validateDocsSearch,
   head: () =>
     publicPageHead({
       title: DOCS_PAGE_META.metaTitle,
@@ -54,7 +54,9 @@ export const Route = createFileRoute("/docs")({
 });
 
 function DocsPage() {
-  const search = Route.useSearch();
+  // Re-validate through validateDocsSearch so rejected query keys from __root's parentSearch
+  // merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validateDocsSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [selectedPlan, setSelectedPlan] = useState<PlanId | null>(search.plan ?? null);
@@ -63,12 +65,11 @@ function DocsPage() {
     const nextPlan = search.plan ?? null;
     if (nextPlan !== prevUrlPlanRef.current) {
       prevUrlPlanRef.current = nextPlan;
-      if (nextPlan) {
-        setSelectedPlan(nextPlan);
-      }
+      setSelectedPlan(nextPlan);
     }
   }, [search.plan]);
   const effectivePlan = selectedPlan ?? search.plan ?? null;
+  const widgetControlledPlan: PlanId = effectivePlan ?? "pro";
   const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "docs", "docs");
   const ctaSearch = buildMarketingSearch(effectivePlan, topLevelSrc);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -305,7 +306,10 @@ function DocsPage() {
         <McAgentCliBuilder
           auth={auth}
           initialPlan={search.plan ?? null}
-          controlledPlan={effectivePlan}
+          initialMode={search.mode ?? null}
+          initialIntervalHours={search.interval ?? null}
+          initialMaxPages={search.maxPages ?? null}
+          controlledPlan={widgetControlledPlan}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="docs_cli_builder"
@@ -424,7 +428,7 @@ function DocsPage() {
         <MigrationReadinessChecklist
           auth={auth}
           initialPlan={search.plan ?? null}
-          controlledPlan={effectivePlan}
+          controlledPlan={widgetControlledPlan}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="docs_checklist"

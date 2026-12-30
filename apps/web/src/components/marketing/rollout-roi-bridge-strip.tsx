@@ -11,12 +11,12 @@ import {
 } from "lucide-react";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import {
-  buildMarketingSearch,
   normalizePlanAttributionSource,
   ROLLOUT_ROI_BRIDGE_ATTRIBUTION_SOURCES,
   type RolloutRoiBridgeAttributionSource,
 } from "@/lib/plan-intent";
 import {
+  buildRolloutBridgeSearches,
   normalizeOnboardingTimelineTier,
   ONBOARDING_TIMELINE_EVALUATIONS,
 } from "@/lib/onboarding-timeline";
@@ -67,20 +67,32 @@ function resolveRolloutBridgeSource(
 export function RolloutRoiBridgeStrip({
   auth,
   selectedPlan = null,
+  seats = null,
   attributionSource,
   surface,
   className = "",
 }: {
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  seats?: number | null;
   attributionSource: RolloutRoiBridgeAttributionSource;
   surface: RolloutRoiBridgeSurface;
   className?: string;
 }) {
   const baseId = useId();
-  const displayPlan = normalizeOnboardingTimelineTier(selectedPlan);
   const safeAttributionSource = resolveRolloutBridgeSource(attributionSource, surface);
-  const ctaSearch = buildMarketingSearch(selectedPlan, safeAttributionSource);
+  const {
+    effectivePlan,
+    ctaSearch,
+    forAgenciesSearch,
+    compareRoiSearch,
+    pricingEstimatorSearch,
+  } = buildRolloutBridgeSearches({
+    planId: selectedPlan,
+    src: safeAttributionSource,
+    seats,
+  });
+  const displayPlan = normalizeOnboardingTimelineTier(effectivePlan);
 
   const subheadline =
     surface === "pricing"
@@ -102,7 +114,7 @@ export function RolloutRoiBridgeStrip({
     "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const secondaryBridgeClass =
-    "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-black/15 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[16px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
   const authBridgeCta = auth.needsAgencySetup ? (
     <Link to="/select-agency" search={ctaSearch} className={secondaryBridgeClass}>
@@ -224,7 +236,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/for-agencies"
                 hash="onboarding-timeline"
-                search={ctaSearch}
+                search={forAgenciesSearch}
                 className={primaryBridgeClass}
               >
                 <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -257,7 +269,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/compare"
                 hash="roi-worksheet"
-                search={ctaSearch}
+                search={compareRoiSearch}
                 className={secondaryBridgeClass}
               >
                 <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -270,7 +282,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/for-agencies"
                 hash="onboarding-timeline"
-                search={ctaSearch}
+                search={forAgenciesSearch}
                 className={primaryBridgeClass}
               >
                 <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -281,7 +293,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/compare"
                 hash="roi-worksheet"
-                search={ctaSearch}
+                search={compareRoiSearch}
                 className={secondaryBridgeClass}
               >
                 <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -292,7 +304,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/pricing"
                 hash="plan-estimator"
-                search={ctaSearch}
+                search={pricingEstimatorSearch}
                 className={secondaryBridgeClass}
               >
                 <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -307,7 +319,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/for-agencies"
                 hash="onboarding-timeline"
-                search={ctaSearch}
+                search={forAgenciesSearch}
                 className={primaryBridgeClass}
               >
                 <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -318,7 +330,7 @@ export function RolloutRoiBridgeStrip({
               <Link
                 to="/compare"
                 hash="roi-worksheet"
-                search={ctaSearch}
+                search={compareRoiSearch}
                 className={secondaryBridgeClass}
               >
                 <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
