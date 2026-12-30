@@ -47,8 +47,8 @@ const CANONICAL_NON_NEGATIVE_INT_RE = /^(?:0|[1-9]\d{0,9})$/;
  * Accepts safe finite integers or canonical non-negative integer strings (no leading zeros,
  * no signs, no decimals, no scientific notation, no whitespace); discards everything else.
  */
-function parseStrictBoundedInt(raw: unknown, min: number, max: number): number | null {
-  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max) {
+export function parseStrictBoundedInt(raw: unknown, min: number, max: number): number | null {
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || min > max) {
     return null;
   }
   if (typeof raw === "number") {

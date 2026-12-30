@@ -10,15 +10,26 @@ import {
   COMPARE_FILTER_GROUPS,
   COMPARE_FILTER_IDS,
   COMPARE_HUB_GRID_HASH,
+  COMPARE_NEXT_GUIDE_LIST,
   filterCompares,
   getCompareFilterCount,
+  getNextCompareGuide,
   isCompareCategoryQueryId,
   isCompareFilterId,
   isCompareInFilter,
+  MAX_CLIENT_LOCATIONS,
+  MIN_CLIENT_LOCATIONS,
   normalizeCompareCategoryQuery,
   normalizeCompareFilterId,
+  normalizeCompareLocationsQuery,
+  normalizeCompareSeatsQuery,
   validateCompareHubSearch,
 } from "../src/lib/compare-switcher";
+import {
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
+  parseStrictBoundedInt,
+} from "../src/lib/plan-estimator";
 
 const DOLLAR_RE = /\$\s*\d[\d,]*(?:\.\d+)?/g;
 const PROSE_DOLLAR_RE = /\b\d[\d,]*\s*(?:usd|dollars?)\b/i;
@@ -242,6 +253,212 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
   });
 
+  test("validates bounded canonical integer ?seats= and ?locations= fail-closed in validateCompareHubSearch & buildCompareHubSearch", () => {
+    // Shared strict integer parser rejects negative bounds
+    expect(parseStrictBoundedInt(5, -1, 10)).toBeNull();
+    expect(parseStrictBoundedInt(5, 10, 1)).toBeNull();
+
+    // Exact boundary and canonical integer acceptance
+    expect(normalizeCompareSeatsQuery(MIN_STAFF_SEATS)).toBe(1);
+    expect(normalizeCompareSeatsQuery("1")).toBe(1);
+    expect(normalizeCompareSeatsQuery(12)).toBe(12);
+    expect(normalizeCompareSeatsQuery("12")).toBe(12);
+    expect(normalizeCompareSeatsQuery(MAX_STAFF_SEATS_INPUT)).toBe(500);
+    expect(normalizeCompareSeatsQuery("500")).toBe(500);
+
+    expect(normalizeCompareLocationsQuery(MIN_CLIENT_LOCATIONS)).toBe(1);
+    expect(normalizeCompareLocationsQuery("1")).toBe(1);
+    expect(normalizeCompareLocationsQuery(25)).toBe(25);
+    expect(normalizeCompareLocationsQuery("25")).toBe(25);
+    expect(normalizeCompareLocationsQuery(MAX_CLIENT_LOCATIONS)).toBe(500);
+    expect(normalizeCompareLocationsQuery("500")).toBe(500);
+
+    // Combined plan, src, category, seats, locations, and unknown/PII-key stripping
+    expect(
+      validateCompareHubSearch({
+        plan: "PRO",
+        src: "compare_roi_worksheet",
+        category: "local_seo",
+        seats: 12,
+        locations: "25",
+        seo_crawler: 500,
+        hourlyRateUsd: 150,
+        email: "pii@agency.example",
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "compare_roi_worksheet",
+      category: "local_seo",
+      seats: 12,
+      locations: 25,
+    });
+    expect(
+      buildCompareHubSearch("pro", "pricing_roi_worksheet", "seo_crawlers", {
+        seats: 12,
+        locations: "25",
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "pricing_roi_worksheet",
+      category: "seo_crawlers",
+      seats: 12,
+      locations: 25,
+    });
+    expect(buildCompareHubSearch("pro", "compare", "all", { seats: 20 })).toEqual({
+      plan: "pro",
+      src: "compare",
+      seats: 20,
+    });
+
+    const rejectedInts: ReadonlyArray<unknown> = [
+      0,
+      "0",
+      -0,
+      -1,
+      "-5",
+      12.5,
+      "12.5",
+      "12.0",
+      "00",
+      "01",
+      "012",
+      "007",
+      "1e2",
+      "1E2",
+      "+12",
+      " 12 ",
+      "12 ",
+      " 12",
+      "12abc",
+      501,
+      "501",
+      999999,
+      "invalid-evil-param",
+      "<script>alert(1)</script>",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "hasOwnProperty",
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+      "",
+      "   ",
+      null,
+      undefined,
+      true,
+      false,
+      [12],
+      ["12"],
+      {},
+      Object.create(null),
+      Symbol("seats"),
+    ];
+
+    for (const bad of rejectedInts) {
+      expect(normalizeCompareSeatsQuery(bad)).toBeNull();
+      expect(normalizeCompareLocationsQuery(bad)).toBeNull();
+      const validated = validateCompareHubSearch({
+        plan: "pro",
+        src: "compare",
+        category: "local_seo",
+        seats: bad,
+        locations: bad,
+      });
+      expect(validated).toEqual({ plan: "pro", src: "compare", category: "local_seo" });
+      expect("seats" in validated).toBe(false);
+      expect("locations" in validated).toBe(false);
+
+      const built = buildCompareHubSearch("pro", "compare", "local_seo", {
+        seats: bad,
+        locations: bad,
+      });
+      expect(built).toEqual({ plan: "pro", src: "compare", category: "local_seo" });
+      expect("seats" in built).toBe(false);
+      expect("locations" in built).toBe(false);
+    }
+
+    // Case-variant keys and hostile scenario argument in buildCompareHubSearch
+    expect(validateCompareHubSearch({ SEATS: 12, LOCATIONS: 25, plan: "pro" })).toEqual({
+      plan: "pro",
+    });
+    const protoScenario = JSON.parse(
+      '{"__proto__":{"seats":20,"locations":50,"polluted":true}}',
+    ) as Record<string, unknown>;
+    expect(validateCompareHubSearch(protoScenario)).toEqual({});
+    expect(buildCompareHubSearch(null, null, null, protoScenario as never)).toEqual({});
+    expect(buildCompareHubSearch(null, null, null, [12] as never)).toEqual({});
+  });
+
+  test("COMPARE_NEXT_GUIDE_LIST & getNextCompareGuide form a prototype-safe 8/8 single-cycle bijection across COMPARE_LIST", () => {
+    const canonicalSlugs = COMPARE_LIST.map((item) => item.slug);
+    expect(COMPARE_NEXT_GUIDE_LIST).toHaveLength(8);
+
+    const fromSlugs = COMPARE_NEXT_GUIDE_LIST.map((item) => item.fromSlug);
+    const nextSlugs = COMPARE_NEXT_GUIDE_LIST.map((item) => item.nextSlug);
+    expect(new Set(fromSlugs)).toEqual(new Set(canonicalSlugs));
+    expect(new Set(nextSlugs)).toEqual(new Set(canonicalSlugs));
+    expect(COMPARE_NEXT_GUIDE_LIST.map((item) => item.stepNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+
+    // Walk the single 8-cycle starting from screaming-frog-and-semrush
+    const visited: CompareSlug[] = [];
+    let cursor: CompareSlug = "mission-control-os-vs-screaming-frog-and-semrush";
+    for (let i = 0; i < 8; i++) {
+      const resolved = getNextCompareGuide(cursor);
+      expect(resolved).not.toBeNull();
+      expect(resolved!.fromSlug).toBe(cursor);
+      expect(resolved!.nextSlug).not.toBe(cursor);
+      expect(resolved!.nextSpec.slug).toBe(resolved!.nextSlug);
+      expect(COMPARE_CATEGORY_QUERY_IDS).toContain(resolved!.categoryId);
+      expect(COMPARE_FILTER_IDS).toContain(resolved!.categoryId);
+      expect(isCompareInFilter(cursor, resolved!.categoryId)).toBe(true);
+      expect(resolved!.categoryGroup.id).toBe(resolved!.categoryId);
+      expect(resolved!.totalSteps).toBe(8);
+      expect(resolved!.handoffReason.length).toBeGreaterThan(40);
+      expect(PROSE_DOLLAR_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(FABRICATED_ROI_PCT_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(INTERNAL_METRICS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(EXCLUDED_CLIENTS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(UNSHIPPED_CERTS_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(SECRET_LEAK_RE.test(resolved!.handoffReason)).toBe(false);
+      expect(/signed https webhooks/i.test(resolved!.handoffReason)).toBe(false);
+      for (const amt of resolved!.handoffReason.match(DOLLAR_RE) ?? []) {
+        expect(ALLOWED_DOLLARS.has(amt.replace(/\s+/g, ""))).toBe(true);
+      }
+      visited.push(cursor);
+      cursor = resolved!.nextSlug;
+    }
+    expect(new Set(visited)).toEqual(new Set(canonicalSlugs));
+    expect(cursor).toBe("mission-control-os-vs-screaming-frog-and-semrush");
+
+    // Prototype-safe fail-closed rejection on hostile/unknown/non-string slugs
+    for (const bad of [
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      "valueOf",
+      "hasOwnProperty",
+      "unknown-guide",
+      " mission-control-os-vs-screaming-frog-and-semrush ",
+      "MISSION-CONTROL-OS-VS-SCREAMING-FROG-AND-SEMRUSH",
+      "",
+      null,
+      undefined,
+      123,
+      true,
+      {},
+      [],
+      Object.create(null),
+      Symbol("slug"),
+    ]) {
+      expect(getNextCompareGuide(bad)).toBeNull();
+    }
+  });
+
   test("enforces SSR default 'all', URL-synced ?category= toolbar, quick links, #migration bridges, and static hygiene", () => {
     const switcherLibSrc = readFileSync(
       new URL("../src/lib/compare-switcher.ts", import.meta.url),
@@ -277,6 +494,8 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
       /\bdangerouslySetInnerHTML\b/,
@@ -300,6 +519,7 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     for (const sink of forbiddenSinks) {
       expect(switcherLibSrc).not.toMatch(sink);
       expect(compareRouteSrc).not.toMatch(sink);
+      expect(compareDetailSrc).not.toMatch(sink);
       expect(quickLinksSrc).not.toMatch(sink);
     }
 
@@ -322,8 +542,13 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(switcherLibSrc).toContain('from "./marketing-content"');
     expect(switcherLibSrc).toContain('from "./plan-intent"');
 
-    // /compare route: fail-closed validateCompareHubSearch, static canonical /compare, URL-driven filter, zero scroll jump
+    // /compare route: fail-closed validateCompareHubSearch, static canonical /compare, URL-driven filter & seats/locations, zero scroll jump
     expect(compareRouteSrc).toContain("validateSearch: validateCompareHubSearch");
+    expect(compareRouteSrc).toContain("validateCompareHubSearch(Route.useSearch()");
+    expect(compareRouteSrc).toContain("prevUrlSeatsRef");
+    expect(compareRouteSrc).toContain("validateCompareHubSearch(prev");
+    expect(compareRouteSrc).toContain("initialClientLocations={search.locations ?? null}");
+    expect(compareRouteSrc).toContain("activeCategory={search.category ?? null}");
     expect(compareRouteSrc).toContain('path: "/compare"');
     expect(compareRouteSrc).toContain('const activeFilter: CompareFilterId = search.category ?? "all";');
     expect(compareRouteSrc).toContain("const navigate = Route.useNavigate();");
@@ -396,5 +621,18 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(compareDetailSrc).toContain(
       'normalizePlanAttributionSource(spec.attributionSource) ?? "compare"',
     );
+
+    // /compare/* #next-comparison deterministic cross-guide bridge & deduped sibling cards across all 8/8 guides
+    expect(compareDetailSrc).toContain('id="next-comparison"');
+    expect(compareDetailSrc).toContain("Next guide in your comparison");
+    expect(compareDetailSrc).toContain("getNextCompareGuide(spec.slug)");
+    expect(compareDetailSrc).toContain("normalizePlanIntent(selectedPlan)");
+    expect(compareDetailSrc).toContain("excludedSiblingSlugs");
+    expect(compareDetailSrc).toContain("buildCompareHubSearch");
+    expect(compareDetailSrc).toContain("hash={COMPARE_HUB_GRID_HASH}");
+    expect(compareDetailSrc).toContain('hash="roi-worksheet"');
+    expect(compareDetailSrc).toContain('hash="plan-estimator"');
+    expect(compareDetailSrc).toContain("border-zinc-500");
+    expect(compareDetailSrc).toContain("dark:border-zinc-400");
   });
 });

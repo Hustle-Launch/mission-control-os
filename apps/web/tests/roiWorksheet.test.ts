@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
+import { validateCompareHubSearch } from "../src/lib/compare-switcher";
 import {
+  buildRoiWorksheetShareUrl,
   clampCategoryMonthlyUsd,
   clampClientLocations,
   clampHourlyRateUsd,
@@ -31,6 +33,8 @@ import {
   ROI_SPEND_CATEGORIES,
   ROI_SPEND_CATEGORY_IDS,
   ROI_STATIC_ENTERPRISE_MAILTO_SUBJECT,
+  ROI_WORKSHEET_HASH,
+  ROI_WORKSHEET_SHARE_BASE_URL,
   ZERO_MONTHLY_SPEND,
 } from "../src/lib/roi-worksheet";
 
@@ -341,6 +345,8 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
       /\bEventSource\b/,
       /\bwindow\.open\b/,
       /\blocation\.(?:href|assign|replace)\b/,
+      /\b(?:window|globalThis|self|document)\.location\b/,
+      /\bdocument\.execCommand\b/,
       /\bnew\s+Image\b/,
       /node:(?:dns|https?|tls)/,
       /\bdangerouslySetInnerHTML\b/,
@@ -375,6 +381,8 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
 
     // Mounted cleanly on both /compare and /pricing with closed-allowlist attribution IDs
     expect(compareSrc).toContain("<RoiWorksheetWidget");
+    expect(compareSrc).toContain("validateCompareHubSearch(Route.useSearch()");
+    expect(compareSrc).toContain("prevUrlSeatsRef");
     expect(compareSrc).toContain('attributionSource="compare_roi_worksheet"');
     expect(compareSrc).toContain("incomingAttributionSource={search.src ?? null}");
     expect(compareSrc).toContain('genericHubSource="compare"');
@@ -383,12 +391,118 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
     expect(pricingSrc).toContain("incomingAttributionSource={search.src ?? null}");
     expect(pricingSrc).toContain('genericHubSource="pricing"');
 
-    // Pure-client Markdown export & closed-allowlist attribution resolution wiring
+    // Pure-client share-link, WCAG 2.4.11/2.5.3 fallback, Markdown export & closed-allowlist attribution wiring
     expect(widgetSrc).toContain("formatRoiWorksheetMarkdown");
+    expect(widgetSrc).toContain("buildRoiWorksheetShareUrl");
+    expect(widgetSrc).toContain("Copy ROI scenario link");
+    expect(widgetSrc).toContain("Copied ROI scenario link");
+    expect(widgetSrc).toContain("Hide link");
+    expect(widgetSrc).toContain("border-zinc-500");
+    expect(widgetSrc).toContain("dark:border-zinc-400");
+    expect(widgetSrc).toContain("e.relatedTarget");
+    expect(widgetSrc).toContain('e.key === "Escape"');
     expect(widgetSrc).toContain("Copy proposal summary");
     expect(widgetSrc).toContain("Preview Markdown");
     expect(widgetSrc).toContain("resolveWidgetAttributionSource");
     expect(widgetSrc).toContain('aria-live="polite"');
+  });
+
+  test("buildRoiWorksheetShareUrl emits canonical zero-spend/zero-PII URLs, round-trips cleanly with validateCompareHubSearch, and fails closed on hostile payloads", () => {
+    expect(ROI_WORKSHEET_SHARE_BASE_URL).toBe("https://mc.hustlelaunch.com/compare");
+    expect(ROI_WORKSHEET_HASH).toBe("roi-worksheet");
+
+    const basicUrl = buildRoiWorksheetShareUrl({ seats: 12, locations: 25 });
+    expect(basicUrl).toBe("https://mc.hustlelaunch.com/compare?seats=12&locations=25#roi-worksheet");
+    expect(
+      validateCompareHubSearch(Object.fromEntries(new URL(basicUrl).searchParams)),
+    ).toEqual({ seats: 12, locations: 25 });
+
+    const withSrcAndCategory = buildRoiWorksheetShareUrl({
+      seats: 12,
+      locations: 25,
+      src: "compare_roi_worksheet",
+      category: "local_seo",
+    });
+    expect(withSrcAndCategory).toBe(
+      "https://mc.hustlelaunch.com/compare?seats=12&locations=25&src=compare_roi_worksheet&category=local_seo#roi-worksheet",
+    );
+    expect(
+      validateCompareHubSearch(Object.fromEntries(new URL(withSrcAndCategory).searchParams)),
+    ).toEqual({
+      seats: 12,
+      locations: 25,
+      src: "compare_roi_worksheet",
+      category: "local_seo",
+    });
+
+    // From /pricing mount (category omitted, src preserved)
+    expect(
+      buildRoiWorksheetShareUrl({
+        seats: 15,
+        locations: 50,
+        src: "pricing_roi_worksheet",
+        category: null,
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/compare?seats=15&locations=50&src=pricing_roi_worksheet#roi-worksheet",
+    );
+
+    // Category "all" and partial params
+    expect(
+      buildRoiWorksheetShareUrl({ seats: 12, locations: 25, category: "all" }),
+    ).toBe("https://mc.hustlelaunch.com/compare?seats=12&locations=25#roi-worksheet");
+    expect(buildRoiWorksheetShareUrl({ seats: 20 })).toBe(
+      "https://mc.hustlelaunch.com/compare?seats=20#roi-worksheet",
+    );
+    expect(buildRoiWorksheetShareUrl({ locations: 50 })).toBe(
+      "https://mc.hustlelaunch.com/compare?locations=50#roi-worksheet",
+    );
+
+    // Strictly excludes monthly spend, hourly rate, hours saved, plan, and PII
+    const leakAttempt = buildRoiWorksheetShareUrl({
+      seats: 10,
+      locations: 20,
+      src: "lead@agency.example" as never,
+      category: "evil" as never,
+      ...({
+        plan: "enterprise",
+        monthlySpend: { seo_crawler: 500 },
+        seo_crawler: 500,
+        hourlyRateUsd: 175,
+        hoursSavedPerLocationMonth: 4,
+        email: "owner@agency.example",
+      } as Record<string, unknown>),
+    });
+    expect(leakAttempt).toBe(
+      "https://mc.hustlelaunch.com/compare?seats=10&locations=20#roi-worksheet",
+    );
+    expect(leakAttempt).not.toContain("500");
+    expect(leakAttempt).not.toContain("175");
+    expect(leakAttempt).not.toContain("plan=");
+    expect(leakAttempt).not.toContain("agency.example");
+
+    // Out-of-range, empty, null, array, and prototype-pollution payloads omit dangling `?`
+    expect(
+      buildRoiWorksheetShareUrl({
+        seats: 999999,
+        locations: -5,
+        src: "__proto__" as never,
+        category: "constructor" as never,
+      }),
+    ).toBe("https://mc.hustlelaunch.com/compare#roi-worksheet");
+    expect(buildRoiWorksheetShareUrl()).toBe("https://mc.hustlelaunch.com/compare#roi-worksheet");
+    expect(buildRoiWorksheetShareUrl(null)).toBe(
+      "https://mc.hustlelaunch.com/compare#roi-worksheet",
+    );
+    expect(buildRoiWorksheetShareUrl(["12"] as never)).toBe(
+      "https://mc.hustlelaunch.com/compare#roi-worksheet",
+    );
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"seats":20,"locations":50,"src":"compare","category":"local_seo"}}',
+    ) as Record<string, unknown>;
+    expect(buildRoiWorksheetShareUrl(protoPayload as never)).toBe(
+      "https://mc.hustlelaunch.com/compare#roi-worksheet",
+    );
   });
 
   test("formatRoiWorksheetMarkdown covers all 5 outcomes, PLANS grounding, illustrative disclosure, capacity separation, and adversarial input safety", () => {
@@ -440,6 +554,9 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
     expect(unenteredMd).not.toContain("Illustrative Estimate Notice");
     expect(unenteredMd).toContain("Agency Pro — $299/mo ($3,588/yr)");
     expect(unenteredMd).toContain("$29.90/loc/mo");
+    expect(unenteredMd).toContain(
+      "- Reopen this exact seat/location scenario: https://mc.hustlelaunch.com/compare?seats=5&locations=10#roi-worksheet",
+    );
 
     // 2. Savings (lower_with_mc)
     const savingsInputs = {
@@ -459,6 +576,9 @@ describe("Local-Agency ROI & Per-Location Stack Cost Worksheet (#roi-worksheet)"
     expect(savingsMd).toContain("$900/mo ($10,800/yr)");
     expect(savingsMd).toContain("$36.00/loc/mo");
     expect(savingsMd).not.toContain("Illustrative Estimate Notice");
+    expect(savingsMd).toContain(
+      "- Reopen this exact seat/location scenario: https://mc.hustlelaunch.com/compare?seats=10&locations=25#roi-worksheet",
+    );
 
     // 3. Even ($0 diff)
     const evenEval = evaluateRoiWorksheet({

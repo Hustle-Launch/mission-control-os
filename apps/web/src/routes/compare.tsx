@@ -49,23 +49,30 @@ export const Route = createFileRoute("/compare")({
 });
 
 function CompareHubPage() {
-  const search = Route.useSearch();
+  // Re-validate through validateCompareHubSearch so rejected query keys from __root's parentSearch
+  // merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validateCompareHubSearch(Route.useSearch() as Record<string, unknown>);
   const navigate = Route.useNavigate();
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   const [sharedStaffSeats, setSharedStaffSeats] = useState<number>(() =>
-    initialStaffSeatsForPlan(search.plan ?? null),
+    search.seats !== undefined ? search.seats : initialStaffSeatsForPlan(search.plan ?? null),
   );
   const prevUrlPlanRef = useRef(search.plan ?? null);
+  const prevUrlSeatsRef = useRef(search.seats ?? null);
   useEffect(() => {
     const nextPlan = search.plan ?? null;
-    if (nextPlan !== prevUrlPlanRef.current) {
+    const nextSeats = search.seats ?? null;
+    if (nextSeats !== prevUrlSeatsRef.current || nextPlan !== prevUrlPlanRef.current) {
+      prevUrlSeatsRef.current = nextSeats;
       prevUrlPlanRef.current = nextPlan;
-      if (nextPlan) {
+      if (nextSeats !== null) {
+        setSharedStaffSeats(nextSeats);
+      } else {
         setSharedStaffSeats(initialStaffSeatsForPlan(nextPlan));
       }
     }
-  }, [search.plan]);
+  }, [search.plan, search.seats]);
 
   const topLevelSrc = resolveWidgetAttributionSource(search.src ?? null, "compare", "compare");
   const hubCtaSearch = buildMarketingSearch(search.plan ?? null, topLevelSrc);
@@ -99,7 +106,13 @@ function CompareHubPage() {
     }
     void navigate({
       to: "/compare",
-      search: (prev) => buildCompareHubSearch(prev.plan ?? null, prev.src ?? null, nextFilter),
+      search: (prev) => {
+        const safePrev = validateCompareHubSearch(prev as Record<string, unknown>);
+        return buildCompareHubSearch(safePrev.plan ?? null, safePrev.src ?? null, nextFilter, {
+          seats: safePrev.seats,
+          locations: safePrev.locations,
+        });
+      },
       hash: undefined,
       hashScrollIntoView: false,
       replace: opts?.replace ?? false,
@@ -417,6 +430,8 @@ function CompareHubPage() {
         <RoiWorksheetWidget
           auth={auth}
           initialPlan={search.plan ?? null}
+          initialClientLocations={search.locations ?? null}
+          activeCategory={search.category ?? null}
           staffSeats={sharedStaffSeats}
           onStaffSeatsChange={setSharedStaffSeats}
           activePlan={activePlan}

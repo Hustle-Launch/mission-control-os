@@ -882,8 +882,11 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`?goal=`");
     expect(llmsTxt).toContain("`?seats=`");
     expect(llmsTxt).toContain("`?clients=`");
+    expect(llmsTxt).toContain("`?locations=`");
     expect(llmsTxt).toContain("`#next-workflow`");
+    expect(llmsTxt).toContain("`#next-comparison`");
     expect(llmsTxt).toContain("Copy scenario link");
+    expect(llmsTxt).toContain("Copy ROI scenario link");
     expect(llmsTxt).toContain("`All comparisons`");
     expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
     expect(llmsTxt).toContain("`Local SEO`");

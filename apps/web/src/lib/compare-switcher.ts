@@ -7,10 +7,18 @@
 import type { PlanId } from "../../convex/lib/plans";
 import { COMPARE_LIST, type CompareSlug, type CompareSpec } from "./marketing-content";
 import {
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
+  parseStrictBoundedInt,
+} from "./plan-estimator";
+import {
   buildMarketingSearch,
   validateStrictPlanSearch,
   type PlanAttributionSource,
 } from "./plan-intent";
+
+export const MIN_CLIENT_LOCATIONS = 1;
+export const MAX_CLIENT_LOCATIONS = 500;
 
 export const COMPARE_FILTER_IDS = [
   "all",
@@ -56,6 +64,8 @@ export type CompareHubSearch = {
   plan?: PlanId;
   src?: PlanAttributionSource;
   category?: CompareCategoryQueryId;
+  seats?: number;
+  locations?: number;
 };
 
 export const COMPARE_FILTER_GROUPS: ReadonlyArray<CompareFilterGroup> = [
@@ -141,6 +151,16 @@ export function normalizeCompareCategoryQuery(raw: unknown): CompareCategoryQuer
   return isCompareCategoryQueryId(raw) ? raw : null;
 }
 
+/** Strictly validate a `/compare?seats=` query value inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` (`1..500`). */
+export function normalizeCompareSeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+/** Strictly validate a `/compare?locations=` query value inside `[MIN_CLIENT_LOCATIONS, MAX_CLIENT_LOCATIONS]` (`1..500`). */
+export function normalizeCompareLocationsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_CLIENT_LOCATIONS, MAX_CLIENT_LOCATIONS);
+}
+
 /** Ordered list of the 4 non-"all" replaced-tool category groups for cross-page quick links. */
 export const COMPARE_CATEGORY_QUERY_GROUPS: ReadonlyArray<CompareCategoryQueryGroup> =
   COMPARE_FILTER_GROUPS.filter((group): group is CompareCategoryQueryGroup =>
@@ -149,9 +169,10 @@ export const COMPARE_CATEGORY_QUERY_GROUPS: ReadonlyArray<CompareCategoryQueryGr
 
 /**
  * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for `/compare`.
- * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`) and strictly allowlisted
- * non-"all" `category`, discarding `"all"`, whitespace/mixed-case strings, arrays, unknown keys,
- * and prototype-mutating payloads cleanly without echoing arbitrary input.
+ * Preserves allowlisted `plan` and `src` (via `validateStrictPlanSearch`), strictly allowlisted
+ * non-"all" `category`, and bounded canonical integer `seats` (`1..500`) / `locations` (`1..500`),
+ * discarding `"all"`, floats, negatives, leading zeros, scientific notation, whitespace, arrays,
+ * out-of-range values, unknown keys, and prototype-mutating payloads without echoing raw input.
  */
 export function validateCompareHubSearch(search: Record<string, unknown>): CompareHubSearch {
   if (!search || typeof search !== "object" || Array.isArray(search)) {
@@ -161,27 +182,57 @@ export function validateCompareHubSearch(search: Record<string, unknown>): Compa
   const rawCategory = Object.prototype.hasOwnProperty.call(search, "category")
     ? search.category
     : undefined;
+  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
+    ? search.seats
+    : undefined;
+  const rawLocations = Object.prototype.hasOwnProperty.call(search, "locations")
+    ? search.locations
+    : undefined;
   const category = normalizeCompareCategoryQuery(rawCategory);
+  const seats = normalizeCompareSeatsQuery(rawSeats);
+  const locations = normalizeCompareLocationsQuery(rawLocations);
   return {
     ...base,
     ...(category ? { category } : {}),
+    ...(seats !== null ? { seats } : {}),
+    ...(locations !== null ? { locations } : {}),
   };
 }
 
 /**
  * Build a cleanly typed TanStack Router search object for `/compare` containing only allowlisted
- * `plan`, `src`, and optional non-"all" `category` (omitting `category` for `"all"` or invalid input).
+ * `plan`, `src`, optional non-"all" `category` (omitting `category` for `"all"` or invalid input),
+ * and optional strictly bounded integer `seats`/`locations` (prototype-safe own-property lookup).
  */
 export function buildCompareHubSearch(
   plan?: PlanId | null,
   src?: PlanAttributionSource | null,
   category?: CompareFilterId | null,
+  scenario?: {
+    readonly seats?: unknown;
+    readonly locations?: unknown;
+  } | null,
 ): CompareHubSearch {
   const base = buildMarketingSearch(plan, src);
   const validCategory = normalizeCompareCategoryQuery(category);
+  let seats: number | null = null;
+  let locations: number | null = null;
+  if (scenario && typeof scenario === "object" && !Array.isArray(scenario)) {
+    const record = scenario as Record<string, unknown>;
+    const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+      ? record.seats
+      : undefined;
+    const rawLocations = Object.prototype.hasOwnProperty.call(record, "locations")
+      ? record.locations
+      : undefined;
+    seats = normalizeCompareSeatsQuery(rawSeats);
+    locations = normalizeCompareLocationsQuery(rawLocations);
+  }
   return {
     ...base,
     ...(validCategory ? { category: validCategory } : {}),
+    ...(seats !== null ? { seats } : {}),
+    ...(locations !== null ? { locations } : {}),
   };
 }
 
@@ -214,4 +265,127 @@ export function filterCompares(filterId: unknown): ReadonlyArray<CompareSpec> {
 export function getCompareFilterCount(filterId: unknown): number {
   const safeFilter = normalizeCompareFilterId(filterId);
   return (FILTER_SLUG_MAP.get(safeFilter) ?? ALL_COMPARE_SLUGS).size;
+}
+
+export type CompareNextGuideSpec = {
+  readonly fromSlug: CompareSlug;
+  readonly nextSlug: CompareSlug;
+  readonly categoryId: CompareCategoryQueryId;
+  readonly stepNumber: number;
+  readonly totalSteps: number;
+  readonly handoffReason: string;
+};
+
+export type ResolvedCompareNextGuide = CompareNextGuideSpec & {
+  readonly nextSpec: CompareSpec;
+  readonly categoryGroup: CompareCategoryQueryGroup;
+};
+
+/**
+ * Deterministic 8-step single-cycle comparison progression across all 8 shipped `/compare/*`
+ * buyer guides (strict 8/8 bijection, zero self-links, grounded strictly in `marketing-content.ts`).
+ */
+export const COMPARE_NEXT_GUIDE_LIST: ReadonlyArray<CompareNextGuideSpec> = [
+  {
+    fromSlug: "mission-control-os-vs-screaming-frog-and-semrush",
+    nextSlug: "mission-control-os-vs-ahrefs-and-sitebulb",
+    categoryId: "seo_crawlers",
+    stepNumber: 1,
+    totalSteps: 8,
+    handoffReason:
+      "If your team also evaluates metered cloud site-audit seats or desktop-only audit visualizations, compare local Rust mc-agent crawling, Playwright CWV + HTTP fallback, and AEO checks against Ahrefs & Sitebulb next.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-ahrefs-and-sitebulb",
+    nextSlug: "mission-control-os-vs-brightlocal-and-whitespark",
+    categoryId: "seo_crawlers",
+    stepNumber: 2,
+    totalSteps: 8,
+    handoffReason:
+      "Once you see how unmetered local mc-agent technical SEO and AEO audits run on your own hardware, compare multi-location Client → Location → Site workspaces and $0 /portal access against BrightLocal & Whitespark.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-brightlocal-and-whitespark",
+    nextSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    categoryId: "local_seo",
+    stepNumber: 3,
+    totalSteps: 8,
+    handoffReason:
+      "After reviewing multi-location local SEO audits, compare partitioned Agency and Client CRMs, won-deal client conversion, and unlimited $0 /portal stakeholders against GoHighLevel & AgencyAnalytics.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-gohighlevel-and-agencyanalytics",
+    nextSlug: "mission-control-os-vs-hubspot-and-monday",
+    categoryId: "crm_portals",
+    stepNumber: 4,
+    totalSteps: 8,
+    handoffReason:
+      "If your agency runs separate sales pipelines and project boards today, compare Mission Control OS's partitioned Dual CRM, 5-stage pipeline, and client-native delivery tasks against HubSpot & Monday.com.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-hubspot-and-monday",
+    nextSlug: "mission-control-os-vs-basecamp-and-looker-studio",
+    categoryId: "crm_portals",
+    stepNumber: 5,
+    totalSteps: 8,
+    handoffReason:
+      "Once CRM and delivery tasks are unified, compare how isolated Convex-granted /portal access, shared technical audit findings, and saved /app/reports snapshots replace stitched Basecamp & Looker Studio client views.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-basecamp-and-looker-studio",
+    nextSlug: "mission-control-os-vs-buffer-and-clickup",
+    categoryId: "crm_portals",
+    stepNumber: 6,
+    totalSteps: 8,
+    handoffReason:
+      "With isolated client reporting covered, compare unified CRM nurture + Client PM task lenses, the 1–12 week look-ahead social approval calendar, and durable automations against Buffer & ClickUp.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-buffer-and-clickup",
+    nextSlug: "mission-control-os-vs-asana-and-sprout-social",
+    categoryId: "social_delivery",
+    stepNumber: 7,
+    totalSteps: 8,
+    handoffReason:
+      "Continue evaluating recurring delivery operations by comparing 1-click audit finding-to-task promotion, default-approved look-ahead social calendars, and immutable /app/reports snapshots against Asana & Sprout Social.",
+  },
+  {
+    fromSlug: "mission-control-os-vs-asana-and-sprout-social",
+    nextSlug: "mission-control-os-vs-screaming-frog-and-semrush",
+    categoryId: "social_delivery",
+    stepNumber: 8,
+    totalSteps: 8,
+    handoffReason:
+      "With CRM, isolated /portal delivery, and social approvals evaluated, close the loop by comparing local Rust mc-agent technical SEO crawling and Playwright CWV sampling against Screaming Frog & Semrush.",
+  },
+] as const;
+
+const NEXT_GUIDE_MAP: ReadonlyMap<string, CompareNextGuideSpec> = new Map(
+  COMPARE_NEXT_GUIDE_LIST.map((entry) => [entry.fromSlug, entry]),
+);
+
+const COMPARE_SPEC_MAP: ReadonlyMap<string, CompareSpec> = new Map(
+  COMPARE_LIST.map((spec) => [spec.slug, spec]),
+);
+
+const CATEGORY_GROUP_MAP: ReadonlyMap<string, CompareCategoryQueryGroup> = new Map(
+  COMPARE_CATEGORY_QUERY_GROUPS.map((group) => [group.id, group]),
+);
+
+/**
+ * Prototype-safe lookup returning the deterministic next comparison guide in the 8-step
+ * agency evaluation sequence (or `null` fail-closed for unknown, non-string, or prototype keys).
+ */
+export function getNextCompareGuide(slug: unknown): ResolvedCompareNextGuide | null {
+  if (typeof slug !== "string") return null;
+  const entry = NEXT_GUIDE_MAP.get(slug);
+  if (!entry) return null;
+  const nextSpec = COMPARE_SPEC_MAP.get(entry.nextSlug);
+  const categoryGroup = CATEGORY_GROUP_MAP.get(entry.categoryId);
+  if (!nextSpec || !categoryGroup) return null;
+  return {
+    ...entry,
+    nextSpec,
+    categoryGroup,
+  };
 }

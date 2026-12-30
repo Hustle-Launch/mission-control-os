@@ -205,6 +205,8 @@ describe("security-headers middleware helpers", () => {
       "/compare?plan=pro&src=compare",
       "/compare?category=seo_crawlers",
       "/compare?category=seo_crawlers&plan=pro&src=pricing",
+      "/compare?seats=12&locations=25",
+      "/compare?seats=12&locations=25&category=seo_crawlers&src=compare_roi_worksheet",
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
       "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
@@ -369,6 +371,44 @@ describe("security-headers middleware helpers", () => {
     expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing", { method: "HEAD" })),
     ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?seats=12&locations=25"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?seats=12&locations=25", { method: "HEAD" }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare?seats=12&locations=25&category=seo_crawlers&src=compare_roi_worksheet",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare?seats=12&locations=25&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?seats=12&locations=25", {
+          method: "POST",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/compare?seats=12&locations=25", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/for-agencies"))).toBe(true);
     expect(shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/use-cases"))).toBe(true);
     expect(
@@ -633,6 +673,40 @@ describe("security-headers middleware helpers", () => {
     expect(compareCategorySlash!.status).toBe(301);
     expect(compareCategorySlash!.headers.get("Location")).toBe("/compare?category=seo_crawlers");
     expect(compareCategorySlash!.headers.get("Cache-Control")).toBe("private, no-store");
+
+    const compareScenarioSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/compare/?seats=12&locations=25"),
+    );
+    expect(compareScenarioSlash).not.toBeNull();
+    expect(compareScenarioSlash!.status).toBe(301);
+    expect(compareScenarioSlash!.headers.get("Location")).toBe("/compare?seats=12&locations=25");
+    expect(compareScenarioSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/?seats=12&locations=25&__clerk_ticket=secret_tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/compare/?seats=12&locations=25", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/compare/?seats=12&locations=25", {
+          method: "POST",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/compare/?seats=12&locations=25"),
+      ),
+    ).toBeNull();
 
     const useCasesGoalSlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/use-cases/?goal=seo_aeo"),

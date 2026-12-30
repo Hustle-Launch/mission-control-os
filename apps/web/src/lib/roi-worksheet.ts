@@ -14,6 +14,15 @@ import {
   type PlanId,
 } from "../../convex/lib/plans";
 import {
+  buildCompareHubSearch,
+  MAX_CLIENT_LOCATIONS,
+  MIN_CLIENT_LOCATIONS,
+  normalizeCompareLocationsQuery,
+  normalizeCompareSeatsQuery,
+  type CompareCategoryQueryId,
+  type CompareFilterId,
+} from "./compare-switcher";
+import {
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
   ESTIMATOR_SALES_EMAIL,
@@ -24,19 +33,33 @@ import {
   STAFF_SEAT_PRESETS,
   type AgencyPlanRecommendation,
 } from "./plan-estimator";
+import type { PlanAttributionSource } from "./plan-intent";
 
 export {
   clampStaffSeats,
   DEFAULT_STAFF_SEATS,
   ESTIMATOR_SALES_EMAIL,
   initialStaffSeatsForPlan,
+  MAX_CLIENT_LOCATIONS,
   MAX_STAFF_SEATS_INPUT,
+  MIN_CLIENT_LOCATIONS,
   MIN_STAFF_SEATS,
+  normalizeCompareLocationsQuery,
+  normalizeCompareSeatsQuery,
   PLAN_ORDER,
   PLANS,
   STAFF_SEAT_PRESETS,
 };
-export type { AgencyPlanRecommendation, PlanCatalogEntry, PlanId };
+export type {
+  AgencyPlanRecommendation,
+  CompareCategoryQueryId,
+  CompareFilterId,
+  PlanCatalogEntry,
+  PlanId,
+};
+
+export const ROI_WORKSHEET_SHARE_BASE_URL = "https://mc.hustlelaunch.com/compare";
+export const ROI_WORKSHEET_HASH = "roi-worksheet" as const;
 
 export const ROI_SPEND_CATEGORY_IDS = [
   "seo_crawler",
@@ -106,10 +129,62 @@ export const ZERO_MONTHLY_SPEND: Readonly<RoiMonthlySpendMap> = {
   social_calendar: 0,
 };
 
-export const MIN_CLIENT_LOCATIONS = 1;
-export const MAX_CLIENT_LOCATIONS = 500;
 export const DEFAULT_CLIENT_LOCATIONS = 10;
 export const CLIENT_LOCATION_PRESETS = [5, 10, 25, 50, 100] as const;
+
+/**
+ * Pure canonical share-URL builder for `/compare#roi-worksheet`.
+ * Always anchors to `https://mc.hustlelaunch.com/compare` (never dynamic host reflection),
+ * emits ONLY strictly validated bounded integers (`seats`, `locations`), optional allowlisted
+ * `src`, and optional non-"all" `category` — NEVER spend amounts, hourly rates, hours, plan,
+ * or PII — and omits invalid or absent parameters fail-closed with no dangling `?`.
+ */
+export function buildRoiWorksheetShareUrl(
+  opts?: {
+    readonly seats?: unknown;
+    readonly locations?: unknown;
+    readonly src?: PlanAttributionSource | null;
+    readonly category?: CompareFilterId | null;
+  } | null,
+): string {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${ROI_WORKSHEET_SHARE_BASE_URL}#${ROI_WORKSHEET_HASH}`;
+  }
+  const record = opts as Record<string, unknown>;
+  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
+    ? record.seats
+    : undefined;
+  const rawLocations = Object.prototype.hasOwnProperty.call(record, "locations")
+    ? record.locations
+    : undefined;
+  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src")
+    ? (record.src as PlanAttributionSource | null | undefined)
+    : undefined;
+  const rawCategory = Object.prototype.hasOwnProperty.call(record, "category")
+    ? (record.category as CompareFilterId | null | undefined)
+    : undefined;
+  const validated = buildCompareHubSearch(null, rawSrc, rawCategory, {
+    seats: rawSeats,
+    locations: rawLocations,
+  });
+  const params = new URLSearchParams();
+  if (validated.seats !== undefined) {
+    params.set("seats", String(validated.seats));
+  }
+  if (validated.locations !== undefined) {
+    params.set("locations", String(validated.locations));
+  }
+  if (validated.src !== undefined) {
+    params.set("src", validated.src);
+  }
+  if (validated.category !== undefined) {
+    params.set("category", validated.category);
+  }
+  const qs = params.toString();
+  return qs
+    ? `${ROI_WORKSHEET_SHARE_BASE_URL}?${qs}#${ROI_WORKSHEET_HASH}`
+    : `${ROI_WORKSHEET_SHARE_BASE_URL}#${ROI_WORKSHEET_HASH}`;
+}
 
 export const MAX_CATEGORY_MONTHLY_USD = 50_000;
 export const MAX_HOURS_SAVED_PER_LOCATION = 40;
@@ -692,7 +767,12 @@ export function formatRoiWorksheetMarkdown(
       `- ${plan.label}: ${formatUsdWhole(plan.priceMonthly)}/mo — up to ${plan.seats} agency staff seats (${plan.summary})`,
     );
   }
+  const shareUrl = buildRoiWorksheetShareUrl({
+    seats: safeEval.staffSeats,
+    locations: safeEval.clientLocations,
+  });
   lines.push(
+    `- Reopen this exact seat/location scenario: ${shareUrl}`,
     "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
     `- Custom 100+ seat inquiries: ${ESTIMATOR_SALES_EMAIL}`,
   );
