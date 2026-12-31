@@ -5,7 +5,9 @@ import {
   Calculator,
   CalendarRange,
   CheckCircle2,
+  ClipboardCheck,
   Layers,
+  ShieldCheck,
   Terminal,
   UsersRound,
 } from "lucide-react";
@@ -17,27 +19,44 @@ import {
 import { FaqSection } from "@/components/marketing/faq-section";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
 import { COMPARE_SPECS, USE_CASE_LIST, type UseCaseSpec } from "@/lib/marketing-content";
-import { buildMarketingSearch } from "@/lib/plan-intent";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
+import {
+  normalizePlanAttributionSource,
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
 import {
   buildUseCasesHubSearch,
   getNextUseCaseRollout,
   USE_CASE_HUB_GRID_HASH,
 } from "@/lib/use-case-switcher";
-import { PLANS, type PlanId } from "../../../convex/lib/plans";
+import {
+  buildUseCaseDetailBridgeSearches,
+  normalizeUseCaseDetailSeatsQuery,
+} from "@/lib/workflow-preview-export";
+import { normalizePlanIntent, PLANS, type PlanId } from "../../../convex/lib/plans";
 
 export function UseCaseDetailView({
   spec,
   auth,
   selectedPlan = null,
+  seats = null,
+  incomingAttributionSource = null,
   showCliBuilderLink = false,
   previewSlot,
 }: {
   spec: UseCaseSpec;
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  seats?: number | null;
+  incomingAttributionSource?: PlanAttributionSource | null;
   showCliBuilderLink?: boolean;
   previewSlot?: ReactNode;
 }) {
+  const safeSelectedPlan = normalizePlanIntent(selectedPlan);
+  const safeSeats = normalizeUseCaseDetailSeatsQuery(seats);
+  const urlDerivedPlan: PlanId | null =
+    safeSeats !== null ? recommendAgencyPlan(safeSeats).planId : safeSelectedPlan;
   const nextRollout = getNextUseCaseRollout(spec.slug);
   const currentIndex = USE_CASE_LIST.findIndex((item) => item.slug === spec.slug);
   const excludedSiblingSlugs = new Set<string>([
@@ -55,10 +74,35 @@ export function UseCaseDetailView({
   const secondaryCompare = spec.secondaryCompareSlug
     ? COMPARE_SPECS[spec.secondaryCompareSlug]
     : null;
-  const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
+  const safeUseCaseAttribution =
+    normalizePlanAttributionSource(spec.attributionSource) ?? "use_cases";
+  const effectiveAttribution = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    safeUseCaseAttribution,
+    "use_cases",
+  );
+  const {
+    ctaSearch,
+    cliBuilderSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    compareDetailSearch,
+    forAgenciesTimelineSearch,
+    forAgenciesStackSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
+    siblingUseCaseSearch,
+  } = buildUseCaseDetailBridgeSearches({
+    slug: spec.slug,
+    planId: urlDerivedPlan,
+    src: effectiveAttribution,
+    seats: safeSeats,
+    goalId: nextRollout?.goalId ?? null,
+  });
   const goalHubSearch = nextRollout
-    ? buildUseCasesHubSearch(selectedPlan, spec.attributionSource, nextRollout.goalId)
+    ? buildUseCasesHubSearch(urlDerivedPlan, effectiveAttribution, nextRollout.goalId)
     : ctaSearch;
+  const hasConfiguredDetailQuery = urlDerivedPlan !== null || safeSeats !== null;
 
   const primaryLabel = auth.needsAgencySetup
     ? "Finish agency setup"
@@ -132,7 +176,7 @@ export function UseCaseDetailView({
 
                 <Link
                   to="/pricing"
-                  search={ctaSearch}
+                  search={pricingEstimatorSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
@@ -143,7 +187,7 @@ export function UseCaseDetailView({
                 <Link
                   to="/compare"
                   hash="roi-worksheet"
-                  search={ctaSearch}
+                  search={compareRoiSearch}
                   className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                 >
                   <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -154,7 +198,7 @@ export function UseCaseDetailView({
                   <Link
                     to="/docs"
                     hash="cli-builder"
-                    search={ctaSearch}
+                    search={cliBuilderSearch}
                     className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-[6px] px-[6px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                   >
                     <Terminal className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -271,20 +315,40 @@ export function UseCaseDetailView({
                   </li>
                 ))}
               </ul>
-              {showCliBuilderLink ? (
-                <div className="mt-[14px] border-t border-black/[0.06] pt-[10px] dark:border-white/10">
+              <div className="mt-[14px] flex flex-wrap items-center gap-x-[18px] gap-y-[6px] border-t border-black/[0.06] pt-[10px] dark:border-white/10">
+                {showCliBuilderLink ? (
                   <Link
                     to="/docs"
                     hash="cli-builder"
-                    search={ctaSearch}
-                    className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                    search={cliBuilderSearch}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                   >
                     <Terminal className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                     <span>Configure recurring mc-agent crawl</span>
                     <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
                   </Link>
-                </div>
-              ) : null}
+                ) : null}
+                <Link
+                  to="/docs"
+                  hash="migration-checklist"
+                  search={docsChecklistSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  <ClipboardCheck className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  <span>Launch Readiness Checklist</span>
+                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                </Link>
+                <Link
+                  to="/security"
+                  hash="security-inspector"
+                  search={securityInspectorSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
+                >
+                  <ShieldCheck className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                  <span>SSRF &amp; Tenant Inspector</span>
+                  <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
           </div>
         </section>
@@ -331,8 +395,8 @@ export function UseCaseDetailView({
                   <div className="flex w-full shrink-0 flex-col sm:w-auto">
                     <Link
                       to={nextRollout.nextSpec.path}
-                      search={ctaSearch}
-                      className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                      search={siblingUseCaseSearch}
+                      className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                     >
                       <span>Continue to {nextRollout.nextSpec.breadcrumbLabel}</span>
                       <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -345,7 +409,7 @@ export function UseCaseDetailView({
                     to="/use-cases"
                     hash={USE_CASE_HUB_GRID_HASH}
                     search={goalHubSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <Layers className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Browse {nextRollout.goalGroup.label}</span>
@@ -355,8 +419,8 @@ export function UseCaseDetailView({
                   <Link
                     to="/for-agencies"
                     hash="onboarding-timeline"
-                    search={ctaSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    search={forAgenciesTimelineSearch}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Day 1–7 Rollout Timeline</span>
@@ -366,8 +430,8 @@ export function UseCaseDetailView({
                   <Link
                     to="/pricing"
                     hash="plan-estimator"
-                    search={ctaSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    search={pricingEstimatorSearch}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Estimate Seats &amp; Pricing</span>
@@ -399,6 +463,7 @@ export function UseCaseDetailView({
               </div>
               <Link
                 to="/use-cases"
+                search={hasConfiguredDetailQuery ? ctaSearch : undefined}
                 className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
                 View all {USE_CASE_LIST.length} agency use cases{" "}
@@ -426,6 +491,7 @@ export function UseCaseDetailView({
                   <div className="mt-4">
                     <Link
                       to={sibling.path}
+                      search={hasConfiguredDetailQuery ? siblingUseCaseSearch : undefined}
                       className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
                     >
                       Explore {sibling.breadcrumbLabel}{" "}
@@ -450,7 +516,7 @@ export function UseCaseDetailView({
                   <Link
                     to="/compare"
                     hash="roi-worksheet"
-                    search={ctaSearch}
+                    search={compareRoiSearch}
                     className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                   >
                     <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -462,7 +528,7 @@ export function UseCaseDetailView({
               <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <Link
                   to={relatedCompare.path}
-                  search={ctaSearch}
+                  search={compareDetailSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Compare vs. {relatedCompare.competitorsLabel}{" "}
@@ -471,7 +537,7 @@ export function UseCaseDetailView({
                 {secondaryCompare ? (
                   <Link
                     to={secondaryCompare.path}
-                    search={ctaSearch}
+                    search={compareDetailSearch}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-[6px] rounded-full border border-black/10 bg-white px-[18px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                   >
                     Compare vs. {secondaryCompare.competitorsLabel}{" "}
@@ -480,7 +546,8 @@ export function UseCaseDetailView({
                 ) : null}
                 <Link
                   to="/pricing"
-                  search={ctaSearch}
+                  hash="plan-estimator"
+                  search={pricingEstimatorSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                 >
                   Estimate seats &amp; pricing{" "}
@@ -489,7 +556,7 @@ export function UseCaseDetailView({
                 <Link
                   to="/for-agencies"
                   hash="stack-consolidation"
-                  search={ctaSearch}
+                  search={forAgenciesStackSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   Stack Consolidation Builder

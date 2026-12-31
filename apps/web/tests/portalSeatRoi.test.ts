@@ -2,20 +2,28 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import {
+  buildPortalSeatRoiBridgeSearches,
+  buildPortalSeatRoiShareUrl,
   clampPortalClientStakeholders,
   DEFAULT_PORTAL_ROI_PRESET_ID,
   evaluatePortalSeatRoiPreset,
+  evaluatePortalSeatRoiScenario,
   formatPortalSeatRoiMarkdown,
   isPortalRoiPresetId,
   MAX_PORTAL_STAKEHOLDERS,
   MIN_PORTAL_STAKEHOLDERS,
   normalizePortalRoiPresetId,
+  normalizePortalSeatRoiClientsQuery,
+  normalizePortalSeatRoiSeatsQuery,
   PORTAL_ROI_EVALUATIONS,
   PORTAL_ROI_PRESET_IDS,
   PORTAL_ROI_PRESETS,
+  PORTAL_SEAT_ROI_HASH,
+  PORTAL_SEAT_ROI_SHARE_BASE_URL,
   PORTAL_STAKEHOLDER_QUICK_COUNTS,
   resolvePortalPresetForPlanId,
   sanitizePortalSeatRoiMarkdownText,
+  validateHomepageSearch,
 } from "../src/lib/portal-seat-roi";
 
 describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLANS parity)", () => {
@@ -160,9 +168,175 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
     expect(scale1.totalPeopleCovered).toBe(31);
   });
 
+  test("validates homepage ?seats=&clients= fail-closed, round-trips share URLs, handles >100 Enterprise volume honestly, and keeps clients off all outbound bridges", () => {
+    expect(PORTAL_SEAT_ROI_SHARE_BASE_URL).toBe("https://mc.hustlelaunch.com/");
+    expect(PORTAL_SEAT_ROI_HASH).toBe("portal-seat-roi");
+    expect(normalizePortalSeatRoiSeatsQuery(1)).toBe(1);
+    expect(normalizePortalSeatRoiSeatsQuery("18")).toBe(18);
+    expect(normalizePortalSeatRoiSeatsQuery(500)).toBe(500);
+    expect(normalizePortalSeatRoiClientsQuery(1)).toBe(1);
+    expect(normalizePortalSeatRoiClientsQuery("45")).toBe(45);
+    expect(normalizePortalSeatRoiClientsQuery(500)).toBe(500);
+    // Homepage clients cap strictly matches MAX_PORTAL_STAKEHOLDERS (500), never 1000
+    expect(normalizePortalSeatRoiClientsQuery(501)).toBeNull();
+    expect(normalizePortalSeatRoiClientsQuery(1000)).toBeNull();
+
+    const valid = validateHomepageSearch({
+      plan: "PRO",
+      src: "COMPARE",
+      seats: "18",
+      clients: "45",
+      from: "home",
+      evil: "http://169.254.169.254",
+      email: "owner@agency.com",
+    });
+    expect(valid).toEqual({
+      plan: "pro",
+      src: "compare",
+      seats: 18,
+      clients: 45,
+    });
+    expect(validateHomepageSearch(valid)).toEqual(valid);
+
+    for (const badSearch of [
+      { from: "home" },
+      { plan: " pro " },
+      { plan: "pro\n" },
+      { plan: "pro\ufeff" },
+      { plan: "pro\u202e" },
+      { plan: "__proto__" },
+      { plan: ["pro"] },
+      { src: " home " },
+      { src: "home\x00" },
+      { src: "owner@agency.com" },
+      { src: "http://169.254.169.254" },
+      { src: ["home"] },
+      { seats: 0 },
+      { seats: -0 },
+      { seats: -5 },
+      { seats: 501 },
+      { seats: 9999 },
+      { seats: 18.5 },
+      { seats: "18.5" },
+      { seats: "018" },
+      { seats: "1e2" },
+      { seats: "+18" },
+      { seats: " 18 " },
+      { seats: "18\n" },
+      { seats: "" },
+      { seats: ["18"] },
+      { seats: "__proto__" },
+      { clients: 0 },
+      { clients: -0 },
+      { clients: -5 },
+      { clients: 501 },
+      { clients: 1000 },
+      { clients: 45.5 },
+      { clients: "45.5" },
+      { clients: "045" },
+      { clients: "1e2" },
+      { clients: "+45" },
+      { clients: " 45 " },
+      { clients: "45\u202e" },
+      { clients: "" },
+      { clients: ["45"] },
+      { clients: "__proto__" },
+    ]) {
+      expect(validateHomepageSearch(badSearch)).toEqual({});
+    }
+
+    const protoPayload = JSON.parse(
+      '{"__proto__":{"seats":18,"clients":45,"plan":"enterprise","src":"home","polluted":true},"constructor":"bad","prototype":"bad","toString":"bad","seats":"__proto__","clients":"-5","evil":"http://169.254.169.254"}',
+    ) as Record<string, unknown>;
+    const sanitized = validateHomepageSearch(protoPayload);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+
+    const throwingGetter = Object.defineProperty({}, "clients", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(validateHomepageSearch(throwingGetter)).toEqual({});
+    expect(validateHomepageSearch(null as never)).toEqual({});
+    expect(validateHomepageSearch([] as never)).toEqual({});
+
+    // Exact scenario evaluations: 18/45, 1/500 (100% portal share), and 150/45 (>100 custom Enterprise volume)
+    const s18 = evaluatePortalSeatRoiScenario(18, 45);
+    expect(s18.planId).toBe("enterprise");
+    expect(s18.preset.id).toBe("scale");
+    expect(s18.staffSeats).toBe(18);
+    expect(s18.headroomSeats).toBe(82);
+    expect(s18.exceedsEnterpriseSeats).toBe(false);
+    expect(s18.extraSeatsNeeded).toBe(0);
+    expect(s18.clientStakeholders).toBe(45);
+    expect(s18.totalPeopleCovered).toBe(63);
+
+    const s1_500 = evaluatePortalSeatRoiScenario(1, 500);
+    expect(s1_500.planId).toBe("starter");
+    expect(s1_500.portalSharePercent).toBe(100);
+    expect(s1_500.staffSharePercent).toBe(0);
+    expect(s1_500.totalPeopleCovered).toBe(501);
+
+    const s150 = evaluatePortalSeatRoiScenario(150, 45);
+    expect(s150.planId).toBe("enterprise");
+    expect(s150.staffSeats).toBe(150);
+    expect(s150.includedStaffSeats).toBe(100);
+    expect(s150.headroomSeats).toBe(0);
+    expect(s150.exceedsEnterpriseSeats).toBe(true);
+    expect(s150.extraSeatsNeeded).toBe(50);
+    expect(s150.totalPeopleCovered).toBe(195);
+
+    const md150 = formatPortalSeatRoiMarkdown({ staffSeats: 150, clientStakeholders: 45 });
+    expect(md150).toContain("Enterprise ($699/mo base for up to 100 Clerk-synced agency staff seats) + custom seat volume (+50 extra seats via sales@hustlelaunch.com)");
+    expect(md150).toContain("- Reopen this seat-isolation brief: https://mc.hustlelaunch.com/?seats=150&clients=45#portal-seat-roi");
+    expect(md150).not.toContain("at full 100-seat tier cap");
+
+    // Share URL round-trip & hostile fail-closed
+    const shareUrl = buildPortalSeatRoiShareUrl({ seats: 18, clients: 45 });
+    expect(shareUrl).toBe("https://mc.hustlelaunch.com/?seats=18&clients=45#portal-seat-roi");
+    const parsedShare = new URL(shareUrl);
+    expect(validateHomepageSearch(Object.fromEntries(parsedShare.searchParams))).toEqual({
+      seats: 18,
+      clients: 45,
+    });
+    expect(buildPortalSeatRoiShareUrl({ seats: 18, clients: 45, src: "compare" })).toBe(
+      "https://mc.hustlelaunch.com/?seats=18&clients=45&src=compare#portal-seat-roi",
+    );
+    expect(buildPortalSeatRoiShareUrl(protoPayload)).toBe(
+      "https://mc.hustlelaunch.com/#portal-seat-roi",
+    );
+    expect(buildPortalSeatRoiShareUrl(null)).toBe("https://mc.hustlelaunch.com/#portal-seat-roi");
+
+    // Outbound bridges carry strictly ?seats= (NEVER clients) and keep auth CTA seats-free
+    const bridges = buildPortalSeatRoiBridgeSearches({
+      staffSeats: 18,
+      planId: "starter", // overridden by authoritative seats=18 -> enterprise
+      src: "home",
+    });
+    expect(bridges.planId).toBe("enterprise");
+    expect(bridges.staffSeats).toBe(18);
+    expect(bridges.ctaSearch).toEqual({ plan: "enterprise", src: "home" });
+    expect("seats" in bridges.ctaSearch).toBe(false);
+    expect("clients" in bridges.ctaSearch).toBe(false);
+    for (const bridgeSearch of [
+      bridges.pricingEstimatorSearch,
+      bridges.forAgenciesTimelineSearch,
+      bridges.compareRoiSearch,
+      bridges.portalPreviewSearch,
+      bridges.docsChecklistSearch,
+      bridges.securityInspectorSearch,
+    ]) {
+      expect(bridgeSearch).toEqual({ plan: "enterprise", src: "home", seats: 18 });
+      expect("clients" in bridgeSearch).toBe(false);
+    }
+  });
+
   test("formatPortalSeatRoiMarkdown exports exact PLANS parity across all 3 tiers & interactive counts with control-char & truth-in-pricing safety", () => {
     const controlCharsRe =
-      /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+      /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
     const htmlTagRe = /<[a-z!/]|<\/?[a-z][^>]*>/i;
     const inlineAngleRe = /<|(?:^|[^^])(?<=.)>/m;
     const mdLinkRe = /\[[^\]]*\]\([^)]*\)/;
@@ -239,6 +413,11 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
       }
       expect(md).toContain("$0/mo extra — 0 paid Clerk staff seats consumed");
       expect(md).toContain("$0 per page");
+      expect(/[?&](?:src|from)=/i.test(md)).toBe(false);
+      const reopenMatch = md.match(
+        /^- Reopen this seat-isolation brief: (https:\/\/mc\.hustlelaunch\.com\/\?seats=\d+&clients=\d+#portal-seat-roi)$/m,
+      );
+      expect(reopenMatch).not.toBeNull();
       expect(md).toContain("https://mc.hustlelaunch.com/#portal-seat-roi");
       expect(md).toContain("https://mc.hustlelaunch.com/use-cases/agency-client-portal#portal-preview");
       expect(md).toContain("https://mc.hustlelaunch.com/compare#roi-worksheet");
@@ -417,12 +596,18 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
     expect(cardSrc).toContain('to="/app/settings"');
     expect(cardSrc).toContain('to="/sign-up"');
 
-    // Direct zero-PII attributed ?seats= bridges (strictly staff seats, ZERO clientStakeholders in URLs)
-    expect(cardSrc).toContain("buildCompareHubSearch");
-    expect(cardSrc).toContain("buildPricingHubSearch");
-    expect(cardSrc).toContain("buildPortalUseCaseSearch");
-    expect(cardSrc).toContain("seats: evaluation.staffSeats");
-    expect(cardSrc).not.toContain("clients:");
+    // Direct zero-PII attributed ?seats= bridges (strictly staff seats, ZERO clients on outbound bridges)
+    expect(cardSrc).toContain("buildPortalSeatRoiBridgeSearches");
+    expect(cardSrc).toContain("buildPortalSeatRoiShareUrl");
+    expect(cardSrc).toContain('buttonLabel: "Copy seat-isolation link"');
+    expect(cardSrc).toContain('copiedButtonLabel: "Copied seat-isolation link"');
+    expect(cardSrc).toContain('copyAriaLabel: "Copy seat-isolation link"');
+    expect(cardSrc).toContain('copiedAriaLabel: "Copied seat-isolation link to clipboard"');
+    expect(cardSrc).toContain('ghost="1000"');
+    expect(cardSrc).toContain('ghost="500"');
+    expect(cardSrc).toContain('ghost="100"');
+    expect(cardSrc).toContain("prevInitialSeatsRef");
+    expect(cardSrc).toContain("prevInitialClientsRef");
     expect(cardSrc).toContain('to="/use-cases/agency-client-portal"');
     expect(cardSrc).toContain('hash="portal-preview"');
     expect(cardSrc).toContain("Inspect the isolated /portal preview");
@@ -432,6 +617,15 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
     expect(cardSrc).toContain('to="/pricing"');
     expect(cardSrc).toContain('hash="plan-estimator"');
     expect(cardSrc).toContain("Estimate seats on Pricing");
+    expect(cardSrc).toContain('to="/for-agencies"');
+    expect(cardSrc).toContain('hash="onboarding-timeline"');
+    expect(cardSrc).toContain("Day 1–7 Rollout Timeline");
+    expect(cardSrc).toContain('to="/docs"');
+    expect(cardSrc).toContain('hash="migration-checklist"');
+    expect(cardSrc).toContain("Launch Readiness Checklist");
+    expect(cardSrc).toContain('to="/security"');
+    expect(cardSrc).toContain('hash="security-inspector"');
+    expect(cardSrc).toContain("SSRF &amp; Tenant Inspector");
     expect(cardSrc).toContain("border-zinc-500");
     expect(cardSrc).toContain("dark:border-zinc-400");
     expect(cardSrc).toContain("normalizePlanAttributionSource");
@@ -463,8 +657,12 @@ describe("Homepage Client Portal Seat-Isolation & ROI Explainer Card (strict PLA
       expect(block).not.toContain("<input");
     }
 
-    // Mounted cleanly on `/` while leaving PricingTierCards intact
+    // Mounted cleanly on `/` with fail-closed validateHomepageSearch + re-validation while leaving PricingTierCards intact
+    expect(indexSrc).toContain("validateSearch: validateHomepageSearch");
+    expect(indexSrc).toContain("validateHomepageSearch(Route.useSearch()");
     expect(indexSrc).toContain("<PortalSeatRoiCard");
+    expect(indexSrc).toContain("initialSeats={search.seats ?? null}");
+    expect(indexSrc).toContain("initialClients={search.clients ?? null}");
     expect(indexSrc).toContain("activePlan={activePlan}");
     expect(indexSrc).toContain("hasActiveSubscription={hasActiveSubscription}");
     expect(indexSrc).toContain("<PricingTierCards");

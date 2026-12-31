@@ -903,6 +903,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("`/for-agencies?steps=...&plan=...&seats=...#migration-checklist`");
     expect(llmsTxt).toContain("`/for-agencies?plan=...&seats=...#onboarding-timeline`");
     expect(llmsTxt).toContain("`/compare/<slug>?plan=...&seats=...#compare-brief`");
+    expect(llmsTxt).toContain("`/use-cases/<slug>?plan=...&seats=...#<anchor>`");
+    expect(llmsTxt).toContain("`/?seats=...&clients=...#portal-seat-roi`");
     expect(llmsTxt).toContain("`#next-workflow`");
     expect(llmsTxt).toContain("`#next-comparison`");
     expect(llmsTxt).toContain("Copy scenario link");
@@ -913,6 +915,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("Copy checklist link");
     expect(llmsTxt).toContain("Copy timeline link");
     expect(llmsTxt).toContain("Copy comparison brief link");
+    expect(llmsTxt).toContain("Copy workflow brief link");
+    expect(llmsTxt).toContain("Copy seat-isolation link");
     expect(llmsTxt).toContain("`All comparisons`");
     expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
     expect(llmsTxt).toContain("`Local SEO`");
@@ -1412,7 +1416,11 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(useCaseDetailSrc).toContain('hash="roi-worksheet"');
     expect(useCaseDetailSrc).toContain("Calculate your stack ROI");
     expect(useCaseDetailSrc).toContain("Build partner-ready ROI summary");
-    expect(useCaseDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
+    expect(useCaseDetailSrc).toContain("buildUseCaseDetailBridgeSearches");
+    expect(useCaseDetailSrc).toContain('to="/docs"');
+    expect(useCaseDetailSrc).toContain('hash="migration-checklist"');
+    expect(useCaseDetailSrc).toContain('to="/security"');
+    expect(useCaseDetailSrc).toContain('hash="security-inspector"');
 
     // All 6 interactive workflow preview widgets bridge cleanly to /compare#roi-worksheet with ctaSearch
     for (const widgetPath of [

@@ -13,8 +13,18 @@ import {
 } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
-import { formatWorkflowPreviewMarkdown } from "@/lib/workflow-preview-export";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
+import {
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
+import {
+  buildUseCaseDetailBridgeSearches,
+  buildWorkflowBriefShareUrl,
+  formatWorkflowPreviewMarkdown,
+  normalizeUseCaseDetailSeatsQuery,
+  type WorkflowPreviewExportId,
+} from "@/lib/workflow-preview-export";
 import {
   buildAuditReportsCsv,
   CRM_INBOX_CHANNELS,
@@ -57,25 +67,47 @@ const HORIZON_LABELS: Record<SocialLookaheadWeeks, string> = {
 
 function PreviewPlanCtaBar({
   auth,
+  kind,
   chosenPlan,
+  initialSeats,
   activePlan,
   hasActiveSubscription,
   attributionSource,
   workflowBriefMarkdown,
   textareaAriaLabel,
+  shareInputAriaLabel,
   onPlanSelect,
 }: {
   auth: MarketingAuthState;
+  kind: Extract<WorkflowPreviewExportId, "crm-preview" | "social-preview">;
   chosenPlan: PlanId;
+  initialSeats: number | null;
   activePlan: PlanId | null;
   hasActiveSubscription: boolean;
   attributionSource: PlanAttributionSource;
   workflowBriefMarkdown: string;
   textareaAriaLabel: string;
+  shareInputAriaLabel: string;
   onPlanSelect: (planId: PlanId) => void;
 }) {
   const selectedPlanSpec = PLANS[chosenPlan];
-  const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
+  const { ctaSearch, pricingEstimatorSearch, compareRoiSearch, forwardedSeats } =
+    buildUseCaseDetailBridgeSearches({
+      kind,
+      planId: chosenPlan,
+      src: attributionSource,
+      seats: initialSeats,
+    });
+  const briefShareUrl = useMemo(
+    () =>
+      buildWorkflowBriefShareUrl({
+        kind,
+        plan: chosenPlan,
+        seats: forwardedSeats,
+        src: attributionSource,
+      }),
+    [kind, chosenPlan, forwardedSeats, attributionSource],
+  );
 
   function resolveCtaLabel(planId: PlanId): string {
     const plan = PLANS[planId];
@@ -184,7 +216,12 @@ function PreviewPlanCtaBar({
             </Link>
           )}
 
-          <Link to="/pricing" search={ctaSearch} className={secondaryCtaClass}>
+          <Link
+            to="/pricing"
+            hash="plan-estimator"
+            search={pricingEstimatorSearch}
+            className={secondaryCtaClass}
+          >
             Compare {selectedPlanSpec.label} on Pricing{" "}
             <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
           </Link>
@@ -194,7 +231,7 @@ function PreviewPlanCtaBar({
           <Link
             to="/compare"
             hash="roi-worksheet"
-            search={ctaSearch}
+            search={compareRoiSearch}
             className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
           >
             <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -216,6 +253,23 @@ function PreviewPlanCtaBar({
           textareaAriaLabel={textareaAriaLabel}
           copiedAnnouncement="Copied partner-ready Markdown workflow brief to clipboard."
           manualAnnouncement="Clipboard unavailable. Partner-ready Markdown workflow brief preview opened below for manual copy."
+          shareLink={{
+            url: briefShareUrl,
+            buttonLabel: "Copy workflow brief link",
+            copiedButtonLabel: "Copied workflow brief link",
+            copyAriaLabel: "Copy workflow brief link",
+            copiedAriaLabel: "Copied workflow brief link to clipboard",
+            copiedHeaderText: "Copied brief link",
+            inputAriaLabel: shareInputAriaLabel,
+            copiedAnnouncement: "Copied shareable workflow brief link to clipboard.",
+            manualAnnouncement:
+              "Clipboard unavailable. Shareable workflow brief URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+            helperText:
+              "Brief links share only allowlisted tier and optional staff seat count — zero PII.",
+            manualHelpText:
+              "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical workflow brief URL, or press Esc to hide.",
+            layout: "wide",
+          }}
         />
       </div>
     </div>
@@ -228,36 +282,66 @@ function PreviewPlanCtaBar({
 export function DualCrmPreviewWidget({
   auth,
   selectedPlan = null,
+  initialSeats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "use_case_crm_preview",
+  incomingAttributionSource = null,
+  genericHubSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  initialSeats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
+  const safeInitialSeats = normalizeUseCaseDetailSeatsQuery(initialSeats);
   const [activeTab, setActiveTab] = useState<CrmPreviewTabId>("agency_crm");
   const [wonConverted, setWonConverted] = useState(false);
   const [taskLens, setTaskLens] = useState<CrmTaskLensId>("all");
   const [taskPromoted, setTaskPromoted] = useState(false);
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
-    resolveWorkflowPreviewPlan(selectedPlan),
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : resolveWorkflowPreviewPlan(selectedPlan),
   );
   const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    if (selectedPlan !== prevSelectedPlanRef.current) {
+    if (
+      selectedPlan !== prevSelectedPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current
+    ) {
       prevSelectedPlanRef.current = selectedPlan;
-      setChosenPlan(resolveWorkflowPreviewPlan(selectedPlan));
+      prevInitialSeatsRef.current = safeInitialSeats;
+      setChosenPlan(
+        safeInitialSeats !== null
+          ? recommendAgencyPlan(safeInitialSeats).planId
+          : resolveWorkflowPreviewPlan(selectedPlan),
+      );
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, safeInitialSeats]);
+
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const { forwardedSeats } = buildUseCaseDetailBridgeSearches({
+    kind: "crm-preview",
+    planId: chosenPlan,
+    src: effectiveAttributionSource,
+    seats: safeInitialSeats,
+  });
 
   const agencyDeals = useMemo(() => resolveAgencyDeals(wonConverted), [wonConverted]);
   const stageCounts = useMemo(() => getAgencyPipelineStageCounts(wonConverted), [wonConverted]);
@@ -275,8 +359,9 @@ export function DualCrmPreviewWidget({
         taskLens,
         taskPromoted,
         planId: chosenPlan,
+        seats: forwardedSeats,
       }),
-    [activeTab, wonConverted, taskLens, taskPromoted, chosenPlan],
+    [activeTab, wonConverted, taskLens, taskPromoted, chosenPlan, forwardedSeats],
   );
 
   function focusTabAt(nextIndex: number) {
@@ -764,12 +849,15 @@ export function DualCrmPreviewWidget({
 
           <PreviewPlanCtaBar
             auth={auth}
+            kind="crm-preview"
             chosenPlan={chosenPlan}
+            initialSeats={safeInitialSeats}
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
-            attributionSource={attributionSource}
+            attributionSource={effectiveAttributionSource}
             workflowBriefMarkdown={workflowBriefMarkdown}
             textareaAriaLabel="Partner-ready Dual Agency and Client CRM workflow Markdown brief"
+            shareInputAriaLabel="Shareable Dual Agency and Client CRM workflow brief URL — press Command+C or Control+C to copy, Escape to hide"
             onPlanSelect={handlePlanSelect}
           />
         </div>
@@ -788,27 +876,37 @@ export function DualCrmPreviewWidget({
 export function SocialReportingPreviewWidget({
   auth,
   selectedPlan = null,
+  initialSeats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "use_case_social_preview",
+  incomingAttributionSource = null,
+  genericHubSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  initialSeats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
+  const safeInitialSeats = normalizeUseCaseDetailSeatsQuery(initialSeats);
   const [activeTab, setActiveTab] = useState<SocialPreviewTabId>("social_calendar");
   const [horizonWeeks, setHorizonWeeks] = useState<SocialLookaheadWeeks>(4);
   const [disapprovedToggle, setDisapprovedToggle] = useState(false);
   const [recycledToggle, setRecycledToggle] = useState(false);
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
-    resolveWorkflowPreviewPlan(selectedPlan),
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : resolveWorkflowPreviewPlan(selectedPlan),
   );
   const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
   const [copiedCsv, setCopiedCsv] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -816,11 +914,19 @@ export function SocialReportingPreviewWidget({
   const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (selectedPlan !== prevSelectedPlanRef.current) {
+    if (
+      selectedPlan !== prevSelectedPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current
+    ) {
       prevSelectedPlanRef.current = selectedPlan;
-      setChosenPlan(resolveWorkflowPreviewPlan(selectedPlan));
+      prevInitialSeatsRef.current = safeInitialSeats;
+      setChosenPlan(
+        safeInitialSeats !== null
+          ? recommendAgencyPlan(safeInitialSeats).planId
+          : resolveWorkflowPreviewPlan(selectedPlan),
+      );
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, safeInitialSeats]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -832,6 +938,18 @@ export function SocialReportingPreviewWidget({
       }
     };
   }, []);
+
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const { forwardedSeats } = buildUseCaseDetailBridgeSearches({
+    kind: "social-preview",
+    planId: chosenPlan,
+    src: effectiveAttributionSource,
+    seats: safeInitialSeats,
+  });
 
   const posts = useMemo(
     () => resolveSocialPreviewPosts({ disapprovedToggle, recycledToggle }),
@@ -851,8 +969,9 @@ export function SocialReportingPreviewWidget({
         disapprovedToggle,
         recycledToggle,
         planId: chosenPlan,
+        seats: forwardedSeats,
       }),
-    [activeTab, horizonWeeks, disapprovedToggle, recycledToggle, chosenPlan],
+    [activeTab, horizonWeeks, disapprovedToggle, recycledToggle, chosenPlan, forwardedSeats],
   );
 
   function focusTabAt(nextIndex: number) {
@@ -1325,12 +1444,15 @@ export function SocialReportingPreviewWidget({
 
           <PreviewPlanCtaBar
             auth={auth}
+            kind="social-preview"
             chosenPlan={chosenPlan}
+            initialSeats={safeInitialSeats}
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
-            attributionSource={attributionSource}
+            attributionSource={effectiveAttributionSource}
             workflowBriefMarkdown={workflowBriefMarkdown}
             textareaAriaLabel="Partner-ready Social Approvals and Audit Reporting workflow Markdown brief"
+            shareInputAriaLabel="Shareable Social Approvals and Audit Reporting workflow brief URL — press Command+C or Control+C to copy, Escape to hide"
             onPlanSelect={handlePlanSelect}
           />
         </div>

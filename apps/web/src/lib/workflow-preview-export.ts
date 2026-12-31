@@ -14,25 +14,52 @@
  */
 
 import {
-  normalizePlanIntent,
+  isPlanId,
   PLAN_ORDER,
   PLANS,
   type PlanId,
 } from "../../convex/lib/plans";
-import { ESTIMATOR_SALES_EMAIL } from "./plan-estimator";
+import type { CompareDetailSearch } from "./compare-guide-export";
+import { buildCompareHubSearch, type CompareHubSearch } from "./compare-switcher";
+import { USE_CASE_LIST, USE_CASE_SPECS, type UseCaseSlug } from "./marketing-content";
+import type { DocsSearch } from "./mc-agent-cli-builder";
 import {
+  buildPricingHubSearch,
+  ESTIMATOR_SALES_EMAIL,
+  initialStaffSeatsForPlan,
+  recommendAgencyPlan,
+  type PricingSearch,
+} from "./plan-estimator";
+import {
+  buildMarketingSearch,
+  isPlanAttributionSource,
+  normalizePlanAttributionSource,
+  type PlanAttributionSource,
+} from "./plan-intent";
+import {
+  buildUseCaseDetailSearch,
   doesFindingMatchFilter,
   normalizePortalPreviewTab,
   normalizePreviewSeverityFilter,
+  normalizeUseCaseDetailSeatsQuery,
   PORTAL_PREVIEW_TAB_SPECS,
   PREVIEW_AEO_CHECKS,
   PREVIEW_CRAWL_DIFF_METRICS,
   PREVIEW_PORTAL_GRANTS,
   PREVIEW_SAMPLE_CLIENT,
   PREVIEW_SHARED_FINDINGS,
+  validateUseCaseDetailSearch,
   type PortalPreviewTabId,
   type PreviewSeverityFilterId,
+  type UseCaseDetailSearch,
 } from "./portal-crawl-preview";
+import type { SecuritySearch } from "./security-inspector";
+import { buildForAgenciesSearch, type ForAgenciesSearch } from "./stack-consolidation";
+import {
+  buildUseCasesHubSearch,
+  type UseCaseFilterId,
+  type UseCasesHubSearch,
+} from "./use-case-switcher";
 import {
   CRM_INBOX_CHANNELS,
   CRM_PIPELINE_STAGES,
@@ -83,6 +110,15 @@ import {
   type SurfacesPreviewTabId,
 } from "./aeo-surfaces-previews";
 
+export {
+  buildUseCaseDetailSearch,
+  normalizeUseCaseDetailSeatsQuery,
+  validateUseCaseDetailSearch,
+  type UseCaseDetailSearch,
+};
+
+export const WORKFLOW_PREVIEW_ORIGIN = "https://mc.hustlelaunch.com" as const;
+
 export const WORKFLOW_PREVIEW_EXPORT_IDS = [
   "crawl-preview",
   "portal-preview",
@@ -98,11 +134,45 @@ const WORKFLOW_PREVIEW_EXPORT_ID_SET: ReadonlySet<string> = new Set(WORKFLOW_PRE
 
 export const DEFAULT_WORKFLOW_PREVIEW_EXPORT_ID: WorkflowPreviewExportId = "crawl-preview";
 
+export const USE_CASE_DETAIL_SLUGS: ReadonlyArray<UseCaseSlug> = USE_CASE_LIST.map(
+  (item) => item.slug,
+);
+
+const USE_CASE_DETAIL_SLUG_SET: ReadonlySet<string> = new Set(USE_CASE_DETAIL_SLUGS);
+
+export const DEFAULT_USE_CASE_DETAIL_SLUG: UseCaseSlug = "local-seo-audits";
+
+/** Prototype-safe 6/6 bijection mapping every `/use-cases/*` slug to its interactive widget anchor/kind. */
+export const WORKFLOW_EXPORT_KIND_BY_SLUG: ReadonlyMap<UseCaseSlug, WorkflowPreviewExportId> =
+  new Map<UseCaseSlug, WorkflowPreviewExportId>([
+    ["local-seo-audits", "crawl-preview"],
+    ["aeo-and-ai-search-audits", "aeo-preview"],
+    ["agency-client-portal", "portal-preview"],
+    ["dual-agency-and-client-crm", "crm-preview"],
+    ["social-approvals-and-reporting", "social-preview"],
+    ["multi-surface-agency-operations", "surfaces-preview"],
+  ]);
+
+/** Prototype-safe 6/6 inverse bijection mapping every widget anchor/kind to its canonical `/use-cases/*` slug. */
+export const WORKFLOW_SLUG_BY_EXPORT_KIND: ReadonlyMap<WorkflowPreviewExportId, UseCaseSlug> =
+  new Map<WorkflowPreviewExportId, UseCaseSlug>([
+    ["crawl-preview", "local-seo-audits"],
+    ["aeo-preview", "aeo-and-ai-search-audits"],
+    ["portal-preview", "agency-client-portal"],
+    ["crm-preview", "dual-agency-and-client-crm"],
+    ["social-preview", "social-approvals-and-reporting"],
+    ["surfaces-preview", "multi-surface-agency-operations"],
+  ]);
+
+const CONTROL_OR_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+const WHITESPACE_RE = /\s/;
+
 export type CrawlOrPortalPreviewExportInput = {
   readonly kind: "crawl-preview" | "portal-preview";
   readonly activeTab?: PortalPreviewTabId | unknown;
   readonly severityFilter?: PreviewSeverityFilterId | unknown;
   readonly planId?: PlanId | unknown;
+  readonly seats?: unknown;
 };
 
 export type CrmPreviewExportInput = {
@@ -112,6 +182,7 @@ export type CrmPreviewExportInput = {
   readonly taskLens?: CrmTaskLensId | unknown;
   readonly taskPromoted?: boolean | unknown;
   readonly planId?: PlanId | unknown;
+  readonly seats?: unknown;
 };
 
 export type SocialPreviewExportInput = {
@@ -121,6 +192,7 @@ export type SocialPreviewExportInput = {
   readonly disapprovedToggle?: boolean | unknown;
   readonly recycledToggle?: boolean | unknown;
   readonly planId?: PlanId | unknown;
+  readonly seats?: unknown;
 };
 
 export type AeoPreviewExportInput = {
@@ -131,6 +203,7 @@ export type AeoPreviewExportInput = {
   readonly taskPromoted?: boolean | unknown;
   readonly schemaShared?: boolean | unknown;
   readonly planId?: PlanId | unknown;
+  readonly seats?: unknown;
 };
 
 export type SurfacesPreviewExportInput = {
@@ -138,6 +211,7 @@ export type SurfacesPreviewExportInput = {
   readonly activeTab?: SurfacesPreviewTabId | unknown;
   readonly roleLens?: SurfaceRoleLensId | unknown;
   readonly planId?: PlanId | unknown;
+  readonly seats?: unknown;
 };
 
 export type WorkflowPreviewExportInput =
@@ -214,7 +288,7 @@ export function isWorkflowPreviewExportId(value: unknown): value is WorkflowPrev
 
 /** Normalize an arbitrary preview widget ID fail-closed to `"crawl-preview"`. */
 export function normalizeWorkflowPreviewExportId(raw: unknown): WorkflowPreviewExportId {
-  if (typeof raw === "string") {
+  if (typeof raw === "string" && !CONTROL_OR_BIDI_RE.test(raw)) {
     const normalized = raw.trim().toLowerCase();
     if (isWorkflowPreviewExportId(normalized)) {
       return normalized;
@@ -223,21 +297,50 @@ export function normalizeWorkflowPreviewExportId(raw: unknown): WorkflowPreviewE
   return DEFAULT_WORKFLOW_PREVIEW_EXPORT_ID;
 }
 
+/** Prototype-safe membership check against the closed 6-route `/use-cases/*` slug allowlist. */
+export function isUseCaseDetailSlug(value: unknown): value is UseCaseSlug {
+  return typeof value === "string" && USE_CASE_DETAIL_SLUG_SET.has(value);
+}
+
+/** Normalize an arbitrary `/use-cases/*` slug fail-closed to `"local-seo-audits"`. */
+export function normalizeUseCaseDetailSlug(raw: unknown): UseCaseSlug {
+  if (typeof raw === "string" && !CONTROL_OR_BIDI_RE.test(raw)) {
+    const normalized = raw.trim().toLowerCase();
+    if (isUseCaseDetailSlug(normalized)) {
+      return normalized;
+    }
+  }
+  return DEFAULT_USE_CASE_DETAIL_SLUG;
+}
+
+/** Prototype-safe lookup returning the interactive preview widget kind/hash for a use-case slug. */
+export function resolveWorkflowExportKindForSlug(rawSlug: unknown): WorkflowPreviewExportId {
+  const safeSlug = normalizeUseCaseDetailSlug(rawSlug);
+  return WORKFLOW_EXPORT_KIND_BY_SLUG.get(safeSlug) ?? DEFAULT_WORKFLOW_PREVIEW_EXPORT_ID;
+}
+
+/** Prototype-safe lookup returning the canonical `/use-cases/*` slug for an export widget kind. */
+export function resolveUseCaseSlugForExportKind(rawKind: unknown): UseCaseSlug {
+  const safeKind = normalizeWorkflowPreviewExportId(rawKind);
+  return WORKFLOW_SLUG_BY_EXPORT_KIND.get(safeKind) ?? DEFAULT_USE_CASE_DETAIL_SLUG;
+}
+
 /**
  * Hardened Markdown text sanitizer:
- * - Normalizes arrows and known fixture HTML/comparison literals cleanly before fallback escaping.
- * - Strips ASCII control characters plus Unicode line separators and bidi override characters.
- * - Neutralizes any remaining `<`/`>` and breaks `[text](url)` Markdown link injection.
+ * 1. Normalizes whitespace and strips ASCII control chars, Unicode line separators, BOM, and bidi
+ *    override chars FIRST so invisible control sequences cannot smuggle tokens past downstream rules.
+ * 2. Normalizes arrows, known fixture HTML tags, and `<N`/`>N` threshold literals cleanly.
+ * 3. Neutralizes any remaining `<`/`>` and breaks `[text](url)` Markdown link injection.
  */
 export function sanitizeWorkflowPreviewMarkdownText(raw: string): string {
   return raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
     .replaceAll("->", "→")
     .replace(/<title>/gi, "title tag")
     .replace(/<meta\s+name="description">/gi, "meta description tag")
-    .replace(/<(?=\s*\d)/g, "under ")
-    .replace(/>(?=\s*\d)/g, "over ")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/(?<=^|[\s(\[])<(?=\s*\d)/g, "under ")
+    .replace(/(?<=^|[\s(\[])>(?=\s*\d)/g, "over ")
     .replaceAll("<", "(")
     .replaceAll(">", ")")
     .replace(/\]\s*\(/g, "] (")
@@ -259,6 +362,236 @@ function readSafeOwnProp(obj: unknown, key: string): unknown {
   }
 }
 
+function isCleanTokenString(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !WHITESPACE_RE.test(value) &&
+    !CONTROL_OR_BIDI_RE.test(value)
+  );
+}
+
+function parseExplicitUseCasePlan(raw: unknown): PlanId | null {
+  if (typeof raw !== "string" || CONTROL_OR_BIDI_RE.test(raw)) {
+    return null;
+  }
+  const normalized = raw.trim().toLowerCase();
+  return isPlanId(normalized) ? normalized : null;
+}
+
+function alignWorkflowSeatsWithPlan(
+  validatedSeats: number | null,
+  planId: PlanId | null,
+): number | null {
+  if (validatedSeats === null) return null;
+  if (planId === null) return validatedSeats;
+  return recommendAgencyPlan(validatedSeats).planId === planId
+    ? validatedSeats
+    : initialStaffSeatsForPlan(planId);
+}
+
+function resolveKindAndSlug(input: unknown): {
+  readonly kind: WorkflowPreviewExportId;
+  readonly slug: UseCaseSlug;
+} {
+  const rawKind = readSafeOwnProp(input, "kind");
+  if (typeof rawKind === "string" && !CONTROL_OR_BIDI_RE.test(rawKind)) {
+    const normalizedKind = rawKind.trim().toLowerCase();
+    if (isWorkflowPreviewExportId(normalizedKind)) {
+      return {
+        kind: normalizedKind,
+        slug: resolveUseCaseSlugForExportKind(normalizedKind),
+      };
+    }
+  }
+  const rawSlug = readSafeOwnProp(input, "slug");
+  if (typeof rawSlug === "string" && !CONTROL_OR_BIDI_RE.test(rawSlug)) {
+    const normalizedSlug = rawSlug.trim().toLowerCase();
+    if (isUseCaseDetailSlug(normalizedSlug)) {
+      return {
+        kind: resolveWorkflowExportKindForSlug(normalizedSlug),
+        slug: normalizedSlug,
+      };
+    }
+  }
+  return {
+    kind: DEFAULT_WORKFLOW_PREVIEW_EXPORT_ID,
+    slug: DEFAULT_USE_CASE_DETAIL_SLUG,
+  };
+}
+
+/**
+ * Pure canonical share-URL builder for all 6 interactive `/use-cases/<slug>#<anchor>` workflow
+ * preview widgets.
+ *
+ * Always validates `kind` / `slug` against the closed 6-widget bijection BEFORE constructing the
+ * static `https://mc.hustlelaunch.com/use-cases/<slug>#<anchor>` origin+path (never dynamic host
+ * reflection, never raw path interpolation), emits ONLY canonical allowlisted `plan`, tier-aligned
+ * bounded integer `seats` (`1..500`, preserving `>100` on Enterprise), and optional canonical
+ * allowlisted `src` — ZERO PII or custom user strings — with no dangling `?`.
+ */
+export function buildWorkflowBriefShareUrl(
+  opts?: {
+    readonly kind?: unknown;
+    readonly slug?: unknown;
+    readonly plan?: unknown;
+    readonly seats?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  const { kind, slug } = resolveKindAndSlug(opts);
+  const baseUrl = `${WORKFLOW_PREVIEW_ORIGIN}${USE_CASE_SPECS[slug].path}`;
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${baseUrl}#${kind}`;
+  }
+
+  const rawPlan = readSafeOwnProp(opts, "plan");
+  const plan = isPlanId(rawPlan) ? rawPlan : null;
+  const validatedSeats = normalizeUseCaseDetailSeatsQuery(readSafeOwnProp(opts, "seats"));
+  const alignedSeats = alignWorkflowSeatsWithPlan(validatedSeats, plan);
+  const rawSrc = readSafeOwnProp(opts, "src");
+  const src = isPlanAttributionSource(rawSrc) ? rawSrc : null;
+
+  const params = new URLSearchParams();
+  if (plan !== null) {
+    params.set("plan", plan);
+  }
+  if (alignedSeats !== null) {
+    params.set("seats", String(alignedSeats));
+  }
+  if (src !== null) {
+    params.set("src", src);
+  }
+  const qs = params.toString();
+  return qs ? `${baseUrl}?${qs}#${kind}` : `${baseUrl}#${kind}`;
+}
+
+export type UseCaseDetailBridgeSearchInput =
+  | {
+      readonly slug?: unknown;
+      readonly kind?: unknown;
+      readonly planId?: unknown;
+      readonly src?: unknown;
+      readonly seats?: unknown;
+      readonly goalId?: unknown;
+    }
+  | null
+  | undefined;
+
+export type UseCaseDetailBridgeSearches = {
+  readonly slug: UseCaseSlug;
+  readonly kind: WorkflowPreviewExportId;
+  readonly effectivePlan: PlanId | null;
+  readonly src: PlanAttributionSource | null;
+  readonly forwardedSeats: number | null;
+  readonly ctaSearch: { plan?: PlanId; src?: PlanAttributionSource };
+  readonly cliBuilderSearch: { plan?: PlanId; src?: PlanAttributionSource };
+  readonly useCasesHubSearch: UseCasesHubSearch;
+  readonly pricingEstimatorSearch: PricingSearch;
+  readonly compareRoiSearch: CompareHubSearch;
+  readonly compareDetailSearch: CompareDetailSearch;
+  readonly forAgenciesTimelineSearch: ForAgenciesSearch;
+  readonly forAgenciesStackSearch: ForAgenciesSearch;
+  readonly docsChecklistSearch: DocsSearch;
+  readonly securityInspectorSearch: SecuritySearch;
+  readonly siblingUseCaseSearch: UseCaseDetailSearch;
+};
+
+/**
+ * Pure, prototype-safe outbound bridge search builder shared across `UseCaseDetailView` and all
+ * 6 interactive `/use-cases/*` workflow preview widgets.
+ *
+ * - Keeps `ctaSearch` (`/sign-up`, `/select-agency`, `/app/settings`), `cliBuilderSearch`
+ *   (`/docs#cli-builder`), and `useCasesHubSearch` (`/use-cases#workflows`) strictly seats-free.
+ * - Preserves plan-free `{ src }` defaults when neither `planId` nor `seats` is provided.
+ * - Derives `effectivePlan` from `seats` when `planId` is omitted, and aligns mismatched `seats`
+ *   to `initialStaffSeatsForPlan(effectivePlan)` (preserving `>100` on Enterprise) so no outbound
+ *   link ever contradicts the selected tier.
+ * - Uses type-only `CompareDetailSearch`, `DocsSearch`, and `SecuritySearch` to avoid bundling
+ *   unrelated modules into `/use-cases/*` routes.
+ */
+export function buildUseCaseDetailBridgeSearches(
+  input?: UseCaseDetailBridgeSearchInput | unknown,
+): UseCaseDetailBridgeSearches {
+  const { kind, slug } = resolveKindAndSlug(input);
+  const rawPlan = readSafeOwnProp(input, "planId");
+  const normalizedPlan: PlanId | null =
+    isCleanTokenString(rawPlan) && isPlanId(rawPlan.toLowerCase())
+      ? (rawPlan.toLowerCase() as PlanId)
+      : null;
+  const src = normalizePlanAttributionSource(readSafeOwnProp(input, "src"));
+  const validatedSeats = normalizeUseCaseDetailSeatsQuery(readSafeOwnProp(input, "seats"));
+  const effectivePlan: PlanId | null =
+    normalizedPlan ?? (validatedSeats !== null ? recommendAgencyPlan(validatedSeats).planId : null);
+  const forwardedSeats = alignWorkflowSeatsWithPlan(validatedSeats, effectivePlan);
+  const rawGoal = readSafeOwnProp(input, "goalId");
+
+  const ctaSearch = buildMarketingSearch(effectivePlan, src);
+  const cliBuilderSearch = buildMarketingSearch(effectivePlan, src);
+  const useCasesHubSearch = buildUseCasesHubSearch(
+    effectivePlan,
+    src,
+    (typeof rawGoal === "string" ? rawGoal : null) as UseCaseFilterId | null,
+  );
+  const pricingEstimatorSearch = buildPricingHubSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const compareRoiSearch = buildCompareHubSearch(
+    effectivePlan,
+    src,
+    null,
+    forwardedSeats !== null ? { seats: forwardedSeats } : undefined,
+  );
+  const compareDetailSearch: CompareDetailSearch = {
+    ...ctaSearch,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  };
+  const forAgenciesTimelineSearch = buildForAgenciesSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const forAgenciesStackSearch = buildForAgenciesSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+  const docsChecklistSearch: DocsSearch = {
+    ...ctaSearch,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  };
+  const securityInspectorSearch: SecuritySearch = {
+    ...ctaSearch,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  };
+  const siblingUseCaseSearch = buildUseCaseDetailSearch({
+    plan: effectivePlan,
+    src,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  });
+
+  return {
+    slug,
+    kind,
+    effectivePlan,
+    src,
+    forwardedSeats,
+    ctaSearch,
+    cliBuilderSearch,
+    useCasesHubSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    compareDetailSearch,
+    forAgenciesTimelineSearch,
+    forAgenciesStackSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
+    siblingUseCaseSearch,
+  };
+}
+
 function parseStrictSocialHorizon(raw: unknown): SocialLookaheadWeeks {
   if (typeof raw === "number") {
     return isSocialLookaheadWeeks(raw) ? raw : 4;
@@ -276,6 +609,7 @@ function appendPlanAndLinksFooter(
   lines: string[],
   planId: PlanId,
   canonicalUrl: string,
+  reopenUrl: string,
 ): void {
   const selectedPlan = PLANS[planId];
 
@@ -298,6 +632,7 @@ function appendPlanAndLinksFooter(
   }
 
   lines.push(
+    `- Reopen this workflow brief: ${reopenUrl}`,
     `- Interactive workflow preview: ${canonicalUrl}`,
     "- Benchmark your full stack ROI: https://mc.hustlelaunch.com/compare#roi-worksheet",
     "- Explore free without a credit card: https://mc.hustlelaunch.com/pricing",
@@ -309,13 +644,24 @@ function appendPlanAndLinksFooter(
  * Pure, deterministic, zero-PII partner-ready Markdown brief generator for all 6
  * interactive workflow preview widgets.
  *
- * Accepts untrusted/partial input safely: validates every enum fail-closed against its
- * closed allowlist, ignores forged derived values, never throws on hostile objects or
- * throwing getters, and emits strictly verified product capabilities + live `PLANS`.
+ * Accepts untrusted/partial input safely: validates every enum and optional bounded `seats`
+ * fail-closed against closed allowlists, ignores forged derived values, never throws on hostile
+ * objects or throwing getters, appends a canonical reopen link carrying strictly closed-allowlist
+ * `plan` and optional tier-aligned `seats` (unconditionally omitting `src`), and emits strictly
+ * verified product capabilities + live `PLANS`.
  */
 export function formatWorkflowPreviewMarkdown(input?: WorkflowPreviewExportInput | unknown): string {
   const kind = normalizeWorkflowPreviewExportId(readSafeOwnProp(input, "kind"));
-  const planId: PlanId = normalizePlanIntent(readSafeOwnProp(input, "planId")) ?? "pro";
+  const validatedSeats = normalizeUseCaseDetailSeatsQuery(readSafeOwnProp(input, "seats"));
+  const explicitPlan = parseExplicitUseCasePlan(readSafeOwnProp(input, "planId"));
+  const planId: PlanId =
+    explicitPlan ?? (validatedSeats !== null ? recommendAgencyPlan(validatedSeats).planId : "pro");
+  const alignedSeats = alignWorkflowSeatsWithPlan(validatedSeats, planId);
+  const reopenUrl = buildWorkflowBriefShareUrl({
+    kind,
+    plan: planId,
+    ...(alignedSeats !== null ? { seats: alignedSeats } : {}),
+  });
   const meta = CANONICAL_WORKFLOW_META[kind];
 
   const lines: string[] = [
@@ -610,6 +956,6 @@ export function formatWorkflowPreviewMarkdown(input?: WorkflowPreviewExportInput
     }
   }
 
-  appendPlanAndLinksFooter(lines, planId, meta.routeUrl);
+  appendPlanAndLinksFooter(lines, planId, meta.routeUrl, reopenUrl);
   return lines.join("\n");
 }

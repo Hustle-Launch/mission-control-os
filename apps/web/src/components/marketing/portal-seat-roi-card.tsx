@@ -3,35 +3,41 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
   Calculator,
+  CalendarRange,
   CheckCircle2,
+  ClipboardCheck,
   Cpu,
   Eye,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
-import { buildCompareHubSearch } from "@/lib/compare-switcher";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildPricingHubSearch } from "@/lib/plan-estimator";
+import { ESTIMATOR_SALES_EMAIL, recommendAgencyPlan } from "@/lib/plan-estimator";
 import {
-  buildMarketingSearch,
   HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
   normalizePlanAttributionSource,
+  resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
-import { buildPortalUseCaseSearch } from "@/lib/portal-crawl-preview";
 import {
+  buildPortalSeatRoiBridgeSearches,
+  buildPortalSeatRoiShareUrl,
   clampPortalClientStakeholders,
   DEFAULT_PORTAL_ROI_PRESET_ID,
   evaluatePortalSeatRoiPreset,
+  evaluatePortalSeatRoiScenario,
   formatPortalSeatRoiMarkdown,
   MAX_PORTAL_STAKEHOLDERS,
   MIN_PORTAL_STAKEHOLDERS,
+  normalizePortalSeatRoiClientsQuery,
+  normalizePortalSeatRoiSeatsQuery,
   PORTAL_ROI_PRESETS,
   PORTAL_STAKEHOLDER_QUICK_COUNTS,
+  resolvePortalPresetForPlanId,
   type PortalRoiPresetId,
 } from "@/lib/portal-seat-roi";
-import type { PlanId } from "../../../convex/lib/plans";
+import { normalizePlanIntent, type PlanId } from "../../../convex/lib/plans";
 
 function ReservedNumberSlot({
   value,
@@ -66,27 +72,53 @@ function ReservedNumberSlot({
  */
 export function PortalSeatRoiCard({
   auth,
+  initialPlan = null,
+  initialSeats = null,
+  initialClients = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
+  incomingAttributionSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
+  initialPlan?: PlanId | null;
+  initialSeats?: number | null;
+  initialClients?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
   const sliderId = `${baseId}-stakeholders-slider`;
+  const safeInitialSeats = normalizePortalSeatRoiSeatsQuery(initialSeats);
+  const safeInitialClients = normalizePortalSeatRoiClientsQuery(initialClients);
+  const safeInitialPlan =
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : normalizePlanIntent(initialPlan);
+  const resolvedInitialPreset: PortalRoiPresetId = safeInitialPlan
+    ? resolvePortalPresetForPlanId(safeInitialPlan)
+    : DEFAULT_PORTAL_ROI_PRESET_ID;
+
   const [selectedPresetId, setSelectedPresetId] = useState<PortalRoiPresetId>(
-    DEFAULT_PORTAL_ROI_PRESET_ID,
+    () => resolvedInitialPreset,
+  );
+  const [staffSeatsOverride, setStaffSeatsOverride] = useState<number | null>(
+    () => safeInitialSeats,
   );
   const [clientStakeholders, setClientStakeholders] = useState<number>(
-    () => evaluatePortalSeatRoiPreset(DEFAULT_PORTAL_ROI_PRESET_ID).clientStakeholders,
+    () =>
+      safeInitialClients ??
+      evaluatePortalSeatRoiPreset(resolvedInitialPreset).clientStakeholders,
   );
   const [announcement, setAnnouncement] = useState<string>("");
 
+  const prevInitialPlanRef = useRef<PlanId | null>(normalizePlanIntent(initialPlan));
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
+  const prevInitialClientsRef = useRef<number | null>(safeInitialClients);
   const mountedRef = useRef<boolean>(true);
   const sliderAnnounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -101,12 +133,39 @@ export function PortalSeatRoiCard({
     };
   }, []);
 
+  // Deterministic SPA Back/Forward URL sync without clobbering local slider/preset interactions
+  useEffect(() => {
+    const normalizedPlanProp = normalizePlanIntent(initialPlan);
+    if (
+      normalizedPlanProp !== prevInitialPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current ||
+      safeInitialClients !== prevInitialClientsRef.current
+    ) {
+      prevInitialPlanRef.current = normalizedPlanProp;
+      prevInitialSeatsRef.current = safeInitialSeats;
+      prevInitialClientsRef.current = safeInitialClients;
+      if (sliderAnnounceTimerRef.current) {
+        clearTimeout(sliderAnnounceTimerRef.current);
+        sliderAnnounceTimerRef.current = null;
+      }
+      setAnnouncement("");
+      setSelectedPresetId(resolvedInitialPreset);
+      setStaffSeatsOverride(safeInitialSeats);
+      setClientStakeholders(
+        safeInitialClients ??
+          evaluatePortalSeatRoiPreset(resolvedInitialPreset).clientStakeholders,
+      );
+    }
+  }, [initialPlan, safeInitialSeats, safeInitialClients, resolvedInitialPreset]);
+
   const liveEvaluations = useMemo(
     () =>
       PORTAL_ROI_PRESETS.map((preset) =>
-        evaluatePortalSeatRoiPreset(preset.id, clientStakeholders),
+        preset.id === selectedPresetId && staffSeatsOverride !== null
+          ? evaluatePortalSeatRoiScenario(staffSeatsOverride, clientStakeholders)
+          : evaluatePortalSeatRoiPreset(preset.id, clientStakeholders),
       ),
-    [clientStakeholders],
+    [selectedPresetId, staffSeatsOverride, clientStakeholders],
   );
 
   const evaluation = useMemo(
@@ -118,42 +177,64 @@ export function PortalSeatRoiCard({
     () =>
       formatPortalSeatRoiMarkdown({
         presetId: evaluation.preset.id,
+        staffSeats: evaluation.staffSeats,
         clientStakeholders: evaluation.clientStakeholders,
       }),
-    [evaluation.preset.id, evaluation.clientStakeholders],
+    [evaluation.preset.id, evaluation.staffSeats, evaluation.clientStakeholders],
   );
 
-  const safeAttributionSource =
+  const defaultWidgetSource =
     normalizePlanAttributionSource(attributionSource) ?? HOME_PORTAL_ROI_ATTRIBUTION_SOURCE;
-  const ctaSearch = buildMarketingSearch(evaluation.planId, safeAttributionSource);
-  // Strictly carry bounded staff seats (3 | 10 | 30) — NEVER client stakeholder counts or PII in URLs
-  const compareRoiSearch = buildCompareHubSearch(evaluation.planId, safeAttributionSource, null, {
-    seats: evaluation.staffSeats,
-  });
-  const pricingEstimatorSearch = buildPricingHubSearch({
-    plan: evaluation.planId,
+  const safeIncomingSource = normalizePlanAttributionSource(incomingAttributionSource);
+  const safeIncomingNonHomeSrc =
+    safeIncomingSource && safeIncomingSource !== HOME_PORTAL_ROI_ATTRIBUTION_SOURCE
+      ? safeIncomingSource
+      : null;
+  const safeAttributionSource = resolveWidgetAttributionSource(
+    safeIncomingSource,
+    defaultWidgetSource,
+    HOME_PORTAL_ROI_ATTRIBUTION_SOURCE,
+  );
+  const {
+    ctaSearch,
+    pricingEstimatorSearch,
+    forAgenciesTimelineSearch,
+    compareRoiSearch,
+    portalPreviewSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
+  } = buildPortalSeatRoiBridgeSearches({
+    staffSeats: evaluation.staffSeats,
+    planId: evaluation.planId,
     src: safeAttributionSource,
-    seats: evaluation.staffSeats,
   });
-  const portalPreviewSearch = buildPortalUseCaseSearch({
-    plan: evaluation.planId,
-    src: safeAttributionSource,
-    seats: evaluation.staffSeats,
-  });
+  const seatIsolationShareUrl = useMemo(
+    () =>
+      buildPortalSeatRoiShareUrl({
+        seats: evaluation.staffSeats,
+        clients: evaluation.clientStakeholders,
+        src: safeIncomingNonHomeSrc,
+      }),
+    [evaluation.staffSeats, evaluation.clientStakeholders, safeIncomingNonHomeSrc],
+  );
 
   function buildEvaluationAnnouncement(
     nextEval: ReturnType<typeof evaluatePortalSeatRoiPreset>,
     prefix: string,
   ): string {
-    const headroomPhrase =
-      nextEval.headroomSeats > 0
-        ? `${nextEval.headroomSeats} staff seats of headroom`
-        : "at full tier staff seat cap";
+    const extraWord = nextEval.extraSeatsNeeded === 1 ? "extra seat" : "extra seats";
+    const tierPhrase = nextEval.exceedsEnterpriseSeats
+      ? `${nextEval.plan.label} at $${nextEval.monthlyPrice} per month base for up to ${nextEval.includedStaffSeats} Clerk staff seats plus ${nextEval.extraSeatsNeeded} ${extraWord} via ${ESTIMATOR_SALES_EMAIL}`
+      : `${nextEval.plan.label} at $${nextEval.monthlyPrice} per month (up to ${nextEval.includedStaffSeats} Clerk staff seats, ${
+          nextEval.headroomSeats > 0
+            ? `${nextEval.headroomSeats} staff seats of headroom`
+            : "at full tier staff seat cap"
+        })`;
     const stakeholderNoun =
       nextEval.clientStakeholders === 1
         ? "external Client Portal stakeholder"
         : "external Client Portal stakeholders";
-    return `${prefix}: ${nextEval.staffSeats} modeled staff seats fit ${nextEval.plan.label} at $${nextEval.monthlyPrice} per month (up to ${nextEval.includedStaffSeats} Clerk staff seats, ${headroomPhrase}), plus ${nextEval.clientStakeholders} ${stakeholderNoun} at $0 extra (${nextEval.portalSharePercent}% outside paid staff seats) and $0 per-page local crawls.`;
+    return `${prefix}: ${nextEval.staffSeats} modeled staff seats align with ${tierPhrase}, plus ${nextEval.clientStakeholders} ${stakeholderNoun} at $0 extra (${nextEval.portalSharePercent}% outside paid staff seats) and $0 per-page local crawls.`;
   }
 
   function clearPendingSliderAnnouncement() {
@@ -166,6 +247,7 @@ export function PortalSeatRoiCard({
   function handleSelectPreset(nextId: PortalRoiPresetId) {
     clearPendingSliderAnnouncement();
     const defaultEval = evaluatePortalSeatRoiPreset(nextId);
+    setStaffSeatsOverride(null);
     setSelectedPresetId(nextId);
     setClientStakeholders(defaultEval.clientStakeholders);
     setAnnouncement(
@@ -177,7 +259,7 @@ export function PortalSeatRoiCard({
     clearPendingSliderAnnouncement();
     const clamped = clampPortalClientStakeholders(nextCount, clientStakeholders);
     setClientStakeholders(clamped);
-    const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped);
+    const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped, staffSeatsOverride);
     setAnnouncement(
       buildEvaluationAnnouncement(
         nextEval,
@@ -193,7 +275,7 @@ export function PortalSeatRoiCard({
     sliderAnnounceTimerRef.current = setTimeout(() => {
       sliderAnnounceTimerRef.current = null;
       if (!mountedRef.current) return;
-      const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped);
+      const nextEval = evaluatePortalSeatRoiPreset(selectedPresetId, clamped, staffSeatsOverride);
       setAnnouncement(
         buildEvaluationAnnouncement(
           nextEval,
@@ -251,7 +333,7 @@ export function PortalSeatRoiCard({
     "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[14px] font-semibold leading-[20px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const bridgeLinkClass =
-    "inline-flex min-h-[44px] w-full max-w-full items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 max-w-full items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] whitespace-normal text-zinc-900 transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
   const sliderValueText =
     clientStakeholders === 1
@@ -437,7 +519,7 @@ export function PortalSeatRoiCard({
                           {item.preset.agencyProfile}
                         </p>
                         <span className="inline-flex items-center rounded-full bg-emerald-50 px-[10px] py-[2px] text-[11px] font-semibold leading-[16px] tabular-nums text-emerald-800 ring-1 ring-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-700">
-                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="530" />
+                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="1000" />
                           <span>&nbsp;total people covered</span>
                         </span>
                       </div>
@@ -449,16 +531,39 @@ export function PortalSeatRoiCard({
                             Paid staff seats
                           </p>
                           <p className="mt-[4px] text-[20px] font-bold leading-[24px] tabular-nums text-zinc-900 dark:text-white">
-                            {item.staffSeats}{" "}
+                            <ReservedNumberSlot value={item.staffSeats} ghost="500" />{" "}
                             <span className="text-[13px] font-semibold text-zinc-600 dark:text-zinc-400">
                               / {item.includedStaffSeats} cap
                             </span>
                           </p>
-                          <p className="mt-[4px] text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
-                            {item.headroomSeats > 0
-                              ? `${item.headroomSeats} seats of headroom on ${item.plan.label}`
-                              : `Fits ${item.plan.label} (${item.includedStaffSeats}-seat cap)`}
-                          </p>
+                          <div className="mt-[4px] grid min-w-0 grid-cols-1 text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
+                            <p
+                              aria-hidden={item.exceedsEnterpriseSeats ? "true" : undefined}
+                              className={`col-start-1 row-start-1 ${
+                                !item.exceedsEnterpriseSeats
+                                  ? "visible"
+                                  : "invisible pointer-events-none select-none"
+                              }`}
+                            >
+                              {item.headroomSeats > 0
+                                ? `${item.headroomSeats} seats of headroom on ${item.plan.label}`
+                                : `Fits ${item.plan.label} (${item.includedStaffSeats}-seat cap)`}
+                            </p>
+                            <p
+                              aria-hidden={!item.exceedsEnterpriseSeats ? "true" : undefined}
+                              className={`col-start-1 row-start-1 ${
+                                item.exceedsEnterpriseSeats
+                                  ? "visible"
+                                  : "invisible pointer-events-none select-none"
+                              }`}
+                            >
+                              <ReservedNumberSlot
+                                value={`+${item.extraSeatsNeeded}`}
+                                ghost="+400"
+                              />{" "}
+                              above {item.includedStaffSeats}-seat cap · {ESTIMATOR_SALES_EMAIL}
+                            </p>
+                          </div>
                         </div>
 
                         <div className="rounded-xl border border-emerald-300/80 bg-emerald-50/70 p-[12px] dark:border-emerald-700/70 dark:bg-emerald-950/50">
@@ -498,11 +603,11 @@ export function PortalSeatRoiCard({
                       <div className="flex flex-wrap items-center justify-between gap-[6px] text-[12px] leading-[17px]">
                         <span className="font-semibold text-zinc-900 dark:text-white">
                           Seat isolation split (
-                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="530" /> users)
+                          <ReservedNumberSlot value={item.totalPeopleCovered} ghost="1000" /> users)
                         </span>
                         <span className="font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">
-                          <ReservedNumberSlot value={item.portalSharePercent} ghost="99" />% outside
-                          paid staff seats
+                          <ReservedNumberSlot value={item.portalSharePercent} ghost="100" />%
+                          outside paid staff seats
                         </span>
                       </div>
 
@@ -523,8 +628,9 @@ export function PortalSeatRoiCard({
                             className="inline-block h-[8px] w-[8px] rounded-full bg-zinc-900 dark:bg-sky-400"
                           />
                           <span>
-                            {item.staffSeats} internal Clerk staff seats (
-                            <ReservedNumberSlot value={item.staffSharePercent} ghost="99" />
+                            <ReservedNumberSlot value={item.staffSeats} ghost="500" /> internal
+                            Clerk staff seats (
+                            <ReservedNumberSlot value={item.staffSharePercent} ghost="100" />
                             %)
                           </span>
                         </span>
@@ -536,7 +642,7 @@ export function PortalSeatRoiCard({
                           <span>
                             <ReservedNumberSlot value={item.clientStakeholders} ghost="500" />{" "}
                             external /portal stakeholders at $0 (
-                            <ReservedNumberSlot value={item.portalSharePercent} ghost="99" />
+                            <ReservedNumberSlot value={item.portalSharePercent} ghost="100" />
                             %)
                           </span>
                         </span>
@@ -588,16 +694,44 @@ export function PortalSeatRoiCard({
                         </p>
                       </div>
 
-                      <p className="text-[12px] leading-[18px] text-zinc-700 dark:text-zinc-300">
-                        <strong className="text-zinc-900 dark:text-white">
-                          {item.staffSeats} modeled staff seats
-                        </strong>{" "}
-                        · fits {item.plan.label}&apos;s{" "}
-                        <strong className="text-zinc-900 dark:text-white">
-                          {item.includedStaffSeats}-seat cap
-                        </strong>
-                        {item.headroomSeats > 0 ? ` (${item.headroomSeats} headroom)` : ""}.
-                      </p>
+                      <div className="grid min-w-0 grid-cols-1 text-[12px] leading-[18px] text-zinc-700 dark:text-zinc-300">
+                        <p
+                          aria-hidden={item.exceedsEnterpriseSeats ? "true" : undefined}
+                          className={`col-start-1 row-start-1 ${
+                            !item.exceedsEnterpriseSeats
+                              ? "visible"
+                              : "invisible pointer-events-none select-none"
+                          }`}
+                        >
+                          <strong className="text-zinc-900 dark:text-white">
+                            <ReservedNumberSlot value={item.staffSeats} ghost="500" /> modeled staff
+                            seats
+                          </strong>{" "}
+                          · fits {item.plan.label}&apos;s{" "}
+                          <strong className="text-zinc-900 dark:text-white">
+                            {item.includedStaffSeats}-seat cap
+                          </strong>
+                          {item.headroomSeats > 0 ? ` (${item.headroomSeats} headroom)` : ""}.
+                        </p>
+                        <p
+                          aria-hidden={!item.exceedsEnterpriseSeats ? "true" : undefined}
+                          className={`col-start-1 row-start-1 ${
+                            item.exceedsEnterpriseSeats
+                              ? "visible"
+                              : "invisible pointer-events-none select-none"
+                          }`}
+                        >
+                          <strong className="text-zinc-900 dark:text-white">
+                            <ReservedNumberSlot value={item.staffSeats} ghost="500" /> modeled staff
+                            seats
+                          </strong>{" "}
+                          · {item.plan.label} {item.includedStaffSeats}-seat base +{" "}
+                          <strong className="text-zinc-900 dark:text-white">
+                            <ReservedNumberSlot value={item.extraSeatsNeeded} ghost="400" /> custom
+                          </strong>{" "}
+                          via {ESTIMATOR_SALES_EMAIL}.
+                        </p>
+                      </div>
 
                       <ul className="space-y-[6px] border-t border-black/[0.06] pt-[10px] text-[12px] leading-[18px] text-zinc-700 dark:border-white/10 dark:text-zinc-300">
                         <li className="flex items-start gap-[8px]">
@@ -661,7 +795,7 @@ export function PortalSeatRoiCard({
             </div>
           </div>
 
-          {/* Row 3: Full-width Partner-Ready Markdown Export strictly OUTSIDE overlap stacks */}
+          {/* Row 3: Full-width Partner-Ready Markdown Export + Shareable Scenario Link strictly OUTSIDE overlap stacks */}
           <div className="mt-[16px] min-w-0">
             <MarkdownExportPanel
               markdown={portalRoiMarkdown}
@@ -672,17 +806,36 @@ export function PortalSeatRoiCard({
               textareaAriaLabel="Partner-ready Client Portal seat-isolation and ROI Markdown summary"
               copiedAnnouncement="Copied partner-ready Markdown Client Portal seat-isolation summary to clipboard."
               manualAnnouncement="Clipboard unavailable. Partner-ready Markdown Client Portal seat-isolation preview opened below for manual copy."
+              shareLink={{
+                url: seatIsolationShareUrl,
+                buttonLabel: "Copy seat-isolation link",
+                copiedButtonLabel: "Copied seat-isolation link",
+                copyAriaLabel: "Copy seat-isolation link",
+                copiedAriaLabel: "Copied seat-isolation link to clipboard",
+                copiedHeaderText: "Copied seat-isolation link",
+                inputAriaLabel:
+                  "Shareable Client Portal seat-isolation scenario URL — press Command+C or Control+C to copy, Escape to hide",
+                copiedAnnouncement:
+                  "Copied shareable Client Portal seat-isolation link to clipboard.",
+                manualAnnouncement:
+                  "Clipboard unavailable. Shareable seat-isolation URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+                helperText:
+                  "Scenario links share only bounded staff seat and Client Portal counts — zero PII.",
+                manualHelpText:
+                  "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical seat-isolation URL, or press Esc to hide.",
+                layout: "wide",
+              }}
               className="bg-[#FCFCF9] dark:bg-zinc-950/70"
             />
           </div>
 
-          {/* Row 4: Attributed Zero-PII ?seats= Bridges into /use-cases/agency-client-portal#portal-preview, /compare#roi-worksheet & /pricing#plan-estimator */}
+          {/* Row 4: Attributed Zero-PII ?seats= Bridges (zero client counts in outbound links) */}
           <div className="mt-[16px] flex flex-col gap-[10px] border-t border-black/[0.06] pt-[14px] dark:border-white/10">
             <p className="text-[12px] leading-[18px] text-zinc-600 dark:text-zinc-300">
               Carry your modeled staff seat count straight into the isolated client view, full stack
-              ROI worksheet, or seat estimator:
+              ROI worksheet, seat estimator, rollout timeline, or readiness inspector:
             </p>
-            <div className="flex flex-col gap-[8px] sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-3">
               <Link
                 to="/use-cases/agency-client-portal"
                 hash="portal-preview"
@@ -711,6 +864,36 @@ export function PortalSeatRoiCard({
               >
                 <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                 <span>Estimate seats on Pricing</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/for-agencies"
+                hash="onboarding-timeline"
+                search={forAgenciesTimelineSearch}
+                className={bridgeLinkClass}
+              >
+                <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Day 1–7 Rollout Timeline</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/docs"
+                hash="migration-checklist"
+                search={docsChecklistSearch}
+                className={bridgeLinkClass}
+              >
+                <ClipboardCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>Launch Readiness Checklist</span>
+                <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/security"
+                hash="security-inspector"
+                search={securityInspectorSearch}
+                className={bridgeLinkClass}
+              >
+                <ShieldCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <span>SSRF &amp; Tenant Inspector</span>
                 <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
               </Link>
             </div>

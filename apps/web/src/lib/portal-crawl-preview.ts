@@ -6,24 +6,33 @@
  * - Modeled faithfully after shipped `/portal`, `/app/portal`, and `/app/audit` data structures.
  */
 
-import { PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
+import { isPlanId, PLAN_ORDER, PLANS, type PlanId } from "../../convex/lib/plans";
 import { buildCsv } from "./export-csv";
 import {
   initialStaffSeatsForPlan,
-  normalizePricingSeatsQuery,
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
+  parseStrictBoundedInt,
   recommendAgencyPlan,
 } from "./plan-estimator";
 import {
   buildMarketingSearch,
+  isPlanAttributionSource,
+  normalizePlanAttributionSource,
   validateStrictPlanSearch,
   type PlanAttributionSource,
 } from "./plan-intent";
 
-export type PortalUseCaseSearch = {
+export type UseCaseDetailSearch = {
   plan?: PlanId;
   src?: PlanAttributionSource;
   seats?: number;
 };
+
+export type PortalUseCaseSearch = UseCaseDetailSearch;
+
+const CONTROL_OR_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+const WHITESPACE_RE = /\s/;
 
 export const PORTAL_PREVIEW_TABS = [
   "shared_findings",
@@ -320,21 +329,81 @@ export function resolvePreviewInitialPlan(selectedPlan?: PlanId | null): PlanId 
   return "pro";
 }
 
+function readSafeOwnProp(obj: unknown, key: string): unknown {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+    return undefined;
+  }
+  try {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) {
+      return undefined;
+    }
+    return (obj as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function isCleanTokenString(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !WHITESPACE_RE.test(value) &&
+    !CONTROL_OR_BIDI_RE.test(value)
+  );
+}
+
 /**
- * Prototype-safe, fail-closed TanStack Router `validateSearch` validator for
- * `/use-cases/agency-client-portal`. Preserves allowlisted `plan` and `src` plus bounded
- * canonical integer `seats` (`1..500`), stripping client counts, locations, tools, spend,
- * PII, arrays, case-variant keys, and prototype-mutating payloads.
+ * Strictly validate a `/use-cases/*?seats=` query value inside
+ * `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` (`1..500`) fail-closed via `parseStrictBoundedInt`.
  */
-export function validatePortalUseCaseSearch(search: Record<string, unknown>): PortalUseCaseSearch {
+export function normalizeUseCaseDetailSeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+function alignUseCaseSeatsWithPlan(
+  validatedSeats: number | null,
+  planId: PlanId | null,
+): number | null {
+  if (validatedSeats === null) return null;
+  if (planId === null) return validatedSeats;
+  return recommendAgencyPlan(validatedSeats).planId === planId
+    ? validatedSeats
+    : initialStaffSeatsForPlan(planId);
+}
+
+/**
+ * Prototype-safe, fail-closed TanStack Router `validateSearch` validator shared across all 6
+ * `/use-cases/*` routes.
+ *
+ * Accepts strictly closed-allowlist `plan` (`starter | pro | enterprise`), `src` (allowlisted
+ * attribution source), and bounded canonical integer `seats` (`1..500`) ONLY — explicitly
+ * dropping `from`, unknown keys, client counts, locations, tools, spend, PII, whitespace-padded
+ * or empty strings, control/bidi/BOM chars, floats, negatives, `-0`, leading zeros, scientific
+ * notation, out-of-range ints, arrays, throwing getters, and prototype-mutating payloads fail-closed.
+ */
+export function validateUseCaseDetailSearch(
+  search: Record<string, unknown>,
+): UseCaseDetailSearch {
   if (!search || typeof search !== "object" || Array.isArray(search)) {
     return {};
   }
-  const base = validateStrictPlanSearch(search);
-  const rawSeats = Object.prototype.hasOwnProperty.call(search, "seats")
-    ? search.seats
-    : undefined;
-  const seats = normalizePricingSeatsQuery(rawSeats);
+  const rawPlan = readSafeOwnProp(search, "plan");
+  const rawSrc = readSafeOwnProp(search, "src");
+  const cleanSubset: Record<string, unknown> = {};
+  if (isCleanTokenString(rawPlan)) {
+    const lowerPlan = rawPlan.toLowerCase();
+    if (isPlanId(lowerPlan)) {
+      cleanSubset.plan = lowerPlan;
+    }
+  }
+  if (isCleanTokenString(rawSrc)) {
+    const lowerSrc = rawSrc.toLowerCase();
+    if (isPlanAttributionSource(lowerSrc)) {
+      cleanSubset.src = lowerSrc;
+    }
+  }
+  const base = validateStrictPlanSearch(cleanSubset);
+  const seats = normalizeUseCaseDetailSeatsQuery(readSafeOwnProp(search, "seats"));
   return {
     ...base,
     ...(seats !== null ? { seats } : {}),
@@ -342,8 +411,43 @@ export function validatePortalUseCaseSearch(search: Record<string, unknown>): Po
 }
 
 /**
- * Prototype-safe builder for `/use-cases/agency-client-portal` TanStack Router search objects
- * carrying ONLY allowlisted `plan`, `src`, and optional bounded integer `seats` (never client counts).
+ * Prototype-safe builder for `/use-cases/*` TanStack Router search objects carrying ONLY
+ * closed-allowlist `plan`, `src`, and tier-aligned bounded integer `seats` (`1..500`).
+ */
+export function buildUseCaseDetailSearch(
+  opts?: {
+    readonly plan?: PlanId | null;
+    readonly src?: PlanAttributionSource | null;
+    readonly seats?: unknown;
+  } | null,
+): UseCaseDetailSearch {
+  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
+    return {};
+  }
+  const rawPlan = readSafeOwnProp(opts, "plan");
+  const rawSrc = readSafeOwnProp(opts, "src");
+  const plan = isPlanId(rawPlan) ? rawPlan : null;
+  const src = normalizePlanAttributionSource(rawSrc);
+  const validatedSeats = normalizeUseCaseDetailSeatsQuery(readSafeOwnProp(opts, "seats"));
+  const alignedSeats = alignUseCaseSeatsWithPlan(validatedSeats, plan);
+  const base = buildMarketingSearch(plan, src);
+  return {
+    ...base,
+    ...(alignedSeats !== null ? { seats: alignedSeats } : {}),
+  };
+}
+
+/**
+ * Backward-compatible alias for `/use-cases/agency-client-portal` delegating directly to
+ * `validateUseCaseDetailSearch`.
+ */
+export function validatePortalUseCaseSearch(search: Record<string, unknown>): PortalUseCaseSearch {
+  return validateUseCaseDetailSearch(search);
+}
+
+/**
+ * Backward-compatible alias for `/use-cases/agency-client-portal` delegating directly to
+ * `buildUseCaseDetailSearch`.
  */
 export function buildPortalUseCaseSearch(
   opts?: {
@@ -352,28 +456,11 @@ export function buildPortalUseCaseSearch(
     readonly seats?: unknown;
   } | null,
 ): PortalUseCaseSearch {
-  if (!opts || typeof opts !== "object" || Array.isArray(opts)) {
-    return {};
-  }
-  const record = opts as Record<string, unknown>;
-  const rawPlan = Object.prototype.hasOwnProperty.call(record, "plan") ? record.plan : undefined;
-  const rawSrc = Object.prototype.hasOwnProperty.call(record, "src") ? record.src : undefined;
-  const rawSeats = Object.prototype.hasOwnProperty.call(record, "seats")
-    ? record.seats
-    : undefined;
-  const base = buildMarketingSearch(
-    rawPlan as PlanId | null | undefined,
-    rawSrc as PlanAttributionSource | null | undefined,
-  );
-  const seats = normalizePricingSeatsQuery(rawSeats);
-  return {
-    ...base,
-    ...(seats !== null ? { seats } : {}),
-  };
+  return buildUseCaseDetailSearch(opts);
 }
 
 /**
- * Reconcile carried `?seats=` with the user's selected tier inside `PortalCrawlPreviewWidget`
+ * Reconcile carried `?seats=` with the user's selected tier inside workflow preview widgets
  * so switching tiers never forwards a stale seat count that contradicts `/pricing` or `/compare`.
  * Returns `null` when no valid `initialSeats` was supplied.
  */
@@ -381,7 +468,7 @@ export function resolvePortalPreviewForwardedSeats(
   initialSeats: unknown,
   chosenPlan: PlanId,
 ): number | null {
-  const safeSeats = normalizePricingSeatsQuery(initialSeats);
+  const safeSeats = normalizeUseCaseDetailSeatsQuery(initialSeats);
   if (safeSeats === null) return null;
   if (recommendAgencyPlan(safeSeats).planId === chosenPlan) {
     return safeSeats;

@@ -13,8 +13,18 @@ import {
 } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import type { MarketingAuthState } from "@/lib/marketing-auth";
-import { buildMarketingSearch, type PlanAttributionSource } from "@/lib/plan-intent";
-import { formatWorkflowPreviewMarkdown } from "@/lib/workflow-preview-export";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
+import {
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
+} from "@/lib/plan-intent";
+import {
+  buildUseCaseDetailBridgeSearches,
+  buildWorkflowBriefShareUrl,
+  formatWorkflowPreviewMarkdown,
+  normalizeUseCaseDetailSeatsQuery,
+  type WorkflowPreviewExportId,
+} from "@/lib/workflow-preview-export";
 import {
   AEO_CRAWL_MODES,
   AEO_PREVIEW_TAB_SPECS,
@@ -65,27 +75,55 @@ const ROLE_LENS_LABELS: Record<SurfaceRoleLensId, string> = {
 
 function AeoSurfacesPlanCtaBar({
   auth,
+  kind,
   chosenPlan,
+  initialSeats,
   activePlan,
   hasActiveSubscription,
   attributionSource,
   secondaryTarget,
   workflowBriefMarkdown,
   textareaAriaLabel,
+  shareInputAriaLabel,
   onPlanSelect,
 }: {
   auth: MarketingAuthState;
+  kind: Extract<WorkflowPreviewExportId, "aeo-preview" | "surfaces-preview">;
   chosenPlan: PlanId;
+  initialSeats: number | null;
   activePlan: PlanId | null;
   hasActiveSubscription: boolean;
   attributionSource: PlanAttributionSource;
   secondaryTarget: "docs" | "security";
   workflowBriefMarkdown: string;
   textareaAriaLabel: string;
+  shareInputAriaLabel: string;
   onPlanSelect: (planId: PlanId) => void;
 }) {
   const selectedPlanSpec = PLANS[chosenPlan];
-  const ctaSearch = buildMarketingSearch(chosenPlan, attributionSource);
+  const {
+    ctaSearch,
+    cliBuilderSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    securityInspectorSearch,
+    forwardedSeats,
+  } = buildUseCaseDetailBridgeSearches({
+    kind,
+    planId: chosenPlan,
+    src: attributionSource,
+    seats: initialSeats,
+  });
+  const briefShareUrl = useMemo(
+    () =>
+      buildWorkflowBriefShareUrl({
+        kind,
+        plan: chosenPlan,
+        seats: forwardedSeats,
+        src: attributionSource,
+      }),
+    [kind, chosenPlan, forwardedSeats, attributionSource],
+  );
 
   function resolveCtaLabel(planId: PlanId): string {
     const plan = PLANS[planId];
@@ -195,18 +233,28 @@ function AeoSurfacesPlanCtaBar({
           )}
 
           {secondaryTarget === "docs" ? (
-            <Link to="/docs" search={ctaSearch} className={secondaryCtaClass}>
+            <Link to="/docs" search={cliBuilderSearch} className={secondaryCtaClass}>
               Read Local Agent Quickstart{" "}
               <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
             </Link>
           ) : (
-            <Link to="/security" search={ctaSearch} className={secondaryCtaClass}>
+            <Link
+              to="/security"
+              hash="security-inspector"
+              search={securityInspectorSearch}
+              className={secondaryCtaClass}
+            >
               Inspect Security Architecture{" "}
               <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
             </Link>
           )}
 
-          <Link to="/pricing" search={ctaSearch} className={secondaryCtaClass}>
+          <Link
+            to="/pricing"
+            hash="plan-estimator"
+            search={pricingEstimatorSearch}
+            className={secondaryCtaClass}
+          >
             Compare {selectedPlanSpec.label} on Pricing{" "}
             <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
           </Link>
@@ -216,7 +264,7 @@ function AeoSurfacesPlanCtaBar({
           <Link
             to="/compare"
             hash="roi-worksheet"
-            search={ctaSearch}
+            search={compareRoiSearch}
             className="inline-flex min-h-[44px] max-w-full items-center gap-[6px] px-0 text-left text-[13px] font-semibold leading-[18px] text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] sm:text-[14px] sm:leading-[20px] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
           >
             <Calculator className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -239,6 +287,23 @@ function AeoSurfacesPlanCtaBar({
           textareaAriaLabel={textareaAriaLabel}
           copiedAnnouncement="Copied partner-ready Markdown workflow brief to clipboard."
           manualAnnouncement="Clipboard unavailable. Partner-ready Markdown workflow brief preview opened below for manual copy."
+          shareLink={{
+            url: briefShareUrl,
+            buttonLabel: "Copy workflow brief link",
+            copiedButtonLabel: "Copied workflow brief link",
+            copyAriaLabel: "Copy workflow brief link",
+            copiedAriaLabel: "Copied workflow brief link to clipboard",
+            copiedHeaderText: "Copied brief link",
+            inputAriaLabel: shareInputAriaLabel,
+            copiedAnnouncement: "Copied shareable workflow brief link to clipboard.",
+            manualAnnouncement:
+              "Clipboard unavailable. Shareable workflow brief URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+            helperText:
+              "Brief links share only allowlisted tier and optional staff seat count — zero PII.",
+            manualHelpText:
+              "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical workflow brief URL, or press Esc to hide.",
+            layout: "wide",
+          }}
         />
       </div>
     </div>
@@ -251,37 +316,67 @@ function AeoSurfacesPlanCtaBar({
 export function AeoAuditPreviewWidget({
   auth,
   selectedPlan = null,
+  initialSeats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "use_case_aeo_preview",
+  incomingAttributionSource = null,
+  genericHubSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  initialSeats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
+  const safeInitialSeats = normalizeUseCaseDetailSeatsQuery(initialSeats);
   const [activeTab, setActiveTab] = useState<AeoPreviewTabId>("aeo_signals");
   const [crawlMode, setCrawlMode] = useState<AeoCrawlModeId>("cwv");
   const [category, setCategory] = useState<AeoSignalCategoryId>("all");
   const [taskPromoted, setTaskPromoted] = useState(false);
   const [schemaShared, setSchemaShared] = useState(false);
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
-    resolveAeoSurfacesPreviewPlan(selectedPlan),
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : resolveAeoSurfacesPreviewPlan(selectedPlan),
   );
   const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
-    if (selectedPlan !== prevSelectedPlanRef.current) {
+    if (
+      selectedPlan !== prevSelectedPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current
+    ) {
       prevSelectedPlanRef.current = selectedPlan;
-      setChosenPlan(resolveAeoSurfacesPreviewPlan(selectedPlan));
+      prevInitialSeatsRef.current = safeInitialSeats;
+      setChosenPlan(
+        safeInitialSeats !== null
+          ? recommendAgencyPlan(safeInitialSeats).planId
+          : resolveAeoSurfacesPreviewPlan(selectedPlan),
+      );
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, safeInitialSeats]);
+
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const { forwardedSeats } = buildUseCaseDetailBridgeSearches({
+    kind: "aeo-preview",
+    planId: chosenPlan,
+    src: effectiveAttributionSource,
+    seats: safeInitialSeats,
+  });
 
   const matchingSignalsCount = useMemo(
     () => PREVIEW_AEO_SIGNAL_ROWS.filter((row) => doesAeoSignalMatchCategory(row, category)).length,
@@ -305,8 +400,9 @@ export function AeoAuditPreviewWidget({
         taskPromoted,
         schemaShared,
         planId: chosenPlan,
+        seats: forwardedSeats,
       }),
-    [activeTab, crawlMode, category, taskPromoted, schemaShared, chosenPlan],
+    [activeTab, crawlMode, category, taskPromoted, schemaShared, chosenPlan, forwardedSeats],
   );
 
   function focusTabAt(nextIndex: number) {
@@ -810,13 +906,16 @@ export function AeoAuditPreviewWidget({
 
           <AeoSurfacesPlanCtaBar
             auth={auth}
+            kind="aeo-preview"
             chosenPlan={chosenPlan}
+            initialSeats={safeInitialSeats}
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
-            attributionSource={attributionSource}
+            attributionSource={effectiveAttributionSource}
             secondaryTarget="docs"
             workflowBriefMarkdown={workflowBriefMarkdown}
             textareaAriaLabel="Partner-ready AEO and AI-Search Audit workflow Markdown brief"
+            shareInputAriaLabel="Shareable AEO and AI-Search Audit workflow brief URL — press Command+C or Control+C to copy, Escape to hide"
             onPlanSelect={handlePlanSelect}
           />
         </div>
@@ -835,25 +934,35 @@ export function AeoAuditPreviewWidget({
 export function MultiSurfacePreviewWidget({
   auth,
   selectedPlan = null,
+  initialSeats = null,
   activePlan = null,
   hasActiveSubscription = false,
   attributionSource = "use_case_surfaces_preview",
+  incomingAttributionSource = null,
+  genericHubSource = null,
   className = "",
 }: {
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  initialSeats?: number | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
   attributionSource?: PlanAttributionSource;
+  incomingAttributionSource?: PlanAttributionSource | null;
+  genericHubSource?: PlanAttributionSource | null;
   className?: string;
 }) {
   const baseId = useId();
+  const safeInitialSeats = normalizeUseCaseDetailSeatsQuery(initialSeats);
   const [activeTab, setActiveTab] = useState<SurfacesPreviewTabId>("web_cockpit");
   const [roleLens, setRoleLens] = useState<SurfaceRoleLensId>("admin");
   const [chosenPlan, setChosenPlan] = useState<PlanId>(() =>
-    resolveAeoSurfacesPreviewPlan(selectedPlan),
+    safeInitialSeats !== null
+      ? recommendAgencyPlan(safeInitialSeats).planId
+      : resolveAeoSurfacesPreviewPlan(selectedPlan),
   );
   const prevSelectedPlanRef = useRef<PlanId | null>(selectedPlan);
+  const prevInitialSeatsRef = useRef<number | null>(safeInitialSeats);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [liveStatus, setLiveStatus] = useState("");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -861,11 +970,19 @@ export function MultiSurfacePreviewWidget({
   const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (selectedPlan !== prevSelectedPlanRef.current) {
+    if (
+      selectedPlan !== prevSelectedPlanRef.current ||
+      safeInitialSeats !== prevInitialSeatsRef.current
+    ) {
       prevSelectedPlanRef.current = selectedPlan;
-      setChosenPlan(resolveAeoSurfacesPreviewPlan(selectedPlan));
+      prevInitialSeatsRef.current = safeInitialSeats;
+      setChosenPlan(
+        safeInitialSeats !== null
+          ? recommendAgencyPlan(safeInitialSeats).planId
+          : resolveAeoSurfacesPreviewPlan(selectedPlan),
+      );
     }
-  }, [selectedPlan]);
+  }, [selectedPlan, safeInitialSeats]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -878,6 +995,18 @@ export function MultiSurfacePreviewWidget({
     };
   }, []);
 
+  const effectiveAttributionSource = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    attributionSource,
+    genericHubSource,
+  );
+  const { forwardedSeats } = buildUseCaseDetailBridgeSearches({
+    kind: "surfaces-preview",
+    planId: chosenPlan,
+    src: effectiveAttributionSource,
+    seats: safeInitialSeats,
+  });
+
   const allowedRoleCount = useMemo(
     () => COCKPIT_ROLE_PERMISSIONS.filter((r) => isPermissionAllowedForRole(r, roleLens)).length,
     [roleLens],
@@ -889,8 +1018,9 @@ export function MultiSurfacePreviewWidget({
         activeTab,
         roleLens,
         planId: chosenPlan,
+        seats: forwardedSeats,
       }),
-    [activeTab, roleLens, chosenPlan],
+    [activeTab, roleLens, chosenPlan, forwardedSeats],
   );
 
   function focusTabAt(nextIndex: number) {
@@ -1440,13 +1570,16 @@ export function MultiSurfacePreviewWidget({
 
           <AeoSurfacesPlanCtaBar
             auth={auth}
+            kind="surfaces-preview"
             chosenPlan={chosenPlan}
+            initialSeats={safeInitialSeats}
             activePlan={activePlan}
             hasActiveSubscription={hasActiveSubscription}
-            attributionSource={attributionSource}
+            attributionSource={effectiveAttributionSource}
             secondaryTarget="security"
             workflowBriefMarkdown={workflowBriefMarkdown}
             textareaAriaLabel="Partner-ready Multi-Surface Agency Operations workflow Markdown brief"
+            shareInputAriaLabel="Shareable Multi-Surface Agency Operations workflow brief URL — press Command+C or Control+C to copy, Escape to hide"
             onPlanSelect={handlePlanSelect}
           />
         </div>

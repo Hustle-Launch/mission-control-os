@@ -187,6 +187,9 @@ describe("security-headers middleware helpers", () => {
 
   test("/pricing, /for-agencies, /use-cases*, /compare*, /docs, and /security SSR 200 emit index/follow on canonical, noindex on preview & 404, and private/no-store on Clerk cookies, Authorization, or __clerk* params", () => {
     for (const path of [
+      "/",
+      "/?seats=18&clients=45",
+      "/?seats=18&clients=45&src=compare",
       "/pricing",
       "/pricing?plan=pro",
       "/pricing?seats=12&clients=40",
@@ -200,7 +203,9 @@ describe("security-headers middleware helpers", () => {
       "/use-cases?goal=seo_aeo",
       "/use-cases?goal=seo_aeo&plan=pro&src=home",
       "/use-cases/local-seo-audits",
+      "/use-cases/local-seo-audits?plan=enterprise&seats=25",
       "/use-cases/aeo-and-ai-search-audits",
+      "/use-cases/aeo-and-ai-search-audits?plan=pro&seats=10",
       "/use-cases/agency-client-portal",
       "/use-cases/agency-client-portal?seats=30&plan=enterprise&src=home",
       "/use-cases/dual-agency-and-client-crm",
@@ -845,6 +850,67 @@ describe("security-headers middleware helpers", () => {
       ),
     ).toBe(false);
     expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45", { method: "HEAD" }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45&__clerk_ticket=tok_123"),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45", { method: "POST" }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits?plan=enterprise&seats=25"),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits?plan=pro&seats=10&src=use_case_aeo_preview",
+          { method: "HEAD" },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/local-seo-audits?plan=enterprise&seats=25&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits?plan=enterprise&seats=25", {
+          method: "POST",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request("https://mc.hustlelaunch.com/use-cases/local-seo-audits?plan=enterprise&seats=25", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/?__clerk_handshake=abc")),
     ).toBe(false);
     expect(
@@ -1031,6 +1097,30 @@ describe("security-headers middleware helpers", () => {
         new Request(
           "https://mc.hustlelaunch.com//evil.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12",
         ),
+      ),
+    ).toBeNull();
+
+    const useCaseDetailSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/use-cases/local-seo-audits/?plan=enterprise&seats=25",
+      ),
+    );
+    expect(useCaseDetailSlash).not.toBeNull();
+    expect(useCaseDetailSlash!.status).toBe(301);
+    expect(useCaseDetailSlash!.headers.get("Location")).toBe(
+      "/use-cases/local-seo-audits?plan=enterprise&seats=25",
+    );
+    expect(useCaseDetailSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/use-cases/local-seo-audits/?plan=enterprise&seats=25&__clerk_ticket=tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/?seats=18&clients=45"),
       ),
     ).toBeNull();
 

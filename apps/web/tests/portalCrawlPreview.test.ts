@@ -275,8 +275,8 @@ describe("Interactive pure-client Client Portal & Local Crawl Preview logic", ()
       new URL("../src/routes/use-cases_.agency-client-portal.tsx", import.meta.url),
       "utf8",
     );
-    expect(portalUseCaseRouteSrc).toContain("validateSearch: validatePortalUseCaseSearch");
-    expect(portalUseCaseRouteSrc).toContain("validatePortalUseCaseSearch(Route.useSearch()");
+    expect(portalUseCaseRouteSrc).toContain("validateSearch: validateUseCaseDetailSearch");
+    expect(portalUseCaseRouteSrc).toContain("validateUseCaseDetailSearch(Route.useSearch()");
     expect(portalUseCaseRouteSrc).toContain("initialSeats={search.seats ?? null}");
     expect(portalUseCaseRouteSrc).toContain("incomingAttributionSource={search.src ?? null}");
     expect(portalUseCaseRouteSrc).toContain('genericHubSource="use_case_client_portal"');

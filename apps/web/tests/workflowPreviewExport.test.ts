@@ -1,16 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
+import { USE_CASE_LIST } from "../src/lib/marketing-content";
 import {
+  buildUseCaseDetailBridgeSearches,
+  buildUseCaseDetailSearch,
+  buildWorkflowBriefShareUrl,
+  DEFAULT_USE_CASE_DETAIL_SLUG,
   DEFAULT_WORKFLOW_PREVIEW_EXPORT_ID,
   formatWorkflowPreviewMarkdown,
+  isUseCaseDetailSlug,
   isWorkflowPreviewExportId,
+  normalizeUseCaseDetailSeatsQuery,
+  normalizeUseCaseDetailSlug,
   normalizeWorkflowPreviewExportId,
+  resolveUseCaseSlugForExportKind,
+  resolveWorkflowExportKindForSlug,
   sanitizeWorkflowPreviewMarkdownText,
+  USE_CASE_DETAIL_SLUGS,
+  validateUseCaseDetailSearch,
+  WORKFLOW_EXPORT_KIND_BY_SLUG,
   WORKFLOW_PREVIEW_EXPORT_IDS,
+  WORKFLOW_PREVIEW_ORIGIN,
+  WORKFLOW_SLUG_BY_EXPORT_KIND,
 } from "../src/lib/workflow-preview-export";
 
-const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
 const HTML_TAG_RE = /<[a-z!/]|<\/?[a-z][^>]*>/i;
 const INLINE_ANGLE_RE = /<|(?:^|[^^])(?<=.)>/m;
 const MD_LINK_RE = /\[[^\]]*\]\([^)]*\)/;
@@ -67,6 +82,16 @@ function assertSafeWorkflowMarkdown(md: string) {
       md,
     ),
   ).toBe(false);
+  // Attribution params (src / from) must NEVER appear in exported Markdown URLs
+  expect(/[?&](?:src|from)=/i.test(md)).toBe(false);
+  const reopenMatch = md.match(
+    /^- Reopen this workflow brief: (https:\/\/mc\.hustlelaunch\.com\/use-cases\/[a-z0-9-]+(?:\?[^\s#]+)?#[a-z0-9-]+)$/m,
+  );
+  expect(reopenMatch).not.toBeNull();
+  const reopenUrl = new URL(reopenMatch![1]!);
+  for (const key of reopenUrl.searchParams.keys()) {
+    expect(["plan", "seats"].includes(key)).toBe(true);
+  }
   for (const brand of COMPETITOR_BRANDS) {
     expect(md.toLowerCase()).not.toContain(brand);
   }
@@ -138,6 +163,246 @@ describe("Shared zero-PII partner-ready Markdown export across all 6 workflow pr
         "Click [evil](https://evil.example)\r\n\t\x00\u2028\u202e<script>alert(1)</script>",
       ),
     ).toBe("Click [evil] (https://evil.example) (script)alert(1)(/script)");
+    expect(
+      sanitizeWorkflowPreviewMarkdownText(
+        "Smuggled -\x00> <\u202e200 [link]\ufeff(https://evil.example)",
+      ),
+    ).toBe("Smuggled → under 200 [link] (https://evil.example)");
+  });
+
+  test("validates /use-cases/* search fail-closed, round-trips share URLs across all 6 slugs, and builds attributed ?seats= bridges while keeping auth & cli-builder seats-free", () => {
+    expect(WORKFLOW_PREVIEW_ORIGIN).toBe("https://mc.hustlelaunch.com");
+    expect(USE_CASE_DETAIL_SLUGS).toEqual(USE_CASE_LIST.map((item) => item.slug));
+    expect(DEFAULT_USE_CASE_DETAIL_SLUG).toBe("local-seo-audits");
+    expect(WORKFLOW_EXPORT_KIND_BY_SLUG.size).toBe(6);
+    expect(WORKFLOW_SLUG_BY_EXPORT_KIND.size).toBe(6);
+
+    for (const spec of USE_CASE_LIST) {
+      expect(isUseCaseDetailSlug(spec.slug)).toBe(true);
+      expect(normalizeUseCaseDetailSlug(` ${spec.slug.toUpperCase()} `)).toBe(spec.slug);
+      const kind = resolveWorkflowExportKindForSlug(spec.slug);
+      expect(resolveUseCaseSlugForExportKind(kind)).toBe(spec.slug);
+
+      const shareUrl = buildWorkflowBriefShareUrl({
+        slug: spec.slug,
+        plan: "pro",
+        seats: 12,
+        src: spec.attributionSource,
+      });
+      const parsed = new URL(shareUrl);
+      expect(parsed.origin).toBe("https://mc.hustlelaunch.com");
+      expect(parsed.pathname).toBe(spec.path);
+      expect(parsed.hash).toBe(`#${kind}`);
+      expect(validateUseCaseDetailSearch(Object.fromEntries(parsed.searchParams))).toEqual({
+        plan: "pro",
+        seats: 12,
+        src: spec.attributionSource,
+      });
+
+      const mdWithSeats = formatWorkflowPreviewMarkdown({
+        kind,
+        planId: "pro",
+        seats: 12,
+      });
+      assertSafeWorkflowMarkdown(mdWithSeats);
+      expect(mdWithSeats).toContain(
+        `- Reopen this workflow brief: https://mc.hustlelaunch.com${spec.path}?plan=pro&seats=12#${kind}`,
+      );
+    }
+
+    // Preserves >100 seats on Enterprise; aligns mismatched seats to selected tier default
+    expect(
+      buildWorkflowBriefShareUrl({
+        kind: "aeo-preview",
+        plan: "enterprise",
+        seats: 120,
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/use-cases/aeo-and-ai-search-audits?plan=enterprise&seats=120#aeo-preview",
+    );
+    expect(
+      buildWorkflowBriefShareUrl({
+        kind: "portal-preview",
+        plan: "starter",
+        seats: 35,
+      }),
+    ).toBe(
+      "https://mc.hustlelaunch.com/use-cases/agency-client-portal?plan=starter&seats=3#portal-preview",
+    );
+    expect(
+      buildUseCaseDetailSearch({
+        plan: "starter",
+        src: "use_case_seo_audits",
+        seats: 35,
+      }),
+    ).toEqual({
+      plan: "starter",
+      src: "use_case_seo_audits",
+      seats: 3,
+    });
+
+    // Strict fail-closed rejection of invalid, whitespace, control/bidi/BOM, array, URL, email, throwing getter, and prototype payloads
+    expect(normalizeUseCaseDetailSeatsQuery(1)).toBe(1);
+    expect(normalizeUseCaseDetailSeatsQuery("25")).toBe(25);
+    expect(normalizeUseCaseDetailSeatsQuery(500)).toBe(500);
+    expect(
+      validateUseCaseDetailSearch({
+        plan: "PRO",
+        src: "USE_CASE_AEO_AUDITS",
+        seats: "10",
+        from: "home",
+        evil: "javascript:alert(1)",
+        email: "owner@agency.com",
+      }),
+    ).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+
+    for (const badSearch of [
+      { from: "use_case_seo_audits" },
+      { plan: "" },
+      { plan: "   " },
+      { plan: " pro " },
+      { plan: "pro\n" },
+      { plan: "pro\x00" },
+      { plan: "pro\ufeff" },
+      { plan: "pro\u202e" },
+      { plan: "__proto__" },
+      { plan: "constructor" },
+      { plan: "prototype" },
+      { plan: "toString" },
+      { plan: ["pro"] },
+      { src: "" },
+      { src: "   " },
+      { src: " home " },
+      { src: "home\n" },
+      { src: "owner@agency.com" },
+      { src: "http://169.254.169.254" },
+      { src: "__proto__" },
+      { src: ["home"] },
+      { seats: 0 },
+      { seats: -0 },
+      { seats: -5 },
+      { seats: 501 },
+      { seats: 9999 },
+      { seats: 12.5 },
+      { seats: "12.5" },
+      { seats: "012" },
+      { seats: "1e2" },
+      { seats: "+12" },
+      { seats: " 12 " },
+      { seats: "12\n" },
+      { seats: "" },
+      { seats: "   " },
+      { seats: ["12"] },
+      { seats: "__proto__" },
+      { seats: "http://169.254.169.254" },
+    ]) {
+      expect(validateUseCaseDetailSearch(badSearch)).toEqual({});
+    }
+
+    const protoSearch = JSON.parse(
+      '{"__proto__":{"plan":"enterprise","seats":35,"src":"home","polluted":true},"constructor":"bad","prototype":"bad","toString":"bad","plan":"__proto__","seats":"9999","evil":"javascript:alert(1)"}',
+    ) as Record<string, unknown>;
+    const sanitized = validateUseCaseDetailSearch(protoSearch);
+    expect(sanitized).toEqual({});
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect((sanitized as { polluted?: unknown }).polluted).toBeUndefined();
+
+    const throwingSearch = Object.defineProperty({}, "seats", {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    });
+    expect(validateUseCaseDetailSearch(throwingSearch)).toEqual({});
+    expect(validateUseCaseDetailSearch(null as never)).toEqual({});
+    expect(validateUseCaseDetailSearch([] as never)).toEqual({});
+
+    // Hostile share-URL inputs emit clean hash URL with zero dangling "?"
+    expect(buildWorkflowBriefShareUrl(protoSearch)).toBe(
+      "https://mc.hustlelaunch.com/use-cases/local-seo-audits#crawl-preview",
+    );
+    expect(buildWorkflowBriefShareUrl(null)).toBe(
+      "https://mc.hustlelaunch.com/use-cases/local-seo-audits#crawl-preview",
+    );
+    expect(normalizeWorkflowPreviewExportId("portal-preview\ufeff")).toBe("crawl-preview");
+    expect(normalizeUseCaseDetailSlug("agency-client-portal\u202e")).toBe("local-seo-audits");
+
+    // Outbound bridge searches carry ?seats= everywhere intended while keeping auth, cli-builder & /use-cases hub seats-free
+    const bridges = buildUseCaseDetailBridgeSearches({
+      slug: "aeo-and-ai-search-audits",
+      planId: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+      goalId: "seo_aeo",
+    });
+    expect(bridges.effectivePlan).toBe("pro");
+    expect(bridges.forwardedSeats).toBe(10);
+    expect(bridges.ctaSearch).toEqual({ plan: "pro", src: "use_case_aeo_audits" });
+    expect("seats" in bridges.ctaSearch).toBe(false);
+    expect(bridges.cliBuilderSearch).toEqual({ plan: "pro", src: "use_case_aeo_audits" });
+    expect("seats" in bridges.cliBuilderSearch).toBe(false);
+    expect(bridges.useCasesHubSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      goal: "seo_aeo",
+    });
+    expect("seats" in bridges.useCasesHubSearch).toBe(false);
+    expect(bridges.pricingEstimatorSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.compareDetailSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.forAgenciesTimelineSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.forAgenciesStackSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.docsChecklistSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.securityInspectorSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+    expect(bridges.siblingUseCaseSearch).toEqual({
+      plan: "pro",
+      src: "use_case_aeo_audits",
+      seats: 10,
+    });
+
+    // Clean no-query load preserves plan-free and seats-free defaults
+    const clean = buildUseCaseDetailBridgeSearches({
+      slug: "local-seo-audits",
+      src: "use_case_seo_audits",
+    });
+    expect(clean.effectivePlan).toBeNull();
+    expect(clean.forwardedSeats).toBeNull();
+    expect(clean.ctaSearch).toEqual({ src: "use_case_seo_audits" });
+    expect(clean.pricingEstimatorSearch).toEqual({ src: "use_case_seo_audits" });
+    expect(clean.docsChecklistSearch).toEqual({ src: "use_case_seo_audits" });
+    expect(clean.securityInspectorSearch).toEqual({ src: "use_case_seo_audits" });
   });
 
   test("#crawl-preview and #portal-preview export distinct route-accurate briefs reflecting tabs, filters, and PLANS tiers", () => {
@@ -490,10 +755,45 @@ describe("Shared zero-PII partner-ready Markdown export across all 6 workflow pr
       const src = readFileSync(new URL(widgetPath, import.meta.url), "utf8");
       expect(src).toContain("MarkdownExportPanel");
       expect(src).toContain("formatWorkflowPreviewMarkdown");
+      expect(src).toContain("buildWorkflowBriefShareUrl");
       expect(src).toContain('copyButtonLabel="Copy workflow brief"');
       expect(src).toContain('copyAriaLabel="Copy workflow brief — Markdown"');
       expect(src).toContain('copiedAriaLabel="Copied brief — Markdown"');
+      expect(src).toContain('buttonLabel: "Copy workflow brief link"');
+      expect(src).toContain('copiedButtonLabel: "Copied workflow brief link"');
+      expect(src).toContain('copyAriaLabel: "Copy workflow brief link"');
+      expect(src).toContain('copiedAriaLabel: "Copied workflow brief link to clipboard"');
       expect(src).toContain("prevSelectedPlanRef");
+      expect(src).toContain("prevInitialSeatsRef");
+    }
+
+    const useCaseDetailSrc = readFileSync(
+      new URL("../src/components/marketing/use-case-detail-view.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(useCaseDetailSrc).toContain("buildUseCaseDetailBridgeSearches");
+    expect(useCaseDetailSrc).toContain('hash="migration-checklist"');
+    expect(useCaseDetailSrc).toContain('hash="security-inspector"');
+    expect(useCaseDetailSrc).toContain("Launch Readiness Checklist");
+    expect(useCaseDetailSrc).toContain("SSRF &amp; Tenant Inspector");
+    expect(useCaseDetailSrc).toContain("hasConfiguredDetailQuery");
+
+    for (const routeFile of [
+      "../src/routes/use-cases_.local-seo-audits.tsx",
+      "../src/routes/use-cases_.aeo-and-ai-search-audits.tsx",
+      "../src/routes/use-cases_.agency-client-portal.tsx",
+      "../src/routes/use-cases_.dual-agency-and-client-crm.tsx",
+      "../src/routes/use-cases_.social-approvals-and-reporting.tsx",
+      "../src/routes/use-cases_.multi-surface-agency-operations.tsx",
+    ]) {
+      const routeSrc = readFileSync(new URL(routeFile, import.meta.url), "utf8");
+      expect(routeSrc).toContain("validateSearch: validateUseCaseDetailSearch");
+      expect(routeSrc).toContain("validateUseCaseDetailSearch(Route.useSearch()");
+      expect(routeSrc).toContain("seats={search.seats ?? null}");
+      expect(routeSrc).toContain("initialSeats={search.seats ?? null}");
+      expect(routeSrc).toContain("incomingAttributionSource={search.src ?? null}");
+      expect(routeSrc).toContain("genericHubSource=");
+      expect(routeSrc).toContain("path: SPEC.path");
     }
   });
 });

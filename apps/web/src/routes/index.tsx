@@ -8,6 +8,7 @@ import { FaqSection } from "@/components/marketing/faq-section";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { LANDING_FAQS } from "@/lib/marketing-content";
 import { buildMarketingSearch } from "@/lib/plan-intent";
+import { validateHomepageSearch } from "@/lib/portal-seat-roi";
 import {
   buildLandingJsonLd,
   DEFAULT_OG_IMAGE_ALT,
@@ -46,6 +47,7 @@ const WorldStage = lazy(() =>
 const LANDING_JSON_LD = buildLandingJsonLd();
 
 export const Route = createFileRoute("/")({
+  validateSearch: validateHomepageSearch,
   head: () =>
     publicPageHead({
       title: "Mission Control OS — Local SEO & Digital Agency Operating System",
@@ -170,6 +172,9 @@ const WORKFLOW_PROOF = [
 ];
 
 function Landing() {
+  // Re-validate through validateHomepageSearch so rejected query keys from __root's
+  // parentSearch merge can never leak into route state (without touching Clerk callbacks).
+  const search = validateHomepageSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { isReadySignedIn, needsAgencySetup } = auth;
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(isReadySignedIn);
@@ -730,9 +735,13 @@ function Landing() {
 
         <PortalSeatRoiCard
           auth={auth}
+          initialPlan={search.plan ?? null}
+          initialSeats={search.seats ?? null}
+          initialClients={search.clients ?? null}
           activePlan={activePlan}
           hasActiveSubscription={hasActiveSubscription}
           attributionSource="home"
+          incomingAttributionSource={search.src ?? null}
         />
 
         <section

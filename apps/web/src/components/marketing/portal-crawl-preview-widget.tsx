@@ -14,7 +14,10 @@ import {
   resolveWidgetAttributionSource,
   type PlanAttributionSource,
 } from "@/lib/plan-intent";
-import { formatWorkflowPreviewMarkdown } from "@/lib/workflow-preview-export";
+import {
+  buildWorkflowBriefShareUrl,
+  formatWorkflowPreviewMarkdown,
+} from "@/lib/workflow-preview-export";
 import {
   buildPortalSharedFindingsCsv,
   doesFindingMatchFilter,
@@ -156,17 +159,6 @@ export function PortalCrawlPreviewWidget({
       PREVIEW_SHARED_FINDINGS.filter((row) => doesFindingMatchFilter(row, severityFilter)).length,
     [severityFilter],
   );
-  const workflowBriefMarkdown = useMemo(
-    () =>
-      formatWorkflowPreviewMarkdown({
-        kind: sectionId,
-        activeTab,
-        severityFilter,
-        planId: chosenPlan,
-      }),
-    [sectionId, activeTab, severityFilter, chosenPlan],
-  );
-
   const selectedPlanSpec = PLANS[chosenPlan];
   const effectiveAttributionSource = resolveWidgetAttributionSource(
     incomingAttributionSource,
@@ -185,6 +177,27 @@ export function PortalCrawlPreviewWidget({
     effectiveAttributionSource,
     null,
     forwardedSeats !== null ? { seats: forwardedSeats } : null,
+  );
+  const briefShareUrl = useMemo(
+    () =>
+      buildWorkflowBriefShareUrl({
+        kind: sectionId,
+        plan: chosenPlan,
+        seats: forwardedSeats,
+        src: effectiveAttributionSource,
+      }),
+    [sectionId, chosenPlan, forwardedSeats, effectiveAttributionSource],
+  );
+  const workflowBriefMarkdown = useMemo(
+    () =>
+      formatWorkflowPreviewMarkdown({
+        kind: sectionId,
+        activeTab,
+        severityFilter,
+        planId: chosenPlan,
+        seats: forwardedSeats,
+      }),
+    [sectionId, activeTab, severityFilter, chosenPlan, forwardedSeats],
   );
 
   function resolveCtaLabel(planId: PlanId): string {
@@ -781,6 +794,26 @@ export function PortalCrawlPreviewWidget({
                 }
                 copiedAnnouncement="Copied partner-ready Markdown workflow brief to clipboard."
                 manualAnnouncement="Clipboard unavailable. Partner-ready Markdown workflow brief preview opened below for manual copy."
+                shareLink={{
+                  url: briefShareUrl,
+                  buttonLabel: "Copy workflow brief link",
+                  copiedButtonLabel: "Copied workflow brief link",
+                  copyAriaLabel: "Copy workflow brief link",
+                  copiedAriaLabel: "Copied workflow brief link to clipboard",
+                  copiedHeaderText: "Copied brief link",
+                  inputAriaLabel:
+                    sectionId === "crawl-preview"
+                      ? "Shareable local SEO crawl workflow brief URL — press Command+C or Control+C to copy, Escape to hide"
+                      : "Shareable agency Client Portal workflow brief URL — press Command+C or Control+C to copy, Escape to hide",
+                  copiedAnnouncement: "Copied shareable workflow brief link to clipboard.",
+                  manualAnnouncement:
+                    "Clipboard unavailable. Shareable workflow brief URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+                  helperText:
+                    "Brief links share only allowlisted tier and optional staff seat count — zero PII.",
+                  manualHelpText:
+                    "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical workflow brief URL, or press Esc to hide.",
+                  layout: "wide",
+                }}
               />
             </div>
           </div>
