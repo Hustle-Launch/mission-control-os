@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CompareDetailView } from "@/components/marketing/compare-detail-view";
 import { useMarketingActivePlan, useMarketingAuth } from "@/lib/marketing-auth";
 import { COMPARE_SPECS } from "@/lib/marketing-content";
-import { validateStrictPlanSearch } from "@/lib/plan-intent";
+import { validateCompareDetailSearch } from "@/lib/compare-guide-export";
 import { buildCompareDetailJsonLd, publicPageHead } from "@/lib/seo";
 
 const SPEC = COMPARE_SPECS["mission-control-os-vs-asana-and-sprout-social"];
@@ -11,7 +11,7 @@ const JSON_LD = buildCompareDetailJsonLd("mission-control-os-vs-asana-and-sprout
 export const Route = createFileRoute(
   "/compare_/mission-control-os-vs-asana-and-sprout-social",
 )({
-  validateSearch: validateStrictPlanSearch,
+  validateSearch: validateCompareDetailSearch,
   head: () =>
     publicPageHead({
       title: SPEC.metaTitle,
@@ -25,7 +25,9 @@ export const Route = createFileRoute(
 });
 
 function CompareAsanaSproutSocialPage() {
-  const search = Route.useSearch();
+  // Re-validate through validateCompareDetailSearch so rejected query keys from __root's
+  // parentSearch merge (`{ ...parentSearch, ...strictSearch }`) can never leak into route state.
+  const search = validateCompareDetailSearch(Route.useSearch() as Record<string, unknown>);
   const auth = useMarketingAuth();
   const { activePlan, hasActiveSubscription } = useMarketingActivePlan(auth.isReadySignedIn);
   return (
@@ -33,6 +35,8 @@ function CompareAsanaSproutSocialPage() {
       spec={SPEC}
       auth={auth}
       selectedPlan={search.plan ?? null}
+      seats={search.seats ?? null}
+      incomingAttributionSource={search.src ?? null}
       activePlan={activePlan}
       hasActiveSubscription={hasActiveSubscription}
     />

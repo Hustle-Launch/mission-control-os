@@ -8,6 +8,7 @@ import {
   ClipboardCheck,
   Info,
   Layers,
+  ShieldCheck,
   Terminal,
   UsersRound,
 } from "lucide-react";
@@ -19,9 +20,13 @@ import {
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
 import { PricingTierCards } from "@/components/marketing/pricing-tier-cards";
 import { FaqSection } from "@/components/marketing/faq-section";
-import { formatCompareGuideMarkdown } from "@/lib/compare-guide-export";
 import {
-  buildCompareHubSearch,
+  buildCompareDetailBridgeSearches,
+  buildCompareGuideShareUrl,
+  formatCompareGuideMarkdown,
+  normalizeCompareDetailSeatsQuery,
+} from "@/lib/compare-guide-export";
+import {
   COMPARE_HUB_GRID_HASH,
   getNextCompareGuide,
 } from "@/lib/compare-switcher";
@@ -31,9 +36,11 @@ import {
   USE_CASE_SPECS,
   type CompareSpec,
 } from "@/lib/marketing-content";
+import { recommendAgencyPlan } from "@/lib/plan-estimator";
 import {
-  buildMarketingSearch,
   normalizePlanAttributionSource,
+  resolveWidgetAttributionSource,
+  type PlanAttributionSource,
 } from "@/lib/plan-intent";
 import {
   normalizePlanIntent,
@@ -46,16 +53,23 @@ export function CompareDetailView({
   spec,
   auth,
   selectedPlan = null,
+  seats = null,
+  incomingAttributionSource = null,
   activePlan = null,
   hasActiveSubscription = false,
 }: {
   spec: CompareSpec;
   auth: MarketingAuthState;
   selectedPlan?: PlanId | null;
+  seats?: number | null;
+  incomingAttributionSource?: PlanAttributionSource | null;
   activePlan?: PlanId | null;
   hasActiveSubscription?: boolean;
 }) {
   const safeSelectedPlan = normalizePlanIntent(selectedPlan);
+  const safeSeats = normalizeCompareDetailSeatsQuery(seats);
+  const urlDerivedPlan: PlanId | null =
+    safeSeats !== null ? recommendAgencyPlan(safeSeats).planId : safeSelectedPlan;
   const nextGuide = getNextCompareGuide(spec.slug);
   const currentIndex = COMPARE_LIST.findIndex((item) => item.slug === spec.slug);
   const excludedSiblingSlugs = new Set<string>([
@@ -71,30 +85,91 @@ export function CompareDetailView({
       : COMPARE_LIST.filter((item) => !excludedSiblingSlugs.has(item.slug)).slice(0, 3);
   const relatedUseCase = USE_CASE_SPECS[spec.relatedUseCaseSlug];
   const safeGuideAttribution = normalizePlanAttributionSource(spec.attributionSource) ?? "compare";
-  const ctaSearch = buildMarketingSearch(selectedPlan, spec.attributionSource);
-  const migrationBridgeSearch = buildMarketingSearch(safeSelectedPlan, safeGuideAttribution);
-  const categoryHubSearch = nextGuide
-    ? buildCompareHubSearch(safeSelectedPlan, safeGuideAttribution, nextGuide.categoryId)
-    : migrationBridgeSearch;
+  const effectiveGuideAttribution = resolveWidgetAttributionSource(
+    incomingAttributionSource,
+    safeGuideAttribution,
+    "compare",
+  );
+
   const briefBaseId = useId();
-  const [briefPlan, setBriefPlan] = useState<PlanId>(() => safeSelectedPlan ?? "pro");
+  const [briefPlan, setBriefPlan] = useState<PlanId>(() => urlDerivedPlan ?? "pro");
   const [briefTierAnnouncement, setBriefTierAnnouncement] = useState<string>("");
+  const prevSlugRef = useRef<string>(spec.slug);
   const prevSelectedPlanRef = useRef<PlanId | null>(safeSelectedPlan);
+  const prevSeatsRef = useRef<number | null>(safeSeats);
 
   useEffect(() => {
-    const nextPlan = safeSelectedPlan;
-    if (nextPlan !== prevSelectedPlanRef.current) {
-      prevSelectedPlanRef.current = nextPlan;
-      if (nextPlan) {
-        setBriefPlan(nextPlan);
-      }
+    if (
+      spec.slug !== prevSlugRef.current ||
+      safeSelectedPlan !== prevSelectedPlanRef.current ||
+      safeSeats !== prevSeatsRef.current
+    ) {
+      prevSlugRef.current = spec.slug;
+      prevSelectedPlanRef.current = safeSelectedPlan;
+      prevSeatsRef.current = safeSeats;
+      setBriefPlan(urlDerivedPlan ?? "pro");
+      setBriefTierAnnouncement("");
     }
-  }, [safeSelectedPlan]);
+  }, [spec.slug, safeSelectedPlan, safeSeats, urlDerivedPlan]);
+
+  const {
+    ctaSearch,
+    migrationBridgeSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    categoryHubSearch,
+    forAgenciesTimelineSearch,
+    forAgenciesStackSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
+    portalUseCaseSearch,
+    siblingCompareSearch,
+  } = buildCompareDetailBridgeSearches({
+    slug: spec.slug,
+    planId: urlDerivedPlan,
+    src: effectiveGuideAttribution,
+    seats: safeSeats,
+    categoryId: nextGuide?.categoryId ?? null,
+  });
+
+  const briefBridges = buildCompareDetailBridgeSearches({
+    slug: spec.slug,
+    planId: briefPlan,
+    src: effectiveGuideAttribution,
+    seats: safeSeats,
+    categoryId: nextGuide?.categoryId ?? null,
+  });
+
+  const briefShareUrl = useMemo(
+    () =>
+      buildCompareGuideShareUrl({
+        slug: spec.slug,
+        plan: briefPlan,
+        seats: briefBridges.forwardedSeats,
+        src: effectiveGuideAttribution,
+      }),
+    [spec.slug, briefPlan, briefBridges.forwardedSeats, effectiveGuideAttribution],
+  );
 
   const compareMarkdown = useMemo(
-    () => formatCompareGuideMarkdown({ slug: spec.slug, planId: briefPlan }),
-    [spec.slug, briefPlan],
+    () =>
+      formatCompareGuideMarkdown({
+        slug: spec.slug,
+        planId: briefPlan,
+        seats: briefBridges.forwardedSeats,
+      }),
+    [spec.slug, briefPlan, briefBridges.forwardedSeats],
   );
+
+  const hasConfiguredDetailQuery = urlDerivedPlan !== null || safeSeats !== null;
+  const relatedUseCaseSearch =
+    spec.relatedUseCaseSlug === "agency-client-portal"
+      ? hasConfiguredDetailQuery
+        ? portalUseCaseSearch
+        : undefined
+      : hasConfiguredDetailQuery
+        ? ctaSearch
+        : undefined;
 
   function handleSelectBriefPlan(nextTier: PlanId) {
     setBriefPlan(nextTier);
@@ -176,7 +251,7 @@ export function CompareDetailView({
 
                 <Link
                   to="/pricing"
-                  search={ctaSearch}
+                  search={pricingEstimatorSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-black/10 bg-white px-6 py-3 text-[14px] font-medium text-zinc-800 shadow-sm transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   View flat pricing (${PLANS.starter.priceMonthly}–${PLANS.enterprise.priceMonthly}/mo)
@@ -187,7 +262,7 @@ export function CompareDetailView({
                 <Link
                   to="/compare"
                   hash="roi-worksheet"
-                  search={ctaSearch}
+                  search={compareRoiSearch}
                   className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 transition hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
                 >
                   <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -446,7 +521,7 @@ export function CompareDetailView({
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => handleSelectBriefPlan(id)}
-                        className={`flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-xl border px-[12px] py-[8px] text-center transition ${
+                        className={`scroll-mt-28 lg:scroll-mt-20 flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-xl border px-[12px] py-[8px] text-center transition ${
                           isSelected
                             ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                             : "border-black/15 bg-[#FCFCF9] text-zinc-900 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
@@ -480,8 +555,61 @@ export function CompareDetailView({
                   textareaAriaLabel={`Partner-ready Mission Control OS vs. ${spec.competitorsLabel} Markdown comparison brief`}
                   copiedAnnouncement="Copied partner-ready Markdown comparison brief to clipboard."
                   manualAnnouncement="Clipboard unavailable. Partner-ready Markdown comparison brief preview opened below for manual copy."
+                  shareLink={{
+                    url: briefShareUrl,
+                    buttonLabel: "Copy comparison brief link",
+                    copiedButtonLabel: "Copied comparison brief link",
+                    copyAriaLabel: "Copy comparison brief link",
+                    copiedAriaLabel: "Copied comparison brief link to clipboard",
+                    copiedHeaderText: "Copied brief link",
+                    inputAriaLabel: `Shareable Mission Control OS vs. ${spec.competitorsLabel} comparison brief URL — press Command+C or Control+C to copy, Escape to hide`,
+                    copiedAnnouncement:
+                      "Copied shareable agency comparison brief link to clipboard.",
+                    manualAnnouncement:
+                      "Clipboard unavailable. Shareable comparison brief URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+                    helperText:
+                      "Brief links share only allowlisted tier and optional staff seat count — zero PII.",
+                    manualHelpText:
+                      "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical comparison brief URL, or press Esc to hide.",
+                    layout: "wide",
+                  }}
                   className="bg-[#FCFCF9] dark:bg-zinc-950/70"
                 />
+              </div>
+
+              <div className="mt-[12px] grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-3">
+                <Link
+                  to="/pricing"
+                  hash="plan-estimator"
+                  search={briefBridges.pricingEstimatorSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                >
+                  <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Estimate Seats &amp; Pricing</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+
+                <Link
+                  to="/compare"
+                  hash="roi-worksheet"
+                  search={briefBridges.compareRoiSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                >
+                  <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Model Stack ROI</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+
+                <Link
+                  to="/for-agencies"
+                  hash="stack-consolidation"
+                  search={briefBridges.forAgenciesStackSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                >
+                  <Layers className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>Consolidate This Stack</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
               </div>
 
               {/* Isolated polite status region for tier selection — never collides with MarkdownExportPanel */}
@@ -591,12 +719,12 @@ export function CompareDetailView({
                 </p>
               </div>
 
-              <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] sm:grid-cols-3">
+              <div className="mt-[16px] grid min-w-0 grid-cols-1 gap-[10px] sm:grid-cols-2 lg:grid-cols-4">
                 <Link
                   to="/for-agencies"
                   hash="onboarding-timeline"
-                  search={migrationBridgeSearch}
-                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full bg-zinc-900 px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                  search={forAgenciesTimelineSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full bg-zinc-900 px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                 >
                   <CalendarRange className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                   <span>Day 1–7 Rollout Timeline</span>
@@ -607,7 +735,7 @@ export function CompareDetailView({
                   to="/docs"
                   hash="cli-builder"
                   search={migrationBridgeSearch}
-                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-black/15 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   <Terminal className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                   <span>Local mc-agent CLI Builder</span>
@@ -617,11 +745,22 @@ export function CompareDetailView({
                 <Link
                   to="/docs"
                   hash="migration-checklist"
-                  search={migrationBridgeSearch}
-                  className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-black/15 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                  search={docsChecklistSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
                 >
                   <ClipboardCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                   <span>Launch Readiness Checklist</span>
+                  <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                </Link>
+
+                <Link
+                  to="/security"
+                  hash="security-inspector"
+                  search={securityInspectorSearch}
+                  className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] whitespace-normal rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
+                >
+                  <ShieldCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                  <span>SSRF &amp; Tenant Inspector</span>
                   <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                 </Link>
               </div>
@@ -653,10 +792,10 @@ export function CompareDetailView({
             <div className="mt-8">
               <PricingTierCards
                 auth={auth}
-                highlightedPlan={safeSelectedPlan}
+                highlightedPlan={urlDerivedPlan}
                 activePlan={activePlan}
                 hasActiveSubscription={hasActiveSubscription}
-                attributionSource={spec.attributionSource}
+                attributionSource={effectiveGuideAttribution}
                 headingAs="h3"
               />
             </div>
@@ -665,7 +804,7 @@ export function CompareDetailView({
               <Link
                 to="/compare"
                 hash="roi-worksheet"
-                search={ctaSearch}
+                search={compareRoiSearch}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
               >
                 <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -675,7 +814,7 @@ export function CompareDetailView({
               <Link
                 to="/pricing"
                 hash="plan-estimator"
-                search={ctaSearch}
+                search={pricingEstimatorSearch}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
               >
                 Open the Agency Seat &amp; Plan Estimator{" "}
@@ -683,6 +822,7 @@ export function CompareDetailView({
               </Link>
               <Link
                 to={relatedUseCase.path}
+                search={relatedUseCaseSearch}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 focus-visible:outline-[#0284c7] dark:text-white dark:hover:text-zinc-300 dark:focus-visible:outline-sky-400"
               >
                 Read the {relatedUseCase.breadcrumbLabel} deep dive{" "}
@@ -734,8 +874,8 @@ export function CompareDetailView({
                   <div className="flex w-full shrink-0 flex-col sm:w-auto">
                     <Link
                       to={nextGuide.nextSpec.path}
-                      search={ctaSearch}
-                      className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
+                      search={siblingCompareSearch}
+                      className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full bg-zinc-900 px-[20px] py-[10px] text-center text-[14px] font-semibold leading-[20px] text-white whitespace-normal shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400"
                     >
                       <span>Continue to {nextGuide.nextSpec.breadcrumbLabel}</span>
                       <ArrowRight className="h-[16px] w-[16px] shrink-0" aria-hidden="true" />
@@ -748,7 +888,7 @@ export function CompareDetailView({
                     to="/compare"
                     hash={COMPARE_HUB_GRID_HASH}
                     search={categoryHubSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <Layers className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Browse {nextGuide.categoryGroup.label}</span>
@@ -758,8 +898,8 @@ export function CompareDetailView({
                   <Link
                     to="/compare"
                     hash="roi-worksheet"
-                    search={ctaSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    search={compareRoiSearch}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <Calculator className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Model Stack ROI</span>
@@ -769,8 +909,8 @@ export function CompareDetailView({
                   <Link
                     to="/pricing"
                     hash="plan-estimator"
-                    search={ctaSearch}
-                    className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
+                    search={pricingEstimatorSearch}
+                    className="scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-[#FCFCF9] px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 dark:focus-visible:outline-sky-400"
                   >
                     <UsersRound className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                     <span>Estimate Seats &amp; Pricing</span>
@@ -802,6 +942,7 @@ export function CompareDetailView({
               </div>
               <Link
                 to="/compare"
+                search={hasConfiguredDetailQuery ? compareRoiSearch : undefined}
                 className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
               >
                 View all {COMPARE_LIST.length} stack comparisons{" "}
@@ -829,6 +970,7 @@ export function CompareDetailView({
                   <div className="mt-4">
                     <Link
                       to={sibling.path}
+                      search={hasConfiguredDetailQuery ? siblingCompareSearch : undefined}
                       className="inline-flex min-h-[44px] items-center gap-1.5 text-[14px] font-semibold text-zinc-900 underline underline-offset-4 hover:text-zinc-700 dark:text-white dark:hover:text-zinc-300"
                     >
                       Compare {sibling.breadcrumbLabel}{" "}
@@ -853,13 +995,15 @@ export function CompareDetailView({
                 <Link
                   to="/for-agencies"
                   hash="stack-consolidation"
-                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-black/10 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  search={forAgenciesStackSearch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-zinc-500 bg-white px-5 py-2.5 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 sm:w-auto dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   Stack Consolidation Builder
                 </Link>
                 <Link
                   to="/pricing"
-                  search={ctaSearch}
+                  hash="plan-estimator"
+                  search={pricingEstimatorSearch}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-zinc-900 px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-black sm:w-auto dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   Pricing &amp; Estimator{" "}

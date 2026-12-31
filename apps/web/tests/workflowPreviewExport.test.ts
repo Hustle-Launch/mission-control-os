@@ -468,6 +468,19 @@ describe("Shared zero-PII partner-ready Markdown export across all 6 workflow pr
     expect(panelSrc).toContain("cancelAnimationFrame");
     expect(panelSrc).toContain("focus-visible:outline-[#0284c7]");
     expect(panelSrc).toContain("dark:focus-visible:outline-sky-400");
+    // Tier-3 share-link & defense-in-depth invariants on shared MarkdownExportPanel
+    expect(panelSrc).toContain("linkCopyTimerRef");
+    expect(panelSrc).toContain("markdownCopyTimerRef");
+    expect(panelSrc).toContain("mountedRef");
+    expect(panelSrc).toContain('e.key === "Escape"');
+    expect(panelSrc).toContain("Hide link");
+    expect(panelSrc).toContain("!e.relatedTarget");
+    expect(panelSrc).toContain("scroll-mt-28 lg:scroll-mt-20");
+    expect(panelSrc).toContain("border-zinc-500");
+    expect(panelSrc).toContain("dark:border-zinc-400");
+    expect(panelSrc).toContain('parsed.origin !== SHARE_URL_ORIGIN');
+    expect(panelSrc).toContain("parsed.username");
+    expect(panelSrc).toContain("parsed.password");
 
     for (const widgetPath of [
       "../src/components/marketing/portal-crawl-preview-widget.tsx",

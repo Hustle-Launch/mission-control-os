@@ -204,6 +204,14 @@ const BLOCKED_SEARCH_KEYS = new Set([
   "prototype",
 ]);
 const SAFE_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
+const CONTROL_OR_BIDI_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+
+function normalizeSafePlanIntent(raw: unknown): PlanId | null {
+  if (typeof raw !== "string" || CONTROL_OR_BIDI_RE.test(raw)) {
+    return null;
+  }
+  return normalizePlanIntent(raw);
+}
 
 /** Strictly check membership in the closed attribution allowlist (never `in` on objects). */
 export function isPlanAttributionSource(value: unknown): value is PlanAttributionSource {
@@ -212,7 +220,7 @@ export function isPlanAttributionSource(value: unknown): value is PlanAttributio
 
 /** Normalize a query-param or storage attribution string into a canonical allowlisted ID or null. */
 export function normalizePlanAttributionSource(raw: unknown): PlanAttributionSource | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string" || CONTROL_OR_BIDI_RE.test(raw)) return null;
   const normalized = raw.trim().toLowerCase();
   return isPlanAttributionSource(normalized) ? normalized : null;
 }
@@ -238,7 +246,7 @@ export function buildMarketingSearch(
   plan?: PlanId | null,
   src?: PlanAttributionSource | null,
 ): { plan?: PlanId; src?: PlanAttributionSource } {
-  const normalizedPlan = normalizePlanIntent(plan);
+  const normalizedPlan = normalizeSafePlanIntent(plan);
   const normalizedSrc = normalizePlanAttributionSource(src);
   return {
     ...(normalizedPlan ? { plan: normalizedPlan } : {}),
@@ -286,7 +294,7 @@ export function validatePlanSearch(
     out[k] = v;
   }
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
-  const normalizedPlan = normalizePlanIntent(rawPlan);
+  const normalizedPlan = normalizeSafePlanIntent(rawPlan);
   if (normalizedPlan) {
     out.plan = normalizedPlan;
   }
@@ -333,7 +341,7 @@ export function validateStrictPlanSearch(
   }
   const out: { plan?: PlanId; src?: PlanAttributionSource } = {};
   const rawPlan = readOwnSearchField(search, "plan");
-  const plan = normalizePlanIntent(rawPlan);
+  const plan = normalizeSafePlanIntent(rawPlan);
   if (plan) out.plan = plan;
   let hasOwnSrc = false;
   try {
@@ -364,7 +372,7 @@ export function validateSettingsSearch(search: Record<string, unknown>): {
     session_id?: string;
   } = {};
   const rawPlan = Object.prototype.hasOwnProperty.call(search, "plan") ? search.plan : undefined;
-  const plan = normalizePlanIntent(rawPlan);
+  const plan = normalizeSafePlanIntent(rawPlan);
   if (plan) out.plan = plan;
   const hasOwnSrc = Object.prototype.hasOwnProperty.call(search, "src");
   const rawSrc = hasOwnSrc
@@ -410,7 +418,7 @@ export function buildPathWithPlan(
   ) {
     return "/";
   }
-  const normalizedPlan = normalizePlanIntent(plan);
+  const normalizedPlan = normalizeSafePlanIntent(plan);
   const normalizedSrc = normalizePlanAttributionSource(src);
   if (!normalizedPlan && !normalizedSrc) return basePath;
 
@@ -454,7 +462,7 @@ export function buildAuthPath(
 
 export function savePlanIntent(plan: PlanId | null | undefined): void {
   if (typeof window === "undefined") return;
-  const normalized = normalizePlanIntent(plan);
+  const normalized = normalizeSafePlanIntent(plan);
   if (!normalized) return;
   try {
     if (window.sessionStorage.getItem(PLAN_INTENT_STORAGE_KEY) !== normalized) {
@@ -468,7 +476,7 @@ export function savePlanIntent(plan: PlanId | null | undefined): void {
 export function loadPlanIntent(): PlanId | null {
   if (typeof window === "undefined") return null;
   try {
-    return normalizePlanIntent(window.sessionStorage.getItem(PLAN_INTENT_STORAGE_KEY));
+    return normalizeSafePlanIntent(window.sessionStorage.getItem(PLAN_INTENT_STORAGE_KEY));
   } catch {
     return null;
   }

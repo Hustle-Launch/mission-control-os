@@ -643,10 +643,15 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(migrationSection).toContain("<h3");
     expect(migrationSection).toContain('to="/for-agencies"');
     expect(migrationSection).toContain('hash="onboarding-timeline"');
+    expect(migrationSection).toContain("search={forAgenciesTimelineSearch}");
     expect(migrationSection).toContain('to="/docs"');
     expect(migrationSection).toContain('hash="cli-builder"');
     expect(migrationSection).toContain('hash="migration-checklist"');
     expect(migrationSection).toContain("search={migrationBridgeSearch}");
+    expect(migrationSection).toContain("search={docsChecklistSearch}");
+    expect(migrationSection).toContain('to="/security"');
+    expect(migrationSection).toContain('hash="security-inspector"');
+    expect(migrationSection).toContain("search={securityInspectorSearch}");
     expect(migrationSection).toContain("whitespace-normal");
     expect(migrationSection).not.toContain("whitespace-nowrap");
     expect(compareDetailSrc).toContain(
@@ -659,7 +664,7 @@ describe("/compare interactive replaced-tool category switcher & /compare/* #mig
     expect(compareDetailSrc).toContain("getNextCompareGuide(spec.slug)");
     expect(compareDetailSrc).toContain("normalizePlanIntent(selectedPlan)");
     expect(compareDetailSrc).toContain("excludedSiblingSlugs");
-    expect(compareDetailSrc).toContain("buildCompareHubSearch");
+    expect(compareDetailSrc).toContain("buildCompareDetailBridgeSearches");
     expect(compareDetailSrc).toContain("hash={COMPARE_HUB_GRID_HASH}");
     expect(compareDetailSrc).toContain('hash="roi-worksheet"');
     expect(compareDetailSrc).toContain('hash="plan-estimator"');

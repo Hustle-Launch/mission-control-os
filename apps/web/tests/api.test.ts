@@ -192,6 +192,8 @@ describe("security-headers middleware helpers", () => {
       "/pricing?seats=12&clients=40",
       "/pricing?seats=12&clients=40&plan=pro&src=pricing_estimator",
       "/for-agencies",
+      "/for-agencies?plan=enterprise&seats=35",
+      "/for-agencies?plan=enterprise&seats=35&src=for_agencies_onboarding",
       "/for-agencies?seats=12&tools=seo_crawler,dual_crm",
       "/for-agencies?seats=12&tools=seo_crawler%2Cdual_crm&src=for_agencies_stack",
       "/use-cases",
@@ -215,8 +217,12 @@ describe("security-headers middleware helpers", () => {
       "/compare/mission-control-os-vs-screaming-frog-and-semrush",
       "/compare/mission-control-os-vs-ahrefs-and-sitebulb",
       "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics",
+      "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12",
+      "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12&src=compare_agency_crm_portals",
       "/compare/mission-control-os-vs-hubspot-and-monday",
       "/compare/mission-control-os-vs-buffer-and-clickup",
+      "/compare/mission-control-os-vs-asana-and-sprout-social",
+      "/compare/mission-control-os-vs-brightlocal-and-whitespark",
       "/compare/mission-control-os-vs-basecamp-and-looker-studio",
       "/docs",
       "/docs?plan=pro&src=docs",
@@ -777,6 +783,58 @@ describe("security-headers middleware helpers", () => {
       ),
     ).toBe(true);
     expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=35&src=for_agencies_onboarding",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=35&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12&src=compare_agency_crm_portals",
+          { method: "HEAD" },
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12&__clerk_ticket=tok_123",
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12",
+          { method: "POST" },
+        ),
+      ),
+    ).toBe(false);
+    expect(
+      shouldSkipClerkMiddleware(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12",
+          { headers: { Authorization: "Bearer secret" } },
+        ),
+      ),
+    ).toBe(false);
+    expect(
       shouldSkipClerkMiddleware(new Request("https://mc.hustlelaunch.com/pricing", { method: "POST" })),
     ).toBe(false);
     expect(
@@ -897,6 +955,84 @@ describe("security-headers middleware helpers", () => {
     expect(agenciesSlashHead!.status).toBe(301);
     expect(agenciesSlashHead!.headers.get("Location")).toBe("/for-agencies");
     expect(agenciesSlashHead!.headers.get("Cache-Control")).toBe("public, max-age=300");
+
+    const agenciesTimelineSlash = buildTrailingSlashRedirectResponse(
+      new Request("https://mc.hustlelaunch.com/for-agencies/?plan=enterprise&seats=35"),
+    );
+    expect(agenciesTimelineSlash).not.toBeNull();
+    expect(agenciesTimelineSlash!.status).toBe(301);
+    expect(agenciesTimelineSlash!.headers.get("Location")).toBe(
+      "/for-agencies?plan=enterprise&seats=35",
+    );
+    expect(agenciesTimelineSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/for-agencies/?plan=enterprise&seats=35&__clerk_ticket=tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?plan=enterprise&seats=35", {
+          headers: { Authorization: "Bearer secret" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com/for-agencies/?plan=enterprise&seats=35", {
+          method: "POST",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request("https://mc.hustlelaunch.com//evil.com/for-agencies/?plan=enterprise&seats=35"),
+      ),
+    ).toBeNull();
+
+    const compareDetailSlash = buildTrailingSlashRedirectResponse(
+      new Request(
+        "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12",
+      ),
+    );
+    expect(compareDetailSlash).not.toBeNull();
+    expect(compareDetailSlash!.status).toBe(301);
+    expect(compareDetailSlash!.headers.get("Location")).toBe(
+      "/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics?plan=pro&seats=12",
+    );
+    expect(compareDetailSlash!.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12&__clerk_ticket=tok",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12",
+          { headers: { Authorization: "Bearer secret" } },
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12",
+          { method: "POST" },
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      buildTrailingSlashRedirectResponse(
+        new Request(
+          "https://mc.hustlelaunch.com//evil.com/compare/mission-control-os-vs-gohighlevel-and-agencyanalytics/?plan=pro&seats=12",
+        ),
+      ),
+    ).toBeNull();
 
     const agenciesStackSlash = buildTrailingSlashRedirectResponse(
       new Request("https://mc.hustlelaunch.com/for-agencies/?seats=12&tools=seo_crawler,dual_crm"),

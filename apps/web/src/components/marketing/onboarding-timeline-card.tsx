@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Cpu,
+  ShieldCheck,
   UsersRound,
 } from "lucide-react";
 import { MarkdownExportPanel } from "@/components/marketing/markdown-export-panel";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/plan-intent";
 import {
   buildOnboardingTimelineBridgeSearches,
+  buildOnboardingTimelineShareUrl,
   evaluateOnboardingTimeline,
   formatOnboardingTimelineMarkdown,
   normalizeOnboardingTimelineTier,
@@ -69,6 +71,14 @@ export function OnboardingTimelineCard({
     normalizeOnboardingTimelineTier(initialPlan),
   );
   const [tierAnnouncement, setTierAnnouncement] = useState<string>("");
+  const prevInitialPlanRef = useRef<PlanId | null>(initialPlan);
+
+  useEffect(() => {
+    if (initialPlan !== prevInitialPlanRef.current) {
+      prevInitialPlanRef.current = initialPlan;
+      setUncontrolledTier(normalizeOnboardingTimelineTier(initialPlan));
+    }
+  }, [initialPlan]);
 
   const effectiveTier: PlanId = controlledPlan
     ? normalizeOnboardingTimelineTier(controlledPlan)
@@ -78,10 +88,6 @@ export function OnboardingTimelineCard({
     () => evaluateOnboardingTimeline(effectiveTier),
     [effectiveTier],
   );
-  const timelineMarkdown = useMemo(
-    () => formatOnboardingTimelineMarkdown(evaluation),
-    [evaluation],
-  );
 
   const defaultWidgetSource =
     normalizePlanAttributionSource(attributionSource) ?? ONBOARDING_TIMELINE_ATTRIBUTION_SOURCE;
@@ -90,12 +96,33 @@ export function OnboardingTimelineCard({
     defaultWidgetSource,
     genericHubSource,
   );
-  const { ctaSearch, pricingEstimatorSearch, compareRoiSearch } =
-    buildOnboardingTimelineBridgeSearches({
-      planId: evaluation.planId,
-      src: safeAttributionSource,
-      seats,
-    });
+  const {
+    ctaSearch,
+    pricingEstimatorSearch,
+    compareRoiSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
+    forwardedSeats,
+  } = buildOnboardingTimelineBridgeSearches({
+    planId: evaluation.planId,
+    src: safeAttributionSource,
+    seats,
+  });
+
+  const timelineMarkdown = useMemo(
+    () => formatOnboardingTimelineMarkdown(evaluation, { seats: forwardedSeats }),
+    [evaluation, forwardedSeats],
+  );
+
+  const shareUrl = useMemo(
+    () =>
+      buildOnboardingTimelineShareUrl({
+        plan: evaluation.planId,
+        seats: forwardedSeats,
+        src: safeAttributionSource,
+      }),
+    [evaluation.planId, forwardedSeats, safeAttributionSource],
+  );
 
   function handleSelectTier(nextTier: PlanId) {
     setUncontrolledTier(nextTier);
@@ -119,10 +146,10 @@ export function OnboardingTimelineCard({
   }
 
   const primaryCtaClass =
-    "inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
+    "scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full items-center justify-center gap-[8px] rounded-full bg-zinc-900 px-[18px] py-[11px] text-center text-[13px] font-semibold leading-[18px] text-white shadow-sm transition hover:bg-black focus-visible:outline-[#0284c7] sm:text-[14px] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 dark:focus-visible:outline-sky-400";
 
   const bridgeLinkClass =
-    "inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
+    "scroll-mt-28 lg:scroll-mt-20 inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-[6px] rounded-full border border-zinc-500 bg-white px-[14px] py-[10px] text-center text-[13px] font-semibold leading-[18px] text-zinc-900 whitespace-normal transition hover:bg-zinc-50 focus-visible:outline-[#0284c7] dark:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400";
 
   const primaryCtaContent = (
     <>
@@ -201,7 +228,7 @@ export function OnboardingTimelineCard({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => handleSelectTier(item.planId)}
-                    className={`flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-xl border px-[12px] py-[8px] text-center transition ${
+                    className={`scroll-mt-28 lg:scroll-mt-20 flex min-h-[52px] min-w-0 flex-col items-center justify-center rounded-xl border px-[12px] py-[8px] text-center transition ${
                       isSelected
                         ? "border-zinc-900 bg-zinc-900 text-white focus-visible:outline-[#0284c7] dark:border-sky-400 dark:bg-sky-400 dark:text-zinc-950 dark:focus-visible:outline-white"
                         : "border-black/15 bg-white text-zinc-900 hover:bg-zinc-100 focus-visible:outline-[#0284c7] dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-400"
@@ -400,11 +427,11 @@ export function OnboardingTimelineCard({
                   </Link>
                 )}
 
-                <div className="grid min-w-0 grid-cols-1 gap-[8px]">
+                <div className="grid min-w-0 grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-1">
                   <Link
                     to="/docs"
                     hash="migration-checklist"
-                    search={ctaSearch}
+                    search={docsChecklistSearch}
                     className={bridgeLinkClass}
                   >
                     <ClipboardCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
@@ -433,6 +460,17 @@ export function OnboardingTimelineCard({
                     <span>Model your full stack ROI</span>
                     <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
                   </Link>
+
+                  <Link
+                    to="/security"
+                    hash="security-inspector"
+                    search={securityInspectorSearch}
+                    className={bridgeLinkClass}
+                  >
+                    <ShieldCheck className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                    <span>Inspect SSRF &amp; Tenant Security</span>
+                    <ArrowRight className="h-[14px] w-[14px] shrink-0" aria-hidden="true" />
+                  </Link>
                 </div>
 
                 <p className="text-center text-[11px] leading-[16px] text-zinc-600 dark:text-zinc-400">
@@ -457,6 +495,25 @@ export function OnboardingTimelineCard({
                   textareaAriaLabel="Partner-ready first-week agency rollout timeline Markdown summary"
                   copiedAnnouncement="Copied partner-ready Markdown first-week agency rollout timeline to clipboard."
                   manualAnnouncement="Clipboard unavailable. Partner-ready Markdown rollout timeline preview opened below for manual copy."
+                  shareLink={{
+                    url: shareUrl,
+                    buttonLabel: "Copy timeline link",
+                    copiedButtonLabel: "Copied timeline link",
+                    copyAriaLabel: "Copy timeline link",
+                    copiedAriaLabel: "Copied timeline link to clipboard",
+                    copiedHeaderText: "Copied timeline link",
+                    inputAriaLabel:
+                      "Shareable first-week rollout timeline URL — press Command+C or Control+C to copy, Escape to hide",
+                    copiedAnnouncement:
+                      "Copied shareable first-week agency rollout timeline link to clipboard.",
+                    manualAnnouncement:
+                      "Clipboard unavailable. Shareable rollout timeline URL opened below — press Command+C or Control+C to copy, or Escape to hide.",
+                    helperText:
+                      "Timeline links share only allowlisted tier and optional staff seat count — zero PII.",
+                    manualHelpText:
+                      "Clipboard unavailable — press ⌘C / Ctrl+C to copy this canonical rollout timeline URL, or press Esc to hide.",
+                    layout: "compact",
+                  }}
                   className="bg-[#FCFCF9] dark:bg-zinc-950/70"
                 />
               </div>

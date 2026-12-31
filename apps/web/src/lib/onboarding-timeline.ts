@@ -18,20 +18,30 @@ import {
   type PlanId,
 } from "../../convex/lib/plans";
 import { buildCompareHubSearch, type CompareHubSearch } from "./compare-switcher";
+import type { DocsSearch } from "./mc-agent-cli-builder";
 import {
   buildPricingHubSearch,
   ESTIMATOR_SALES_EMAIL,
   initialStaffSeatsForPlan,
+  MAX_STAFF_SEATS_INPUT,
+  MIN_STAFF_SEATS,
   normalizePricingSeatsQuery,
+  parseStrictBoundedInt,
   recommendAgencyPlan,
   type PricingSearch,
 } from "./plan-estimator";
 import {
   buildMarketingSearch,
+  isPlanAttributionSource,
   normalizePlanAttributionSource,
   type PlanAttributionSource,
 } from "./plan-intent";
+import type { SecuritySearch } from "./security-inspector";
 import { buildForAgenciesSearch, type ForAgenciesSearch } from "./stack-consolidation";
+
+export const ONBOARDING_TIMELINE_SHARE_BASE_URL =
+  "https://mc.hustlelaunch.com/for-agencies" as const;
+export const ONBOARDING_TIMELINE_HASH = "onboarding-timeline" as const;
 
 export const ONBOARDING_TIMELINE_TIERS = PLAN_ORDER;
 
@@ -275,28 +285,95 @@ export type OnboardingTimelineBridgeSearches = {
   readonly ctaSearch: { plan?: PlanId; src?: PlanAttributionSource };
   readonly pricingEstimatorSearch: PricingSearch;
   readonly compareRoiSearch: CompareHubSearch;
+  readonly docsChecklistSearch: DocsSearch;
+  readonly securityInspectorSearch: SecuritySearch;
 };
+
+/**
+ * Strictly validate an `/for-agencies#onboarding-timeline` `?seats=` query value inside
+ * `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` (`1..500`) fail-closed via `parseStrictBoundedInt`.
+ */
+export function normalizeOnboardingTimelineSeatsQuery(raw: unknown): number | null {
+  return parseStrictBoundedInt(raw, MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT);
+}
+
+/**
+ * Strictly validate a canonical lowercase `plan` value (`starter | pro | enterprise`) for
+ * timeline share-URL construction, rejecting non-strings, whitespace, control characters,
+ * uppercase variants, unknown tiers, and prototype-mutating keys fail-closed.
+ */
+export function normalizeOnboardingTimelinePlanQuery(raw: unknown): PlanId | null {
+  return isPlanId(raw) ? raw : null;
+}
+
+function alignTimelineSeatsWithPlan(
+  validatedSeats: number | null,
+  planId: PlanId | null,
+): number | null {
+  if (validatedSeats === null) return null;
+  if (planId === null) return validatedSeats;
+  return recommendAgencyPlan(validatedSeats).planId === planId
+    ? validatedSeats
+    : initialStaffSeatsForPlan(planId);
+}
+
+/**
+ * Pure canonical share-URL builder for `/for-agencies#onboarding-timeline`.
+ * Always anchors strictly to `https://mc.hustlelaunch.com/for-agencies#onboarding-timeline`
+ * (never dynamic host reflection), emits ONLY strictly validated closed-allowlist `plan`,
+ * tier-aligned bounded integer `seats` (`1..500`, preserving `>100` on Enterprise), and
+ * optional canonical allowlisted `src` — ZERO PII or free-form strings — and omits
+ * empty/invalid parameters fail-closed with no dangling `?`.
+ */
+export function buildOnboardingTimelineShareUrl(
+  opts?: {
+    readonly plan?: unknown;
+    readonly seats?: unknown;
+    readonly src?: PlanAttributionSource | null;
+  } | null,
+): string {
+  if (opts === null || typeof opts !== "object" || Array.isArray(opts)) {
+    return `${ONBOARDING_TIMELINE_SHARE_BASE_URL}#${ONBOARDING_TIMELINE_HASH}`;
+  }
+  const plan = normalizeOnboardingTimelinePlanQuery(readSafeOwnField(opts, "plan"));
+  const validatedSeats = normalizeOnboardingTimelineSeatsQuery(readSafeOwnField(opts, "seats"));
+  const alignedSeats = alignTimelineSeatsWithPlan(validatedSeats, plan);
+  const rawSrc = readSafeOwnField(opts, "src");
+  const src = isPlanAttributionSource(rawSrc) ? rawSrc : null;
+
+  const params = new URLSearchParams();
+  if (plan !== null) {
+    params.set("plan", plan);
+  }
+  if (alignedSeats !== null) {
+    params.set("seats", String(alignedSeats));
+  }
+  if (src !== null) {
+    params.set("src", src);
+  }
+  const qs = params.toString();
+  return qs
+    ? `${ONBOARDING_TIMELINE_SHARE_BASE_URL}?${qs}#${ONBOARDING_TIMELINE_HASH}`
+    : `${ONBOARDING_TIMELINE_SHARE_BASE_URL}#${ONBOARDING_TIMELINE_HASH}`;
+}
 
 /**
  * Pure, prototype-safe outbound bridge search builder for `/for-agencies#onboarding-timeline`.
  * - Validates `seats` strictly inside `[MIN_STAFF_SEATS, MAX_STAFF_SEATS_INPUT]` fail-closed.
  * - Preserves exact seat counts whenever they match the active timeline tier (including `>100`
  *   seats on Enterprise); aligns mismatched seat counts to `initialStaffSeatsForPlan(planId)` so
- *   outbound `/pricing` and `/compare` links never contradict the selected tier.
- * - Never attaches `seats` to `ctaSearch` (auth & `/docs` routes stay strictly `plan` + `src`).
+ *   outbound `/pricing`, `/compare`, `/docs#migration-checklist`, and `/security#security-inspector`
+ *   links never contradict the selected tier.
+ * - Never attaches `seats` to `ctaSearch` (auth routes `/sign-up`, `/select-agency`, `/app/settings`
+ *   stay strictly `plan` + `src`).
  */
 export function buildOnboardingTimelineBridgeSearches(
   input?: OnboardingTimelineBridgeSearchInput | unknown,
 ): OnboardingTimelineBridgeSearches {
   const planId = normalizeOnboardingTimelineTier(readSafeOwnField(input, "planId"));
   const src = normalizePlanAttributionSource(readSafeOwnField(input, "src"));
-  const validatedSeats = normalizePricingSeatsQuery(readSafeOwnField(input, "seats"));
-  const forwardedSeats =
-    validatedSeats !== null
-      ? recommendAgencyPlan(validatedSeats).planId === planId
-        ? validatedSeats
-        : initialStaffSeatsForPlan(planId)
-      : null;
+  const validatedSeats = normalizeOnboardingTimelineSeatsQuery(readSafeOwnField(input, "seats"));
+  const forwardedSeats = alignTimelineSeatsWithPlan(validatedSeats, planId);
 
   const ctaSearch = buildMarketingSearch(planId, src);
   const pricingEstimatorSearch = buildPricingHubSearch({
@@ -310,6 +387,16 @@ export function buildOnboardingTimelineBridgeSearches(
     null,
     forwardedSeats !== null ? { seats: forwardedSeats } : undefined,
   );
+  // Type-only DocsSearch & SecuritySearch construction keeps bundle DAG minimal (zero runtime
+  // import of mc-agent-cli-builder.ts or security-inspector.ts into /for-agencies).
+  const docsChecklistSearch: DocsSearch = {
+    ...ctaSearch,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  };
+  const securityInspectorSearch: SecuritySearch = {
+    ...ctaSearch,
+    ...(forwardedSeats !== null ? { seats: forwardedSeats } : {}),
+  };
 
   return {
     planId,
@@ -318,6 +405,8 @@ export function buildOnboardingTimelineBridgeSearches(
     ctaSearch,
     pricingEstimatorSearch,
     compareRoiSearch,
+    docsChecklistSearch,
+    securityInspectorSearch,
   };
 }
 
@@ -396,13 +485,13 @@ export function buildRolloutBridgeSearches(
 
 function sanitizeTimelineMarkdownText(raw: string): string {
   return raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
     .replaceAll("->", "→")
     .replace(/<title>/gi, "title tag")
     .replace(/<meta\s+name="description">/gi, "meta description tag")
     .replace(/<(?=\s*\d)/g, "under ")
     .replace(/>(?=\s*\d)/g, "over ")
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
     .replaceAll("<", "(")
     .replaceAll(">", ")")
     .replace(/\]\s*\(/g, "] (")
@@ -410,41 +499,64 @@ function sanitizeTimelineMarkdownText(raw: string): string {
     .trim();
 }
 
+const TIMELINE_CONTROL_OR_BIDI_RE =
+  /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+
+function parseExplicitTimelinePlan(raw: unknown): PlanId | null {
+  if (typeof raw !== "string" || TIMELINE_CONTROL_OR_BIDI_RE.test(raw)) {
+    return null;
+  }
+  const normalized = raw.trim().toLowerCase();
+  return isPlanId(normalized) ? normalized : null;
+}
+
 function readSafePlanInput(input: unknown): unknown {
   if (typeof input === "string") {
     return input;
   }
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    return undefined;
-  }
-  try {
-    if (Object.prototype.hasOwnProperty.call(input, "planId")) {
-      return (input as Record<string, unknown>).planId;
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
+  return readSafeOwnField(input, "planId");
 }
 
 export type OnboardingTimelineMarkdownInput =
   | PlanId
-  | { readonly planId?: unknown }
+  | { readonly planId?: unknown; readonly seats?: unknown }
   | null
   | undefined;
+
+export type OnboardingTimelineMarkdownOptions = {
+  readonly seats?: unknown;
+};
 
 /**
  * Pure, deterministic, zero-PII partner-ready Markdown rollout timeline export for
  * `#onboarding-timeline` on `/for-agencies`.
  *
- * Re-validates the tier fail-closed via `evaluateOnboardingTimeline` (discarding forged
- * derived fields, prototype objects, and throwing getters), grounds every tier price and
- * seat allowance strictly in `PLANS`, and emits zero PII or invented competitor pricing.
+ * Re-validates tier and optional bounded `seats` fail-closed via `evaluateOnboardingTimeline`
+ * (discarding forged derived fields, prototype objects, and throwing getters), grounds every
+ * tier price and seat allowance strictly in `PLANS`, appends a canonical reopen link carrying
+ * strictly closed-allowlist `plan` and optional tier-aligned `seats` (unconditionally omitting
+ * `src`), and emits zero PII or invented competitor pricing.
  */
 export function formatOnboardingTimelineMarkdown(
   input?: OnboardingTimelineMarkdownInput | unknown,
+  options?: OnboardingTimelineMarkdownOptions | null,
 ): string {
-  const evaluation = evaluateOnboardingTimeline(readSafePlanInput(input));
+  const ownOptionSeats = readSafeOwnField(options, "seats");
+  const rawSeats =
+    ownOptionSeats !== undefined ? ownOptionSeats : readSafeOwnField(input, "seats");
+  const validatedSeats = normalizeOnboardingTimelineSeatsQuery(rawSeats);
+  const explicitPlan = parseExplicitTimelinePlan(readSafePlanInput(input));
+  const resolvedPlan: PlanId =
+    explicitPlan ??
+    (validatedSeats !== null
+      ? recommendAgencyPlan(validatedSeats).planId
+      : DEFAULT_ONBOARDING_TIMELINE_TIER);
+  const evaluation = evaluateOnboardingTimeline(resolvedPlan);
+  const alignedSeats = alignTimelineSeatsWithPlan(validatedSeats, evaluation.planId);
+  const reopenUrl = buildOnboardingTimelineShareUrl({
+    plan: evaluation.planId,
+    ...(alignedSeats !== null ? { seats: alignedSeats } : {}),
+  });
 
   const lines: string[] = [
     `## Mission Control OS — First-Week Agency Rollout Timeline (${sanitizeTimelineMarkdownText(evaluation.plan.label)})`,
@@ -477,6 +589,7 @@ export function formatOnboardingTimelineMarkdown(
   }
 
   lines.push(
+    `- Reopen this rollout timeline: ${reopenUrl}`,
     "- Confirm launch prerequisites: https://mc.hustlelaunch.com/docs#migration-checklist",
     "- Benchmark your full stack ROI: https://mc.hustlelaunch.com/compare#roi-worksheet",
     "- Explore agency workflows & pricing: https://mc.hustlelaunch.com/for-agencies",

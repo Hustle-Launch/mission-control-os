@@ -901,6 +901,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     );
     expect(llmsTxt).toContain("`/docs?steps=...&plan=...&seats=...#migration-checklist`");
     expect(llmsTxt).toContain("`/for-agencies?steps=...&plan=...&seats=...#migration-checklist`");
+    expect(llmsTxt).toContain("`/for-agencies?plan=...&seats=...#onboarding-timeline`");
+    expect(llmsTxt).toContain("`/compare/<slug>?plan=...&seats=...#compare-brief`");
     expect(llmsTxt).toContain("`#next-workflow`");
     expect(llmsTxt).toContain("`#next-comparison`");
     expect(llmsTxt).toContain("Copy scenario link");
@@ -909,6 +911,8 @@ describe("Canonical plan pricing parity ($99 / $299 / $699)", () => {
     expect(llmsTxt).toContain("Copy CLI plan link");
     expect(llmsTxt).toContain("Copy inspector scenario link");
     expect(llmsTxt).toContain("Copy checklist link");
+    expect(llmsTxt).toContain("Copy timeline link");
+    expect(llmsTxt).toContain("Copy comparison brief link");
     expect(llmsTxt).toContain("`All comparisons`");
     expect(llmsTxt).toContain("`SEO & AEO Crawlers`");
     expect(llmsTxt).toContain("`Local SEO`");
@@ -1322,12 +1326,14 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(compareDetailSrc).toContain('to="/compare"');
     expect(compareDetailSrc).toContain('hash="roi-worksheet"');
     expect(compareDetailSrc).toContain("Calculate your stack ROI");
-    expect(compareDetailSrc).toContain("buildMarketingSearch(selectedPlan, spec.attributionSource)");
+    expect(compareDetailSrc).toContain("buildCompareDetailBridgeSearches");
     expect(compareDetailSrc).toContain('to="/for-agencies"');
     expect(compareDetailSrc).toContain('hash="onboarding-timeline"');
     expect(compareDetailSrc).toContain('to="/docs"');
     expect(compareDetailSrc).toContain('hash="cli-builder"');
     expect(compareDetailSrc).toContain('hash="migration-checklist"');
+    expect(compareDetailSrc).toContain('to="/security"');
+    expect(compareDetailSrc).toContain('hash="security-inspector"');
     expect(compareDetailSrc).toContain("search={migrationBridgeSearch}");
 
     // /for-agencies (#stack-consolidation) & all 6 /use-cases/* detail pages bridge cleanly to /compare#roi-worksheet
@@ -1583,6 +1589,15 @@ describe("plan-intent validateSearch, closed-allowlist attribution, buildPathWit
     expect(
       validateStrictPlanSearch({ plan: "bad", src: "lead@agency.com", evil: "1" }),
     ).toEqual({});
+    // Control/bidi/BOM chars are rejected fail-closed across plan-intent validators
+    for (const smuggled of ["pro\n", "pro\r\n", "\tpro", "pro\x00", "pro\ufeff", "pro\u202e"]) {
+      expect(validateStrictPlanSearch({ plan: smuggled })).toEqual({});
+      expect(buildMarketingSearch(smuggled as never, "compare\n" as never)).toEqual({});
+    }
+    for (const smuggledSrc of ["compare\n", "\rcompare", "compare\t", "compare\x00", "compare\ufeff"]) {
+      expect(normalizePlanAttributionSource(smuggledSrc)).toBeNull();
+      expect(validateStrictPlanSearch({ src: smuggledSrc })).toEqual({});
+    }
 
     expect(normalizeAuthNext("/portal")).toBe("/portal");
     expect(normalizeAuthNext(" /portal ")).toBe("/portal");

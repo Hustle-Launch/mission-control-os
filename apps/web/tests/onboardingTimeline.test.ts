@@ -3,14 +3,20 @@ import { readFileSync } from "node:fs";
 import { PLAN_ORDER, PLANS } from "../convex/lib/plans";
 import {
   buildOnboardingTimelineBridgeSearches,
+  buildOnboardingTimelineShareUrl,
   DEFAULT_ONBOARDING_TIMELINE_TIER,
   evaluateOnboardingTimeline,
   formatOnboardingTimelineMarkdown,
   isOnboardingTimelineTier,
+  normalizeOnboardingTimelinePlanQuery,
+  normalizeOnboardingTimelineSeatsQuery,
   normalizeOnboardingTimelineTier,
   ONBOARDING_TIMELINE_EVALUATIONS,
+  ONBOARDING_TIMELINE_HASH,
+  ONBOARDING_TIMELINE_SHARE_BASE_URL,
   ONBOARDING_TIMELINE_TIERS,
 } from "../src/lib/onboarding-timeline";
+import { validateForAgenciesSearch } from "../src/lib/stack-consolidation";
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\r\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const HTML_TAG_RE = /<[a-z!/]|<\/?[a-z][^>]*>/i;
@@ -87,6 +93,9 @@ function assertSafeTimelineMarkdown(md: string) {
   expect(md).toContain("Days 2–3");
   expect(md).toContain("Days 4–5");
   expect(md).toContain("Days 6–7");
+  expect(/[?&](?:src|from)=/i.test(md)).toBe(false);
+  expect(md).toContain("- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=");
+  expect(md).toContain("#onboarding-timeline");
   expect(md).toContain("https://mc.hustlelaunch.com/docs#migration-checklist");
   expect(md).toContain("https://mc.hustlelaunch.com/compare#roi-worksheet");
   expect(md).toContain("https://mc.hustlelaunch.com/for-agencies");
@@ -150,7 +159,7 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
     expect(evaluateOnboardingTimeline("__proto__")).toEqual(evaluateOnboardingTimeline("pro"));
   });
 
-  test("buildOnboardingTimelineBridgeSearches forwards validated bounded seats, aligns tier mismatches, and keeps auth/docs seats-free", () => {
+  test("buildOnboardingTimelineBridgeSearches forwards validated bounded seats across pricing, compare, docs, and security while keeping auth seats-free", () => {
     // Matching tier preserves exact seat count (including >100 on enterprise)
     const pro12 = buildOnboardingTimelineBridgeSearches({
       planId: "pro",
@@ -160,12 +169,23 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
     expect(pro12.planId).toBe("pro");
     expect(pro12.forwardedSeats).toBe(12);
     expect(pro12.ctaSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+    expect("seats" in pro12.ctaSearch).toBe(false);
     expect(pro12.pricingEstimatorSearch).toEqual({
       plan: "pro",
       src: "for_agencies_onboarding",
       seats: 12,
     });
     expect(pro12.compareRoiSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_onboarding",
+      seats: 12,
+    });
+    expect(pro12.docsChecklistSearch).toEqual({
+      plan: "pro",
+      src: "for_agencies_onboarding",
+      seats: 12,
+    });
+    expect(pro12.securityInspectorSearch).toEqual({
       plan: "pro",
       src: "for_agencies_onboarding",
       seats: 12,
@@ -183,6 +203,16 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
       seats: 120,
     });
     expect(ent120.compareRoiSearch).toEqual({
+      plan: "enterprise",
+      src: "for_agencies_onboarding",
+      seats: 120,
+    });
+    expect(ent120.docsChecklistSearch).toEqual({
+      plan: "enterprise",
+      src: "for_agencies_onboarding",
+      seats: 120,
+    });
+    expect(ent120.securityInspectorSearch).toEqual({
       plan: "enterprise",
       src: "for_agencies_onboarding",
       seats: 120,
@@ -205,9 +235,34 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
       src: "for_agencies_onboarding",
       seats: PLANS.starter.seats,
     });
+    expect(mismatched.docsChecklistSearch).toEqual({
+      plan: "starter",
+      src: "for_agencies_onboarding",
+      seats: PLANS.starter.seats,
+    });
+    expect(mismatched.securityInspectorSearch).toEqual({
+      plan: "starter",
+      src: "for_agencies_onboarding",
+      seats: PLANS.starter.seats,
+    });
 
     // Omitted or invalid/hostile seats fail closed without attaching seats
-    for (const badSeats of [null, undefined, 0, -5, 501, 12.5, "012", "1e2", "evil", "__proto__", []]) {
+    for (const badSeats of [
+      null,
+      undefined,
+      0,
+      -0,
+      -5,
+      501,
+      12.5,
+      "012",
+      "1e2",
+      " 12 ",
+      "12\n",
+      "evil",
+      "__proto__",
+      [],
+    ]) {
       const res = buildOnboardingTimelineBridgeSearches({
         planId: "pro",
         src: "for_agencies_onboarding",
@@ -216,6 +271,8 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
       expect(res.forwardedSeats).toBeNull();
       expect(res.pricingEstimatorSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
       expect(res.compareRoiSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+      expect(res.docsChecklistSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
+      expect(res.securityInspectorSearch).toEqual({ plan: "pro", src: "for_agencies_onboarding" });
       expect("seats" in res.ctaSearch).toBe(false);
     }
 
@@ -234,23 +291,172 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
       expect(res.forwardedSeats).toBeNull();
       expect(res.pricingEstimatorSearch).toEqual({ plan: "pro" });
       expect(res.compareRoiSearch).toEqual({ plan: "pro" });
+      expect(res.docsChecklistSearch).toEqual({ plan: "pro" });
+      expect(res.securityInspectorSearch).toEqual({ plan: "pro" });
     }
   });
 
-  test("formatOnboardingTimelineMarkdown exports distinct tier-specific Markdown and discards forged/hostile inputs fail-closed", () => {
+  test("buildOnboardingTimelineShareUrl & query normalizers fail closed and round-trip cleanly with validateForAgenciesSearch", () => {
+    expect(ONBOARDING_TIMELINE_SHARE_BASE_URL).toBe("https://mc.hustlelaunch.com/for-agencies");
+    expect(ONBOARDING_TIMELINE_HASH).toBe("onboarding-timeline");
+
+    expect(normalizeOnboardingTimelineSeatsQuery(1)).toBe(1);
+    expect(normalizeOnboardingTimelineSeatsQuery("35")).toBe(35);
+    expect(normalizeOnboardingTimelineSeatsQuery(500)).toBe(500);
+    for (const badSeats of [
+      0,
+      -0,
+      -5,
+      501,
+      12.5,
+      "012",
+      "1e2",
+      " 35 ",
+      "35\n",
+      "",
+      "   ",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      ["35"],
+      null,
+      undefined,
+      {},
+    ]) {
+      expect(normalizeOnboardingTimelineSeatsQuery(badSeats)).toBeNull();
+    }
+
+    for (const id of PLAN_ORDER) {
+      expect(normalizeOnboardingTimelinePlanQuery(id)).toBe(id);
+    }
+    for (const badPlan of [
+      "PRO",
+      " pro ",
+      "pro\n",
+      "pro\r\n",
+      "pro\x00",
+      "pro\ufeff",
+      "",
+      "   ",
+      "free",
+      "__proto__",
+      "constructor",
+      "prototype",
+      "toString",
+      ["pro"],
+      null,
+      undefined,
+      123,
+    ]) {
+      expect(normalizeOnboardingTimelinePlanQuery(badPlan)).toBeNull();
+    }
+
+    const entUrl = buildOnboardingTimelineShareUrl({
+      plan: "enterprise",
+      seats: 35,
+      src: "for_agencies_onboarding",
+    });
+    expect(entUrl).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=35&src=for_agencies_onboarding#onboarding-timeline",
+    );
+    const parsedEnt = new URL(entUrl);
+    expect(validateForAgenciesSearch(Object.fromEntries(parsedEnt.searchParams))).toEqual({
+      plan: "enterprise",
+      seats: 35,
+      src: "for_agencies_onboarding",
+    });
+
+    // Preserves >100 seats on enterprise, aligns mismatched seats to plan default
+    expect(buildOnboardingTimelineShareUrl({ plan: "enterprise", seats: 120 })).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=120#onboarding-timeline",
+    );
+    expect(buildOnboardingTimelineShareUrl({ plan: "starter", seats: 35 })).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?plan=starter&seats=3#onboarding-timeline",
+    );
+    expect(buildOnboardingTimelineShareUrl({ plan: "pro" })).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?plan=pro#onboarding-timeline",
+    );
+    expect(buildOnboardingTimelineShareUrl({ seats: 35 })).toBe(
+      "https://mc.hustlelaunch.com/for-agencies?seats=35#onboarding-timeline",
+    );
+
+    // Non-interference on /for-agencies when combined with ?tools= and ?steps=
+    expect(
+      validateForAgenciesSearch({
+        plan: "enterprise",
+        seats: "35",
+        tools: "seo_crawler,dual_crm",
+        steps: "clerk_seats,portal_roster",
+        src: "for_agencies_onboarding",
+        evil: "http://169.254.169.254",
+      }),
+    ).toEqual({
+      plan: "enterprise",
+      seats: 35,
+      tools: "seo_crawler,dual_crm",
+      steps: "clerk_seats,portal_roster",
+      src: "for_agencies_onboarding",
+    });
+
+    // Hostile/prototype/control-char inputs emit bare canonical URL with zero dangling "?"
+    const protoOpts = JSON.parse(
+      '{"__proto__":{"plan":"enterprise","seats":35,"src":"for_agencies"},"plan":"__proto__","seats":"-5","src":"owner@agency.com"}',
+    ) as Record<string, unknown>;
+    const throwingOpts = Object.defineProperty({}, "plan", {
+      enumerable: true,
+      get() {
+        throw new Error("getter boom");
+      },
+    });
+    for (const hostile of [null, undefined, [], {}, protoOpts, throwingOpts]) {
+      expect(buildOnboardingTimelineShareUrl(hostile as never)).toBe(
+        "https://mc.hustlelaunch.com/for-agencies#onboarding-timeline",
+      );
+    }
+  });
+
+  test("formatOnboardingTimelineMarkdown exports distinct tier-specific Markdown with reopen links and discards forged/hostile inputs fail-closed", () => {
     const starterMd = formatOnboardingTimelineMarkdown("starter");
     const proMd = formatOnboardingTimelineMarkdown(evaluateOnboardingTimeline("pro"));
-    const enterpriseMd = formatOnboardingTimelineMarkdown({ planId: "enterprise" });
+    const enterpriseMd = formatOnboardingTimelineMarkdown({ planId: "enterprise" }, { seats: 35 });
 
     assertSafeTimelineMarkdown(starterMd);
     assertSafeTimelineMarkdown(proMd);
     assertSafeTimelineMarkdown(enterpriseMd);
 
     expect(starterMd).toContain(`Selected tier: Starter — $${PLANS.starter.priceMonthly}/mo (up to ${PLANS.starter.seats} Clerk-synced agency staff seats`);
+    expect(starterMd).toContain(
+      "- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=starter#onboarding-timeline",
+    );
     expect(proMd).toContain(`Selected tier: Agency Pro — $${PLANS.pro.priceMonthly}/mo (up to ${PLANS.pro.seats} Clerk-synced agency staff seats`);
+    expect(proMd).toContain(
+      "- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=pro#onboarding-timeline",
+    );
     expect(enterpriseMd).toContain(`Selected tier: Enterprise — $${PLANS.enterprise.priceMonthly}/mo (up to ${PLANS.enterprise.seats} Clerk-synced agency staff seats`);
+    expect(enterpriseMd).toContain(
+      "- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=35#onboarding-timeline",
+    );
     expect(starterMd).not.toBe(proMd);
     expect(proMd).not.toBe(enterpriseMd);
+
+    // Seats-only derivation & options.seats precedence over input.seats & >100 enterprise preservation
+    const seatsOnlyMd = formatOnboardingTimelineMarkdown({ seats: 35 });
+    assertSafeTimelineMarkdown(seatsOnlyMd);
+    expect(seatsOnlyMd).toContain(
+      "- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=35#onboarding-timeline",
+    );
+    const optionsPrecedenceMd = formatOnboardingTimelineMarkdown(
+      { planId: "enterprise", seats: 25 },
+      { seats: 120 },
+    );
+    assertSafeTimelineMarkdown(optionsPrecedenceMd);
+    expect(optionsPrecedenceMd).toContain(
+      `Selected tier: Enterprise — $${PLANS.enterprise.priceMonthly}/mo (up to ${PLANS.enterprise.seats} Clerk-synced agency staff seats`,
+    );
+    expect(optionsPrecedenceMd).toContain(
+      "- Reopen this rollout timeline: https://mc.hustlelaunch.com/for-agencies?plan=enterprise&seats=120#onboarding-timeline",
+    );
 
     // Forged derived summary fields are ignored and recomputed strictly from PLANS
     const forgedSummary = {
@@ -356,22 +562,35 @@ describe("First-Week Agency Rollout & Onboarding Timeline Card (#onboarding-time
     expect(cardSrc).toContain('to="/app/settings"');
     expect(cardSrc).toContain('to="/sign-up"');
 
-    // Attributed TanStack <Link> bridges (query-before-hash) + WCAG 1.4.11 borders + MarkdownExportPanel
+    // Attributed TanStack <Link> bridges (query-before-hash) + WCAG 1.4.11 borders + MarkdownExportPanel + Copy timeline link
     expect(cardSrc).toContain("buildOnboardingTimelineBridgeSearches");
+    expect(cardSrc).toContain("buildOnboardingTimelineShareUrl");
+    expect(cardSrc).toContain("prevInitialPlanRef");
     expect(cardSrc).toContain("border-zinc-500");
     expect(cardSrc).toContain("dark:border-zinc-400");
     expect(cardSrc).toContain('to="/docs"');
     expect(cardSrc).toContain('hash="migration-checklist"');
+    expect(cardSrc).toContain("search={docsChecklistSearch}");
     expect(cardSrc).toContain('to="/pricing"');
     expect(cardSrc).toContain('hash="plan-estimator"');
     expect(cardSrc).toContain("search={pricingEstimatorSearch}");
     expect(cardSrc).toContain('to="/compare"');
     expect(cardSrc).toContain('hash="roi-worksheet"');
     expect(cardSrc).toContain("search={compareRoiSearch}");
+    expect(cardSrc).toContain('to="/security"');
+    expect(cardSrc).toContain('hash="security-inspector"');
+    expect(cardSrc).toContain("search={securityInspectorSearch}");
     expect(cardSrc).toContain("MarkdownExportPanel");
+    expect(cardSrc).toContain('buttonLabel: "Copy timeline link"');
+    expect(cardSrc).toContain('copiedButtonLabel: "Copied timeline link"');
+    expect(cardSrc).toContain('copyAriaLabel: "Copy timeline link"');
+    expect(cardSrc).toContain('copiedAriaLabel: "Copied timeline link to clipboard"');
     expect(cardSrc).toContain('copyButtonLabel="Copy rollout timeline"');
     expect(cardSrc).toContain('copyAriaLabel="Copy rollout timeline — Markdown"');
     expect(cardSrc).toContain('copiedAriaLabel="Copied timeline — Markdown"');
+    // Bundle hygiene: onboarding-timeline.ts uses type-only imports for DocsSearch & SecuritySearch
+    expect(libSrc).toContain('import type { DocsSearch } from "./mc-agent-cli-builder"');
+    expect(libSrc).toContain('import type { SecuritySearch } from "./security-inspector"');
 
     // Structural a11y invariant: zero interactive elements (<Link, <a , <button) inside inert overlap blocks
     const inertBlocks = cardSrc.split("inert={!isSelected}").slice(1);
